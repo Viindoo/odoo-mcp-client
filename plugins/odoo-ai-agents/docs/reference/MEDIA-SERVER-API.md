@@ -41,11 +41,11 @@ YouTube ones itself.
 | `speech_transcribe` | WAV + lang [+ words] -> transcript [+ word timestamps] | yes |
 | `speech_voices` | the recorded endpoint's voice listing as returned (`null` when the endpoint publishes none), plus its model ids and a TTS / STT model guess; an endpoint-only `speech.toml` (`70-speech.sh record --endpoint-only`) is enough, and the value only ever goes to that recorded endpoint | yes |
 | `speech_probe` | per language: one sentence synthesized, transcribed back, word error rate, `verdict` pass/fail; with `speed`, whether the engine honoured it (`speed_honoured`, measured by duration); clips under `<state root>/scratch/speech-probe` | yes |
-| `youtube_check` | channel of a purpose: slot, privacy, options present; `live` = one access refresh + `channels.list(mine)` -> channel id and title | yes |
-| `youtube_upload` | resumable upload + captions (retried while the new video is not visible yet; a result per language) + thumbnail + playlist; `dry_run` plans; returns watch/embed/short URLs | yes |
+| `youtube_check` | channel of a purpose: slot, privacy, options present, `upload_notice` (the certification YouTube's API Terms 9.1 require at the upload confirmation, word for word); `live` = one access refresh + `channels.list(mine)` -> channel id and title | yes |
+| `youtube_upload` | resumable upload + captions (retried while the new video is not visible yet; a result per language) + thumbnail + playlist; `made_for_kids` declares the video child-directed (false when absent); a title over 100 or a description over 5000 characters is `INVALID_ARGUMENTS`, never cut; `dry_run` plans and returns `upload_notice`; returns watch/embed/short URLs | yes |
 | `youtube_captions` | caption files attached to an existing video of the channel, no upload; a result per language | yes |
 | `youtube_describe` | title, channel and privacy of a video (read before a change) | yes |
-| `youtube_set_privacy` | unlisted -> public when the docs go live; -> private to retire a video | yes |
+| `youtube_set_privacy` | unlisted -> public when the docs go live; -> private to retire a video; the video's other status fields (made for kids, embeddable, license, statistics visibility) are sent back as they were, and a scheduled publication ends | yes |
 | `youtube_delete` | delete a superseded video; runs only when the given title matches; the human prompt always applies | yes |
 | `youtube_status` | upload / privacy / processing status of a video | yes |
 

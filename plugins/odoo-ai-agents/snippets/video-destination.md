@@ -15,6 +15,10 @@ the manifest no video link.
 | documentation (the module guide, a docs-site page) or a standalone tutorial | the `docs` channel of `youtube.toml` (`/odoo-ai-agents:odoo-setup youtube`), odoo-media `youtube_check` then `youtube_upload`, the channel's privacy (`unlisted`) | LAST: after acceptance passed and the i18n reconcile, before the docs commit that embeds it | docs-site page: the site's own video convention; module guide RST: a link to the watch URL |
 | a product overview for buyers (the App Store page) or another sales or marketing video | the `marketing` channel, the same way | the App Store page's overview: as the row above; any other: when the owner says | App Store page: the `media_iframe_video` container of app-store-template.md § 1 and the manifest's video link (§ 5 of that file); elsewhere the surface's own embed |
 
+**An upload to YouTube is confirmed once** - in the publish gate of `video-produce`, the one question
+that also carries the `listen` lines. It shows the `upload_notice` of the `youtube_check` result word
+for word and asks nothing more. A text `youtube_upload` refuses is shortened before that gate.
+
 **The URL exists as soon as the upload returns**, while the video is still `unlisted`: it goes
 into the page, the guide and the manifest in the same pull request. The video becomes `public`
 (`youtube_set_privacy`) only once that pull request merged: under a plan by its `publish-videos`

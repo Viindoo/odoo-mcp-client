@@ -86,7 +86,10 @@ Contents: 60-docs-site - 65-author-profile - 70-speech - 75-youtube. Each runs o
   are published to, by purpose. 1. Run `"$STEPS_DIR/75-youtube.sh" propose` (read-only): it
   prints what the operator prepares on the Google side (a Cloud project with the YouTube Data
   API enabled, a Desktop-type OAuth client and its downloaded client JSON, the consent screen
-  External and In production with Branding filled in) and the slots. 2. Ask the operator ONE
+  External and In production with Branding filled in), the slots and the `NOTICE` line: show the
+  operator that statement (YouTube API Services; data goes from their machine to Google, never to the
+  plugin's authors; their AI assistant's provider processes what a tool returns; the OAuth client and
+  the policies it links to are theirs) with its links. 2. Ask the operator ONE
   closed question: which channels they publish to - `docs` (user guides, the docs site, the App
   Store page's video block; at least this one), `marketing` (sales and marketing videos), a third purpose
   of theirs - then, per chosen channel, its label (the channel's handle or name, free text).
@@ -103,7 +106,9 @@ Contents: 60-docs-site - 65-author-profile - 70-speech - 75-youtube. Each runs o
   `/reload-plugins`. The operator runs it in a terminal, or types it in this chat with a leading
   `!` (it then runs on their machine, outside the agent); the agent never runs it. 5. Call the odoo-media `youtube_check` tool
   (channel = purpose, `live` true): the channel title comes back from Google, or the result names
-  the option still missing. `check` validates the file only; `apply` only advises. **Upgrading
+  the option still missing. To disconnect a channel later, the operator removes the app at
+  https://security.google.com/settings/security/permissions (every channel of that Google account is
+  disconnected); `75-youtube.sh remove --channel <purpose>` then drops a channel for good. `check` validates the file only; `apply` only advises. **Upgrading
   from an earlier version:** when `check` prints `UPGRADE=`, hand the operator the command on
   that line (their own terminal, or this chat with a leading `!`; never yours) - it moves the
   values into the plugin configuration and rewrites the file as channels - then

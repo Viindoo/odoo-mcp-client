@@ -886,6 +886,23 @@ plugin, restart every Claude Code session on the machine**, so no older allocato
 on the shared lease registry. Tool index, CLI and error codes:
 [`docs/reference/INSTANCE-ALLOCATION-API.md`](docs/reference/INSTANCE-ALLOCATION-API.md).
 
+### YouTube publishing: your data and the policies
+
+This plugin uses YouTube API Services, with your own Google Cloud OAuth client. Your videos, channel
+details and credentials go from your machine to Google; the plugin's authors receive none of it. The
+authorization (your OAuth client and one refresh token per channel) is stored in Claude Code's
+plugin configuration on your machine. The video and channel details a tool returns (titles, channel
+names, links) are processed by your AI assistant's provider. The OAuth client is yours, so the
+privacy policy and terms its consent screen links to are yours or your organization's. Uploads are
+bound by the [YouTube Terms of Service](https://www.youtube.com/t/terms) and handled under the
+[Google Privacy Policy](http://www.google.com/policies/privacy).
+
+**Disconnect a channel:** remove the app on the
+[Google security settings page](https://security.google.com/settings/security/permissions). Every
+channel authorized with that Google account is disconnected, and nothing is deleted on YouTube. Run
+the consent again to reconnect a channel, or drop it for good with
+`75-youtube.sh remove --channel <purpose>`.
+
 ## Renaming - migrating from `odoo-semantic-skills`
 
 This plugin was renamed `odoo-semantic-skills` -> `odoo-ai-agents` (Odoo AI Agent Team).

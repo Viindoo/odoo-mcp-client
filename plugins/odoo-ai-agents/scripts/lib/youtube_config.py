@@ -62,6 +62,17 @@ LANG_RE = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]+)*$")
 OPTION_FOR_SLOT = {s: "youtube_refresh_token_%s" % s for s in SLOTS}
 CLIENT_OPTIONS = ("youtube_client_id", "youtube_client_secret")
 SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
+# The statement the README and the setup conversation make about YouTube API Services; the README
+# carries the same links (tests/test_youtube_policy.py keeps them in step).
+POLICY_STATEMENT = ("This plugin uses YouTube API Services. Your videos, channel details and credentials go "
+                    "from your machine to Google, never to the plugin's authors; the authorization is stored in "
+                    "Claude Code's plugin configuration. The video and channel details a tool returns are "
+                    "processed by your AI assistant's provider. The OAuth client is yours, so the privacy policy "
+                    "and terms its consent screen links to are yours or your organization's.")
+POLICY_LINKS = (
+    ("YouTube Terms of Service", "https://www.youtube.com/t/terms"),
+    ("Google Privacy Policy", "http://www.google.com/policies/privacy"),
+)
 LEGACY_TABLE = "youtube"
 LEGACY_ENV_KEYS = ("client_id_env", "client_secret_env", "refresh_token_env")
 
@@ -249,6 +260,7 @@ def cmd_propose(args):
                        "'!' so it runs on their machine; it stores what it obtains in the plugin "
                        "configuration and prints nothing of it)")
     _emit("SCOPE", SCOPE)
+    _emit("NOTICE", POLICY_STATEMENT + " " + "; ".join("%s: %s" % link for link in POLICY_LINKS))
     _emit("SLOTS", " ".join(SLOTS))
     _emit("CLIENT_OPTIONS", " ".join(CLIENT_OPTIONS))
     for slot in SLOTS:
