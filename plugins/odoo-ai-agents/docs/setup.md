@@ -375,7 +375,8 @@ drop-in. What it does:
     operator runs in their own terminal (`75-youtube.sh consent --channel <purpose> --client-json
     <file>`). A purpose without a channel keeps the video local; a video that illustrates a code
     change goes to its pull request instead, and no video is committed into a repository
-    (`snippets/video-destination.md`).
+    (`snippets/video-destination.md`). The tool uses YouTube API Services; what stays on your
+    machine, the policy links and how to disconnect a channel are in the plugin README, "YouTube publishing: your data and the policies".
 
 A **SessionStart** hint (read-only, never installs or blocks) nudges you to run
 `/odoo-ai-agents:odoo-setup` whenever a dependency is missing. The same hint prints `browser MCP flags outdated` when a registered browser server differs from the current spec (see the re-run note above).

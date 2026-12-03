@@ -11,13 +11,19 @@ short backoff and honour a cancel Event.
 
   upload --channel P --video V.mp4 --title T --description-file D.txt [--tags a,b] [--language vi]
          [--privacy unlisted|private|public] [--category 28] [--captions vi_VN=path.srt ...]
-         [--thumbnail thumb.jpg] [--playlist PLAYLIST_ID] [--dry-run]
-         Prints VIDEO_ID, WATCH_URL, EMBED_URL, SHORT_URL, PRIVACY and one CAPTION_<lang>=ok|failed
-         line per caption file. --dry-run prints the request plan and sends nothing.
+         [--thumbnail thumb.jpg] [--playlist PLAYLIST_ID] [--made-for-kids] [--dry-run]
+         Prints UPLOAD_NOTICE (the certification YouTube's API Terms require at the upload
+         button), then VIDEO_ID, WATCH_URL, EMBED_URL, SHORT_URL, PRIVACY and one
+         CAPTION_<lang>=ok|failed line per caption file. --dry-run prints the request plan and
+         sends nothing. A title over 100 characters or a description over 5000 is refused
+         (exit 4) before anything is sent: the text is never cut. --made-for-kids declares the
+         video child-directed (the default is "not made for kids").
   status --channel P --video-id ID   prints the processing and privacy status.
   describe --channel P --video-id ID the video's title, channel and privacy (read before a change).
   set-privacy --channel P --video-id ID --privacy unlisted|private|public
-         when the docs that embed it go live (-> public) or it is retired (-> private).
+         when the docs that embed it go live (-> public) or it is retired (-> private); every other
+         status field the video has (made for kids, embeddable, license, ...) is sent back as it was;
+         a scheduled publication ends.
   delete --channel P --video-id ID --yes   removes a superseded video for good (a re-voiced
          video can only be re-uploaded); `describe` first, a human confirms, then --yes.
   check  --channel P [--live]        the configuration, and with --live ONE token refresh plus
@@ -25,7 +31,7 @@ short backoff and honour a cancel Event.
          refresh token is caught before a recording run (1 quota unit).
 
 Exit: 0 ok, 1 the API refused (reason on stderr, never a value), 2 missing configuration,
-3 a needed value was not supplied.
+3 a needed value was not supplied, 4 a title or description YouTube does not take (too long, or with < or >).
 Quota (per the API reference): one upload counts in a 100-per-day upload bucket; a caption insert
 costs 400 units, a thumbnail set 50, a playlist insert 50 of the daily 10,000.
 """
@@ -56,6 +62,19 @@ THUMB_URL = _API + "/upload/youtube/v3/thumbnails/set"
 PLAYLIST_URL = _API + "/youtube/v3/playlistItems"
 VIDEOS_URL = _API + "/youtube/v3/videos"
 CHANNELS_URL = _API + "/youtube/v3/channels"
+# Limits of snippet.title and snippet.description, in characters
+# (https://developers.google.com/youtube/v3/docs/videos).
+TITLE_MAX = 100
+DESCRIPTION_MAX = 5000
+# The warning YouTube API Services Terms section 9.1 requires on the screen where the person clicks
+# "upload" (https://developers.google.com/youtube/terms/api-services-terms-of-service); the URL is
+# the one for a non-mobile device.
+UPLOAD_NOTICE = ("By clicking 'upload,' you certify that the content you are uploading complies with the "
+                 "YouTube Terms of Service (including the YouTube Community Guidelines) at "
+                 "https://www.youtube.com/t/terms. Please be sure not to violate others' copyright or "
+                 "privacy rights.")
+# status fields YouTube computes; every other status field is the person's and is sent back unchanged
+STATUS_OUTPUT_ONLY = ("uploadStatus", "failureReason", "rejectionReason", "madeForKids")
 CHUNK = 8 * 1024 * 1024  # a multiple of 256 KiB, as the resumable protocol requires
 RETRY_STATUS = (429, 503)
 RETRY_BACKOFF_S = (2.0, 6.0, 18.0)
@@ -173,13 +192,25 @@ def _auth(token, extra=None):
     return h
 
 
-def video_resource(title, description, tags, language, privacy, category):
-    snippet = {"title": title[:100], "description": description[:5000], "categoryId": str(category)}
+def validate_text(title, description):
+    """Refuse a title or description YouTube would not take, before anything is sent: the person's
+    text is never cut. UploadError 4."""
+    for label, text, limit in (("title", title, TITLE_MAX), ("description", description, DESCRIPTION_MAX)):
+        if len(text) > limit:
+            raise UploadError("the %s is %d characters and YouTube allows at most %d: shorten it; nothing was "
+                              "sent and nothing was cut" % (label, len(text), limit), 4)
+        if "<" in text or ">" in text:
+            raise UploadError("the %s contains < or >, which YouTube does not accept: reword it; nothing was sent"
+                              % label, 4)
+
+
+def video_resource(title, description, tags, language, privacy, category, made_for_kids=False):
+    snippet = {"title": title, "description": description, "categoryId": str(category)}
     if tags:
         snippet["tags"] = tags
     if language:
         snippet["defaultLanguage"] = language
-    return {"snippet": snippet, "status": {"privacyStatus": privacy, "selfDeclaredMadeForKids": False,
+    return {"snippet": snippet, "status": {"privacyStatus": privacy, "selfDeclaredMadeForKids": bool(made_for_kids),
                                            "embeddable": True}}
 
 
@@ -280,7 +311,8 @@ def plan(args, cfg):
     lines = ["PLAN=dry-run",
              "UPLOAD=%s?uploadType=resumable&part=snippet,status (%d bytes, %s)" % (
                  UPLOAD_URL, os.path.getsize(args.video), mimetypes.guess_type(args.video)[0] or "video/mp4"),
-             "PRIVACY=%s" % privacy, "TITLE=%s" % args.title[:100]]
+             "PRIVACY=%s" % privacy, "TITLE=%s" % args.title,
+             "MADE_FOR_KIDS=%s" % ("yes" if getattr(args, "made_for_kids", False) else "no")]
     for item in args.captions or []:
         lang, _, path = item.partition("=")
         lines.append("CAPTION_%s=%s (%s)" % (lang, CAPTIONS_URL, os.path.basename(path)))
@@ -295,13 +327,14 @@ def plan(args, cfg):
 
 
 def publish(table, creds, video, title, description, tags=(), language=None, privacy=None, category="28",
-            captions=None, thumbnail=None, playlist=None, cancel=None):
+            captions=None, thumbnail=None, playlist=None, cancel=None, made_for_kids=False):
     """Upload + captions + thumbnail + playlist for one channel table. Returns a result dict; the
     extras never fail the upload (their outcome is reported per item)."""
+    validate_text(title, description)
     token = access_token(creds, cancel=cancel)
     privacy = privacy or table.get("privacy", "unlisted")
     language = language or table.get("default_language")
-    resource = video_resource(title, description, list(tags or []), language, privacy, category)
+    resource = video_resource(title, description, list(tags or []), language, privacy, category, made_for_kids)
     resource_out = resumable_upload(token, video, resource, cancel=cancel)
     video_id = resource_out.get("id")
     if not video_id:
@@ -326,27 +359,47 @@ def publish(table, creds, video, title, description, tags=(), language=None, pri
     return result
 
 
-def video_details(creds, video_id, cancel=None):
-    """{id, title, channel_id, channel_title, privacy} of a video, read before any change to it."""
-    token = access_token(creds, cancel=cancel)
+def _video_item(token, video_id, cancel=None):
+    """The video resource (snippet and status parts) of a video, or UploadError."""
     _s, _h, body = _request(VIDEOS_URL + "?part=snippet,status&id=" + urllib.parse.quote(video_id), None,
                             _auth(token), "GET", cancel=cancel)
     items = json.loads(body.decode("utf-8")).get("items") or []
     if not items:
         raise UploadError("video %s not found (or not this channel's)" % video_id, 1)
-    sn, st = items[0].get("snippet", {}), items[0].get("status", {})
-    return {"id": items[0].get("id"), "title": sn.get("title", ""), "channel_id": sn.get("channelId", ""),
-            "channel_title": sn.get("channelTitle", ""), "privacy": st.get("privacyStatus")}, token
+    return items[0]
+
+
+def _details(item):
+    sn, st = item.get("snippet", {}), item.get("status", {})
+    return {"id": item.get("id"), "title": sn.get("title", ""), "channel_id": sn.get("channelId", ""),
+            "channel_title": sn.get("channelTitle", ""), "privacy": st.get("privacyStatus")}
+
+
+def video_details(creds, video_id, cancel=None):
+    """{id, title, channel_id, channel_title, privacy} of a video, read before any change to it."""
+    token = access_token(creds, cancel=cancel)
+    return _details(_video_item(token, video_id, cancel=cancel)), token
+
+
+def status_with_privacy(status, privacy):
+    """The status part to send back for a privacy change: the status the video has, every field of
+    it the person's (made for kids, embeddable, license, statistics, ...) unchanged, and only the
+    privacy replaced. videos.update replaces the whole part, so a field left out would be reset. A
+    scheduled publication ends with the change: a video retired to private never goes public later."""
+    new = dict((k, v) for k, v in (status or {}).items() if k not in STATUS_OUTPUT_ONLY and k != "publishAt")
+    new["privacyStatus"] = privacy
+    return new
 
 
 def set_privacy(creds, video_id, privacy, cancel=None):
     """Change a video's privacy (unlisted -> public when the docs that embed it go live; -> private
-    to retire it). Returns the details after the change."""
-    details, token = video_details(creds, video_id, cancel=cancel)
-    body = json.dumps({"id": video_id, "status": {"privacyStatus": privacy, "selfDeclaredMadeForKids": False,
-                                                  "embeddable": True}}).encode("utf-8")
+    to retire it) and nothing else of its status. Returns the details after the change."""
+    token = access_token(creds, cancel=cancel)
+    item = _video_item(token, video_id, cancel=cancel)
+    body = json.dumps({"id": video_id, "status": status_with_privacy(item.get("status"), privacy)}).encode("utf-8")
     _request(VIDEOS_URL + "?part=status", body, _auth(token, {"Content-Type": "application/json"}), "PUT",
              cancel=cancel)
+    details = _details(item)
     details["privacy"] = privacy
     return details
 
@@ -375,7 +428,9 @@ def video_status(creds, video_id, cancel=None):
 def cmd_upload(args):
     table = channel_config(args.channel)
     with open(args.description_file, encoding="utf-8") as fh:
-        description = fh.read()
+        description = fh.read().rstrip("\r\n")
+    validate_text(args.title, description)
+    print("UPLOAD_NOTICE=%s" % UPLOAD_NOTICE, flush=True)
     if args.dry_run:
         print("\n".join(plan(args, table)))
         return 0
@@ -386,7 +441,7 @@ def cmd_upload(args):
         captions[lang] = path
     result = publish(table, creds, args.video, args.title, description,
                      [t for t in (args.tags or "").split(",") if t], args.language, args.privacy, args.category,
-                     captions, args.thumbnail, args.playlist)
+                     captions, args.thumbnail, args.playlist, made_for_kids=args.made_for_kids)
     print("VIDEO_ID=%s" % result["video_id"])
     for name in ("watch_url", "embed_url", "short_url"):
         print("%s=%s" % (name.upper(), result[name]))
@@ -458,6 +513,7 @@ def main(argv=None):
     p.add_argument("--tags"); p.add_argument("--language"); p.add_argument("--privacy", choices=youtube_config.PRIVACY)
     p.add_argument("--category", default="28"); p.add_argument("--captions", action="append")
     p.add_argument("--thumbnail"); p.add_argument("--playlist"); p.add_argument("--dry-run", action="store_true", dest="dry_run")
+    p.add_argument("--made-for-kids", action="store_true", dest="made_for_kids")
     p = sub.add_parser("status"); p.add_argument("--channel", required=True)
     p.add_argument("--video-id", required=True, dest="video_id")
     p = sub.add_parser("check"); p.add_argument("--channel", required=True); p.add_argument("--live", action="store_true")

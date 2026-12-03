@@ -6,6 +6,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The README and the YouTube setup state that the tool uses YouTube API Services with the operator's
+  own OAuth client and where the data goes, link the YouTube Terms of Service and the Google Privacy
+  Policy, and say how to disconnect a channel.
+- `youtube_check` and the upload dry run return `upload_notice`, the certification YouTube's API
+  Terms require where an upload is confirmed; the one question of the `video-produce` publish gate
+  shows it. The upload takes `made_for_kids` (no by default, never asked) and the command-line
+  upload `--made-for-kids`.
+
+### Fixed
+
+- A title over 100 characters or a description over 5000 is refused before anything is sent; it was
+  cut silently. So is a text with `<` or `>`, which YouTube rejects.
+  `video-produce` checks every language before the gate.
+- A privacy change keeps the video's other status fields (made for kids, embeddable, license); it
+  reset them. It ends a scheduled publication.
+
 ## [8.16.3] - 2026-11-23
 
 ### Fixed

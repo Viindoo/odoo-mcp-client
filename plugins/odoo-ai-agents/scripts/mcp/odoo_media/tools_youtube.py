@@ -25,20 +25,21 @@ CHECK_IN = {"type": "object", "required": ["channel"],
                            "description": "Also refresh a token and read the channel title from Google (1 quota unit)."}},
             "additionalProperties": False}
 CHECK_OUT = {
-    "type": "object", "required": ["channel", "slot", "privacy", "values_present", "live"],
+    "type": "object", "required": ["channel", "slot", "privacy", "values_present", "live", "upload_notice"],
     "properties": {"channel": {"type": "string"}, "purpose": {"type": "string"}, "slot": {"type": "string"},
                    "privacy": {"type": "string"}, "playlist_id": {"type": ["string", "null"]},
                    "values_present": {"type": "boolean"}, "missing_options": {"type": "array", "items": {"type": "string"}},
                    "live": {"type": "boolean"}, "channel_id": {"type": ["string", "null"]},
-                   "channel_title": {"type": ["string", "null"]}},
+                   "channel_title": {"type": ["string", "null"]},
+                   "upload_notice": {"type": "string", "description": "The certification the person is shown, word for word, where they confirm an upload."}},
 }
 UPLOAD_IN = {
     "type": "object", "required": ["channel", "video", "title"],
     "properties": {
         "channel": _PURPOSE,
         "video": {"type": "string", "minLength": 1, "description": "Absolute path of the final MP4 (publish profile verified)."},
-        "title": {"type": "string", "minLength": 1, "maxLength": 100},
-        "description": {"type": "string", "description": "The description text (chapters included)."},
+        "title": {"type": "string", "minLength": 1, "maxLength": 100, "description": "Over 100 characters is refused, never cut."},
+        "description": {"type": "string", "description": "The description text (chapters included); over 5000 characters is refused, never cut."},
         "description_file": {"type": "string", "minLength": 1},
         "tags": {"type": "array", "items": {"type": "string"}},
         "language": {"type": "string", "description": "BCP-47 default language of title/description, e.g. vi; the channel's default when absent."},
@@ -47,6 +48,7 @@ UPLOAD_IN = {
         "captions": {"type": "object", "description": "{locale: absolute path of an .srt}", "additionalProperties": {"type": "string"}},
         "thumbnail": {"type": "string", "description": "Absolute path of a JPEG under 2 MB."},
         "playlist": {"type": "string", "description": "Playlist id; the channel's default when absent."},
+        "made_for_kids": {"type": "boolean", "default": False, "description": "Declare the video made for kids (child-directed); false when absent."},
         "dry_run": {"type": "boolean", "default": False, "description": "Plan the requests, send nothing."},
     },
     "additionalProperties": False,
@@ -54,6 +56,7 @@ UPLOAD_IN = {
 UPLOAD_OUT = {
     "type": "object", "required": ["channel", "privacy"],
     "properties": {"channel": {"type": "string"}, "dry_run": {"type": "boolean"}, "plan": {"type": "array", "items": {"type": "string"}},
+                   "upload_notice": {"type": "string"},
                    "video_id": {"type": "string"}, "watch_url": {"type": "string"}, "embed_url": {"type": "string"},
                    "short_url": {"type": "string"}, "privacy": {"type": "string"},
                    "captions": {"type": "object", "additionalProperties": {"type": "string"}},
@@ -134,7 +137,7 @@ def register(registry, ctx):
         out = {"channel": table["channel"], "purpose": args["channel"], "slot": table["slot"],
                "privacy": table.get("privacy", "unlisted"), "playlist_id": table.get("playlist_id"),
                "values_present": not missing, "missing_options": missing, "live": False,
-               "channel_id": None, "channel_title": None}
+               "channel_id": None, "channel_title": None, "upload_notice": yu.UPLOAD_NOTICE}
         if args.get("live"):
             creds = _creds(table)
             try:
@@ -156,20 +159,27 @@ def register(registry, ctx):
                     description = fh.read()
             except OSError as exc:
                 raise ToolError("INVALID_ARGUMENTS", "arguments.description_file: %s" % exc)
-        description = description or ""
+        description = (description or "").rstrip("\r\n")
+        try:
+            yu.validate_text(args["title"], description)
+        except yu.UploadError as exc:
+            raise ToolError("INVALID_ARGUMENTS", exc.args[0])
         privacy = args.get("privacy") or table.get("privacy", "unlisted")
         if args.get("dry_run"):
             class _A(object):
                 pass
             a = _A()
             a.video, a.title, a.privacy, a.thumbnail, a.playlist = args["video"], args["title"], privacy, args.get("thumbnail"), args.get("playlist")
+            a.made_for_kids = bool(args.get("made_for_kids"))
             a.captions = ["%s=%s" % (k, v) for k, v in (args.get("captions") or {}).items()]
-            return {"channel": args["channel"], "dry_run": True, "plan": yu.plan(a, table), "privacy": privacy}
+            return {"channel": args["channel"], "dry_run": True, "plan": yu.plan(a, table), "privacy": privacy,
+                    "upload_notice": yu.UPLOAD_NOTICE}
         creds = _creds(table)
         try:
             result = yu.publish(table, creds, args["video"], args["title"], description, args.get("tags") or [],
                                 args.get("language"), privacy, args.get("category", "28"), args.get("captions") or {},
-                                args.get("thumbnail"), args.get("playlist"), cancel=protocol.cancel_event())
+                                args.get("thumbnail"), args.get("playlist"), cancel=protocol.cancel_event(),
+                                made_for_kids=bool(args.get("made_for_kids")))
         except yu.UploadError as exc:
             raise _translate(exc)
         result["channel"] = args["channel"]
@@ -189,7 +199,8 @@ def register(registry, ctx):
         "Report the YouTube channel declared for a purpose (docs | marketing | another the operator declared): "
         "its slot, default privacy, and whether every plugin option it needs is set; live=true also refreshes a "
         "token and reads the channel title from Google (1 quota unit) so a revoked or expired value is caught "
-        "BEFORE a recording run. No channel for the purpose = the video stays local; the result names the setup "
+        "BEFORE a recording run. The result carries upload_notice, the certification the person is shown where "
+        "they confirm an upload. No channel for the purpose = the video stays local; the result names the setup "
         "command. Read-only.",
         CHECK_IN, CHECK_OUT, check, title="Check a YouTube channel", read_only=True, long_running=True)
     registry.add(
@@ -197,8 +208,11 @@ def register(registry, ctx):
         "Publish a finished video to the channel of a purpose: resumable upload, then captions per language, "
         "thumbnail and playlist (each reported ok|failed, never failing the upload). Privacy defaults to the "
         "channel's (unlisted until the documentation that embeds it is published); a public upload is the one "
-        "outward call here, so confirm it with the user first. dry_run=true plans the requests and sends "
-        "nothing. Returns the watch, embed and short URLs the docs embed. Long-running.",
+        "outward call here, so confirm it with the user first. Where the person confirms an upload, show upload_notice "
+        "(youtube_check returns it) word for word, as part of that confirmation, never as a question of its own. "
+        "made_for_kids is false unless the person said the video is for children: do not ask. A title over 100 characters or a description over 5000 is refused, "
+        "never cut. dry_run=true plans the requests and sends nothing. Returns the watch, embed and short URLs "
+        "the docs embed. Long-running.",
         UPLOAD_IN, UPLOAD_OUT, upload, title="Upload to YouTube", long_running=True, destructive=False)
     def describe(args, ctx):
         yu = _lib()
@@ -255,7 +269,7 @@ def register(registry, ctx):
         "youtube_set_privacy",
         "Change a video's privacy on the channel of a purpose: unlisted -> public when the documentation that embeds "
         "it is published (confirm with the user first), -> private to retire a superseded video without losing its "
-        "URL. Long-running.",
+        "URL. Any change ends a scheduled publication; the other status settings stay. Long-running.",
         PRIVACY_IN, DETAILS_OUT, privacy, title="Set a video's privacy", long_running=True, destructive=False, idempotent=True)
     registry.add(
         "youtube_delete",

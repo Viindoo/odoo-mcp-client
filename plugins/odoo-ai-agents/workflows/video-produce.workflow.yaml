@@ -144,16 +144,27 @@ phases:
     # Runs LAST and only when `destination` says so (${CLAUDE_PLUGIN_ROOT}/snippets/video-destination.md).
     # Before any upload: the `listen` lines are the human gate (AskUserQuestion, one answer per
     # language: approve / refine: [the line to re-voice] / cancel; a refine goes back to narrate),
-    # and `video_keyscan.py scan --dir <ISOLATE_DIR>/video/<project_label>` must exit 0.
+    # and `video_keyscan.py scan --dir <ISOLATE_DIR>/video/<project_label>` must exit 0. For a
+    # `youtube` destination that same question - the point where the upload is confirmed -
+    # shows, word for word, the `upload_notice` the `youtube_check` result returned (YouTube's
+    # required upload certification); the answer `approve` is the person's "upload". It is ONE
+    # question, asked even when the run has no `listen` line or no narration: no second prompt, and nothing is asked about made for kids (`made_for_kids` is
+    # passed only when the person said the video is for children). Before the gate, run
+    # `youtube_check` and `youtube_upload` with `dry_run` true for EVERY language: a text it
+    # refuses is corrected by you in its source (`publish.<lang>.title` or
+    # `deliverables/<lang>/<lang>.txt`), dry-run again, and shown in that same question.
     #   - `pr`: hand the `preview` rendition and the PR to git-toolkit:git-ops to attach it to the
     #     PR body or a comment; the caller's size cap applies.
     #   - `youtube` or `youtube:<purpose>` (default purpose `docs`; `marketing` for a sales or
     #     marketing video): odoo-media `youtube_check` (channel = purpose, live = true) first -
     #     YOUTUBE_CHANNEL_UNKNOWN / YOUTUBE_NOT_CONFIGURED = the video stays local and the return
     #     names its path and `/odoo-ai-agents:odoo-setup youtube`; VALUE_NOT_CONFIGURED =
-    #     NEEDS_CONTEXT naming the option. Then per language `youtube_upload` (channel, video,
+    #     NEEDS_CONTEXT naming the option. Then, once the gate is answered `approve`, per language
+    #     `youtube_upload` (channel, video,
     #     title from publish.<lang>.title, description_file deliverables/<lang>/<lang>.txt, language,
-    #     captions {<lang>: deliverables/<lang>/<lang>.srt}, thumbnail); a language whose captions
+    #     captions {<lang>: deliverables/<lang>/<lang>.srt}, thumbnail); when a retry or resume
+    #     finds a video id recorded for the same deliverable, that language is not uploaded again (a
+    #     re-voiced or re-cut deliverable is a new upload). A language whose captions
     #     the result reports failed gets one `youtube_captions` call on the returned video id,
     #     never a second upload. Record per language {video_id, lang, purpose, watch_url, embed_url}
     #     as `videos` in the return (the run file's produced.videos, read by the docs node that

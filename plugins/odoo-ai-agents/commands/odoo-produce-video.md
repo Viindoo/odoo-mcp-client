@@ -38,5 +38,6 @@ shows the estimate, and the run stops when the spend passes it by the margin.
 `destination`, asked when not given: `youtube` or `youtube:<purpose>` publishes to the channel of
 that purpose (`docs` for user guides, the docs site and the App Store page's video block;
 `marketing` for sales and marketing videos) after the `youtube_check` for that purpose passed, the
-key scan is clean and the operator approved the "listen" lines; `pr` attaches the preview to a
+key scan is clean and the operator approved the "listen" lines (the same question shows YouTube's
+upload certification); `pr` attaches the preview to a
 pull request; `none` keeps the files under the run directory.

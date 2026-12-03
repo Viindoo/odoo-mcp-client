@@ -44,6 +44,7 @@ class _Fake(http.server.BaseHTTPRequestHandler):
     transcript = PROBE_VI
     token_status = 200
     video_channel = "UCfake"
+    video_status = {"uploadStatus": "processed", "privacyStatus": "unlisted"}
 
     def log_message(self, *_):
         pass
@@ -71,7 +72,7 @@ class _Fake(http.server.BaseHTTPRequestHandler):
             return self._send(200, json.dumps({"items": [{"id": "UCfake", "snippet": {"title": "Acme Docs"}}]}).encode())
         if self.path.startswith("/youtube/v3/videos"):
             return self._send(200, json.dumps({"items": [{"id": "vid123", "snippet": {"title": "Demo", "channelId": self.video_channel, "channelTitle": "Acme Docs"},
-                                                          "status": {"uploadStatus": "processed", "privacyStatus": "unlisted"},
+                                                          "status": dict(self.video_status),
                                                           "processingDetails": {"processingStatus": "succeeded"}}]}).encode())
         return self._send(404, b"{}")
 
@@ -116,6 +117,7 @@ def fake():
     _Fake.transcript = PROBE_VI
     _Fake.token_status = 200
     _Fake.video_channel = "UCfake"
+    _Fake.video_status = {"uploadStatus": "processed", "privacyStatus": "unlisted"}
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Fake)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -371,6 +373,146 @@ def test_the_video_type_picks_its_voice_and_an_explicit_voice_wins(media, tmp_pa
         assert json.loads(_Fake.calls[-1][3].decode("utf-8"))["voice"] == expected
     bad = structured(client.call("speech_synthesize", {"text": "x", "lang": "vi_VN", "out": str(out), "video_type": "documentary"}))
     assert bad["error"]["code"] == "INVALID_ARGUMENTS"
+
+
+# --- the certification notice, made for kids, text limits ------------------------------------
+
+UPLOAD_NOTICE = ("By clicking 'upload,' you certify that the content you are uploading complies with the YouTube "
+                 "Terms of Service (including the YouTube Community Guidelines) at https://www.youtube.com/t/terms. "
+                 "Please be sure not to violate others' copyright or privacy rights.")
+
+
+def _video(tmp_path):
+    video = tmp_path / "final.mp4"
+    video.write_bytes(b"\x00" * 4096)
+    return video
+
+
+def _init_request(calls):
+    return json.loads([c for c in calls if c[1].startswith("/upload/youtube/v3/videos")][0][3])
+
+
+def test_the_upload_certification_notice_is_given_to_the_caller_before_any_upload(media, tmp_path):
+    """API Terms 9.1: the person sees this exact warning where they confirm the upload. The server
+    hands the text over with the channel check and with the dry run, so the confirmation shows the
+    one wording that lives in code."""
+    client, home, fake = media
+    check = structured(client.call("youtube_check", {"channel": "docs"}))
+    assert check["upload_notice"] == UPLOAD_NOTICE
+    plan = structured(client.call("youtube_upload", {"channel": "docs", "video": str(_video(tmp_path)), "title": "Demo",
+                                                     "dry_run": True}))
+    assert plan["upload_notice"] == UPLOAD_NOTICE
+    assert _Fake.calls == []
+
+
+def test_made_for_kids_is_declared_on_upload_and_is_no_by_default(media, tmp_path):
+    client, home, fake = media
+    video = _video(tmp_path)
+    structured(client.call("youtube_upload", {"channel": "docs", "video": str(video), "title": "Demo"}))
+    assert _init_request(_Fake.calls)["status"]["selfDeclaredMadeForKids"] is False
+    _Fake.calls.clear()
+    structured(client.call("youtube_upload", {"channel": "docs", "video": str(video), "title": "Demo", "made_for_kids": True}))
+    assert _init_request(_Fake.calls)["status"]["selfDeclaredMadeForKids"] is True
+    plan = structured(client.call("youtube_upload", {"channel": "docs", "video": str(video), "title": "Demo",
+                                                     "made_for_kids": True, "dry_run": True}))
+    assert "MADE_FOR_KIDS=yes" in plan["plan"]
+
+
+def test_a_privacy_change_sends_back_every_other_status_field_as_the_video_has_it(media):
+    """videos.update replaces the whole status part: a field left out is reset. The video below is
+    made for kids, not embeddable, Creative Commons, with hidden statistics - none of that changes."""
+    client, home, fake = media
+    _Fake.video_status = {"uploadStatus": "processed", "privacyStatus": "unlisted", "selfDeclaredMadeForKids": True,
+                          "madeForKids": True, "embeddable": False, "license": "creativeCommon",
+                          "publicStatsViewable": False}
+    structured(client.call("youtube_set_privacy", {"channel": "docs", "video_id": "vid123", "privacy": "public"}))
+    put = [c for c in _Fake.calls if c[0] == "PUT" and c[1].startswith("/youtube/v3/videos")][0]
+    assert json.loads(put[3])["status"] == {"privacyStatus": "public", "selfDeclaredMadeForKids": True,
+                                            "embeddable": False, "license": "creativeCommon",
+                                            "publicStatsViewable": False}
+
+
+def test_a_privacy_change_ends_a_scheduled_publication(media):
+    """A scheduled video retired to private stays private: sent back, publishAt would publish it."""
+    client, home, fake = media
+    _Fake.video_status = {"privacyStatus": "private", "publishAt": "2030-01-01T00:00:00Z", "embeddable": True}
+    for privacy in ("private", "unlisted", "public"):
+        _Fake.calls.clear()
+        structured(client.call("youtube_set_privacy", {"channel": "docs", "video_id": "vid123", "privacy": privacy}))
+        put = [json.loads(c[3])["status"] for c in _Fake.calls if c[0] == "PUT"]
+        assert put == [{"privacyStatus": privacy, "embeddable": True}]
+
+
+def test_a_text_with_angle_brackets_is_refused_before_anything_is_sent(media, tmp_path):
+    client, home, fake = media
+    for extra in ({"title": "Settings > Users"}, {"title": "Demo", "description": "see <here"}):
+        for dry in (True, False):
+            res = structured(client.call("youtube_upload", dict({"channel": "docs", "video": str(_video(tmp_path)),
+                                                                 "dry_run": dry}, **extra)))
+            assert res["error"]["code"] == "INVALID_ARGUMENTS" and "< or >" in res["error"]["message"]
+    assert _Fake.calls == []
+
+
+def test_the_final_newline_of_a_description_file_does_not_count(media, tmp_path):
+    client, home, fake = media
+    desc = tmp_path / "full.txt"
+    desc.write_text("d" * 5000 + "\n", encoding="utf-8")
+    structured(client.call("youtube_upload", {"channel": "docs", "video": str(_video(tmp_path)), "title": "Demo",
+                                              "description_file": str(desc)}))
+    assert _init_request(_Fake.calls)["snippet"]["description"] == "d" * 5000
+    _Fake.calls.clear()
+    structured(client.call("youtube_upload", {"channel": "docs", "video": str(_video(tmp_path)), "title": "Demo",
+                                              "description": "d" * 5000 + "\n"}))      # the same text passed inline
+    assert _init_request(_Fake.calls)["snippet"]["description"] == "d" * 5000
+    _Fake.calls.clear()
+    cli = _cli(home, fake, "upload", "--channel", "docs", "--video", str(_video(tmp_path)), "--title", "Demo",
+               "--description-file", str(desc))
+    assert cli.returncode == 0, cli.stderr
+    assert _init_request(_Fake.calls)["snippet"]["description"] == "d" * 5000
+
+
+def test_a_title_or_description_over_the_limit_is_refused_and_nothing_is_sent_or_cut(media, tmp_path):
+    client, home, fake = media
+    video = _video(tmp_path)
+    long_description = tmp_path / "long.txt"
+    long_description.write_text("d" * 5001, encoding="utf-8")
+    for extra in ({"title": "t" * 101}, {"title": "Demo", "description": "d" * 5001},
+                  {"title": "Demo", "description_file": str(long_description)}):
+        for dry in (True, False):
+            res = structured(client.call("youtube_upload", dict({"channel": "docs", "video": str(video), "dry_run": dry}, **extra)))
+            assert res["error"]["code"] == "INVALID_ARGUMENTS", extra
+    assert _Fake.calls == []
+    # at the limit it goes through whole; the limits count characters, not bytes (each of these is 3 bytes)
+    title, description = "\u1ebf" * 100, "\u1ebf" * 5000
+    structured(client.call("youtube_upload", {"channel": "docs", "video": str(video), "title": title, "description": description}))
+    sent = _init_request(_Fake.calls)["snippet"]
+    assert sent["title"] == title and sent["description"] == description
+
+
+def _cli(home, fake, *args, **env):
+    import subprocess
+    values = dict(YOUTUBE_CLIENT_ID="id.apps", YOUTUBE_CLIENT_SECRET="GOCSPX-fake-0001", YOUTUBE_REFRESH_TOKEN_DOCS="1//fake-docs")
+    values.update(env)
+    full = hermetic_env(home, ODOO_AI_GOOGLE_BASE=fake, **values)
+    return subprocess.run([sys.executable, str(PLUGIN / "scripts" / "lib" / "youtube_upload.py"), *args],
+                          capture_output=True, text=True, timeout=60, env=full)
+
+
+def test_the_command_line_upload_shows_the_notice_refuses_a_long_title_and_takes_made_for_kids(media, tmp_path):
+    client, home, fake = media
+    video = _video(tmp_path)
+    desc = tmp_path / "d.txt"
+    desc.write_text("Mô tả", encoding="utf-8")
+    ok = _cli(home, fake, "upload", "--channel", "docs", "--video", str(video), "--title", "Demo",
+              "--description-file", str(desc), "--made-for-kids")
+    assert ok.returncode == 0, ok.stderr
+    assert ok.stdout.startswith("UPLOAD_NOTICE=" + UPLOAD_NOTICE + "\n") and "VIDEO_ID=vid123" in ok.stdout
+    assert _init_request(_Fake.calls)["status"]["selfDeclaredMadeForKids"] is True
+    _Fake.calls.clear()
+    long = _cli(home, fake, "upload", "--channel", "docs", "--video", str(video), "--title", "t" * 101,
+                "--description-file", str(desc))
+    assert long.returncode == 4 and "101 characters" in long.stderr and "VIDEO_ID" not in long.stdout
+    assert _Fake.calls == []
 
 
 # --- the one-time upgrade pass at server start ------------------------------------------------
