@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [8.17.0] - 2026-12-03
+
 ### Added
 
 - The README and the YouTube setup state that the tool uses YouTube API Services with the operator's
