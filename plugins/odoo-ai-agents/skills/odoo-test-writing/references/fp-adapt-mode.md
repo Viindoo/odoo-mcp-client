@@ -1,6 +1,6 @@
 # odoo-test-writing - Adapt Mode (Forward-Port Test Forwarding)
 
-**Contents:** When adapt mode applies - Inputs - Step 1 - Classify each assertion - Step 2 - Strip capture-code - Step 3 - Translate API to target - Step 4 - Prove it after the code - What is BANNED in adapt mode - Linking back to fp-merge-absorption - Continuation Contract for adapt mode
+**Contents:** When adapt mode applies - Inputs - Step 1 - Classify each assertion - Step 1b - Fold into the tests the target already has - Step 2 - Strip capture-code - Step 3 - Translate API to target - Step 4 - Prove it after the code - What is BANNED in adapt mode - Linking back to fp-merge-absorption - Continuation Contract for adapt mode
 
 Adapt mode translates existing test files from a source Odoo version to a target version
 during forward-port or rebase. It forwards the INTENT of tests, not their text, and it runs
@@ -55,6 +55,29 @@ one of:
 
 When in doubt: ask "if the platform reimplemented this behavior correctly but used a
 different internal mechanism, should this assertion still pass?" - YES = INTENT, NO = CAPTURE-CODE.
+
+## Step 1b - Fold into the tests the target already has
+
+Applies to a module that is installable on the target before the merge - its manifest there has
+`installable` true or no `installable` key (`installable_false: no`,
+`${CLAUDE_PLUGIN_ROOT}/snippets/fp-installable-false.md`). A module that is not installable there
+keeps the forwarded tests as they are.
+
+For each INTENT test, Python, JS or tour, look for tests the target held before the merge that
+guard the same business rule: the module's own tests and the tests of the modules it depends on
+that cover the same symbols. The index at `tgt_version` lists them (the module's test classes,
+the tests covering a symbol); in the worktree they are the test files outside `SOURCE TESTS` and,
+inside a merged file, the target's side. Read the bodies and compare what is asserted, not names
+or text:
+
+| The target already has | Do |
+|---|---|
+| the same rule, the same cases, the same expected results | drop the forwarded test; the target's test stays |
+| the same rule, and the forwarded test adds cases or assertions | move only those into the target's test class or method; no second test of the rule |
+| the same rule with a different expected result | not a duplicate: the behaviours disagree. Keep both out of the fold and report it - the adapt code or the commit's bucket is in question |
+| nothing for the rule | keep the forwarded test and translate it |
+
+A target test that now carries a forwarded intent is proven in step 4 like a forwarded test.
 
 ## Step 2 - Strip capture-code
 
@@ -143,5 +166,7 @@ the translated test files. Besides the brief per-test report, state:
 ```
 Re-bucket: <bucket (a) commits whose test went red on the assertion, or "none">
 Dropped (capture-code): <test_* methods dropped and why, or "none">
+Folded (target already tests it): <forwarded test -> target test it was dropped for or merged into, or "none">
+Disagreeing: <forwarded test vs target test, the two expected results, or "none">
 Expected changed: <changed expected values with cited reason, or "none">
 ```
