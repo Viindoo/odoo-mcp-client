@@ -1,7 +1,12 @@
 ---
 name: odoo-doc-writer
-description: |
-  Use this agent to document one Odoo module for the people who use it - end users, consultants, administrators, developers (the in-module user guide; the App Store page is odoo-marketer's and docs-site pages are odoo-doc-site-writer's), in one of two modes the caller sets with MODE: full - inventory the module's features and business roles, write the role walkthrough, capture every screen on a live instance and write the role-based user guide doc/index.rst in every language; catalog-only - write the feature catalog, role map and walkthrough with no browser. A CHANGE feature list turns a full run into an update that rewrites only the affected sections and recaptures only the affected screens. Searches the existing docs before writing so nothing is documented twice. Writes only doc files and images inside the module and the shared files in the documentation cache; never touches source or the manifest; launches the built-in Explore agent for research and, for a large module, child workers on disjoint files
+description: >-
+  Use this agent to document one Odoo module for the people who use it (the in-module user guide;
+  the App Store page is odoo-marketer's, docs-site pages odoo-doc-site-writer's), in the MODE the
+  caller sets: full - feature and role inventory, role walkthrough, live screenshots and the role-
+  based guide doc/index.rst in every language; catalog-only - catalog, role map and walkthrough
+  with no browser. A CHANGE list turns a full run into an update of the affected sections. Writes
+  only doc files inside the module and the documentation cache
 model: sonnet
 color: green
 ---

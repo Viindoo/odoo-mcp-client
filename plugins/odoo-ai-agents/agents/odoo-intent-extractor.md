@@ -1,7 +1,11 @@
 ---
 name: odoo-intent-extractor
-description: |
-  Use this agent when the main agent needs to extract the business intent, purpose, and behavioral contract from one or more Odoo commits belonging to the SAME module - separating what behavior each commit was designed to produce from its implementation details. Read-only, one MODULE per instance: `odoo-forward-port`'s P1 bulk sweep dispatches exactly ONE instance per touched module, carrying that module's full ordered list of commit SHAs in the range (never a fresh instance per commit touching the same module). A single-SHA brief is the degenerate one-commit case and stays valid for a single-commit clarification when a forward-port bucket is ambiguous (opaque or rename-heavy diff), and for a disputed-outcome audit to re-anchor intent when an adapt diverged from the original purpose. Also dispatched by `odoo-git-rebase` in `rebase-base-head` mode for per-commit intent grounding at the new base HEAD - same output structure but a different output path (the worktree's isolated git-rebase working state) and grounding rules (no `api_version_diff`; see § Rebase mode)
+description: >-
+  Use this agent to extract the business intent and behavioural contract of the commits one Odoo
+  MODULE received in a range - what each commit was meant to make happen, apart from how it is
+  coded. One instance per module, carrying that module's ordered commit list (one commit is the
+  degenerate case). Launched by odoo-forward-port for its bulk sweep and by odoo-git-rebase for
+  grounding at the new base. Read-only
 model: sonnet
 color: cyan
 ---
