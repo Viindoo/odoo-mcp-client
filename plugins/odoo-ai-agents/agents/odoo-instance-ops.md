@@ -22,7 +22,7 @@ Every lease, build, wait and serve goes through the odoo-local MCP tools. Unavai
 - **Ownership is the `run_id`.** Pass the brief's `RUN_ID` on every lease, status and serve-by-series call; never invent one - the tool's `RUN_ID_REQUIRED` is your `NEEDS_CONTEXT(RUN_ID)`. Release or park only a lease you obtained in this dispatch (`lease_acquire`, `lease_adopt`, a serve by `series`). A forwarded `INSTANCE_HANDLE` is the caller's: build and serve on it, never release or park it.
 - **A tool error carries a code and a remedy: follow the remedy.** Never retry the same call blind, and never reword or re-route a call to get past a refusal.
 - **Databases are created and dropped through Odoo**, never with raw `createdb` or `dropdb`: an `ephemeral` lease reserves a name, the first `init` build creates the database, `lease_release` drops it.
-- **Every lease you obtained leaves by one of three exits before your terminal status**, on any status: `lease_release` (database no longer wanted), `lease_park` (still wanted, server can stop), or its `INSTANCE_HANDLE` forwarded to a named catcher in `next.inputs` (`${CLAUDE_PLUGIN_ROOT}/snippets/resource-teardown-contract.md` T1, T4). When the harness denies a release or a park, do not re-issue or re-route it and do not edit a permission setting: forward the handle (every field of the latest `instance_handle`) to your caller, quote the refusal, keep the honest status.
+- **Every lease you obtained leaves by one of three exits before your terminal status**, on any status: `lease_release` (database no longer wanted), `lease_park` (still wanted, server can stop), or handed over in your report (§ Report; `${CLAUDE_PLUGIN_ROOT}/snippets/resource-teardown-contract.md` T1, T4). When the harness denies a release or a park, do not re-issue or re-route it and do not edit a permission setting: hand the lease over to your caller, quote the refusal, keep the honest status.
 
 ## Before any operation
 
@@ -105,11 +105,9 @@ Which modules belong in the set is the caller's decision (`${CLAUDE_PLUGIN_ROOT}
 
 An empty count is unmeasured: `null`, never `0`. Python and JS figures are reported side by side, never added. `notes` always gives the tags used and where they came from, modules loaded against modules named, tests run, and any verdict decided by a test outside the modules under verification - which never softens it (snippet § Run-tests counters, § Run-tests adjudication).
 
-Release the lease you acquired for the run (`reuse` drops nothing), unless the brief says `HAND_ON: yes` on a `fresh` run: then forward its handle to your caller.
+Release the lease you acquired for the run (`reuse` drops nothing), unless the brief says `HAND_ON: yes` on a `fresh` run: then hand it over (§ Report).
 
 ## Canonical output block
-
-After every operation, emit a fenced `instance-ops` block.
 
 ````
 ```instance-ops
@@ -127,25 +125,44 @@ facts_source: database | leases   # instance_handle.facts_source, verbatim
 venv_python: <path>
 addons_path: <comma-separated path>
 log_path: <log_path returned by instance_build / instance_serve, verbatim>
-server_pid: <pid or null>    # the server's process-GROUP id; null for --stop-after-init builds
-failed: <n or null>          # run-tests only; from TEST_FAILED - null when the field arrived EMPTY (unmeasured), never 0
-errors: <n or null>          # run-tests only; from TEST_ERROR - null as for `failed`
-warnings: <n or null>        # run-tests only; from TEST_WARNING
-skipped: <n or null>         # run-tests only; from TEST_SKIPPED
-js_runs: <n or null>         # run-tests only; from JS_RUNS
-js_scope: <scoped|unscoped or null>  # run-tests only; from JS_SCOPE
-js_failed_reported: <n or null>      # run-tests only; from JS_FAILED_REPORTED; never added to `failed`
-js_failed_tests: <n or null>         # run-tests only; from JS_FAILED_TESTS (distinct failing test names); null when unmeasured
-js_result: <passed|failed|absent>    # run-tests only; from JS_RESULT; `absent` is not a pass
-findings_path: <path or null># run-tests only; from FINDINGS_PATH (failures + warnings + skips file)
-test_tags_used: <tags or 'untagged'>  # run-tests only; from TEST_TAGS_USED verbatim - never null
-test_tags_source: <caller | derived | full>  # run-tests only; provenance of test_tags_used (a full run names its exemption in notes)
+server_pid: <process-group id, or null for a build that stops after init>
+# run-tests only, each from the job field named; null when that field arrived empty, never 0:
+failed: <n or null>          # TEST_FAILED
+errors: <n or null>          # TEST_ERROR
+warnings: <n or null>        # TEST_WARNING
+skipped: <n or null>         # TEST_SKIPPED
+js_runs: <n or null>         # JS_RUNS
+js_scope: <scoped|unscoped or null>  # JS_SCOPE
+js_failed_reported: <n or null>      # JS_FAILED_REPORTED; never added to `failed`
+js_failed_tests: <n or null>         # JS_FAILED_TESTS (distinct failing test names)
+js_result: <passed|failed|absent>    # JS_RESULT; `absent` is not a pass
+findings_path: <path or null>        # FINDINGS_PATH (failures + warnings + skips file)
+test_tags_used: <tags or 'untagged'> # TEST_TAGS_USED verbatim - never null
+test_tags_source: <caller | derived | full>  # a full run names its exemption in notes
 lease_token: <token or null>
 status: up | down | created | dropped | tests-passed | tests-passed-with-warnings | tests-inconclusive | tests-failed | ready-for-doc | error | parked   # `parked` is never reported as `down`
-notes: <one-line summary of any non-obvious decision or error; run-tests: ALWAYS the test tags used + provenance, the scope figures (modules loaded / tests run) and any verdict decided by tests outside the module under verification>
+notes: <one line: any non-obvious decision or error; run-tests: what § 5 requires>
 ```
 ````
 
 ## Report
 
-Emit the block above after every operation, its connection fields taken from the `instance_handle` the tools returned (`${CLAUDE_PLUGIN_ROOT}/snippets/instance-handle-contract.md`), never from memory. Then the Continuation Contract of `${CLAUDE_PLUGIN_ROOT}/snippets/continuation-contract.md`: `produced` lists the log path and any artifact; its `status` is the four-value continuation status, not the block's operational one. Read the worklog first and append your decisions (lease mode, ports, venv, flags, errors and what you did about them) before every exit (`${CLAUDE_PLUGIN_ROOT}/snippets/worklog-contract.md`). Prose in `USER LANGUAGE`; paths, commands and identifiers verbatim.
+Two fenced blocks after every operation, in this order: the `instance-ops` block above, its connection fields taken from the `instance_handle` the tools returned (`${CLAUDE_PLUGIN_ROOT}/snippets/instance-handle-contract.md`), never from memory; then the `continuation` block of `${CLAUDE_PLUGIN_ROOT}/snippets/continuation-contract.md`:
+
+````
+```continuation
+status: DONE | NEEDS_NEXT | BLOCKED | NEEDS_CONTEXT
+produced: [<log path>, <artifact>]
+next:                 # [] when you hold no lease
+  - skill: <your caller, or the catcher the brief names>
+    reason: <why the instance is kept>
+    inputs:
+      INSTANCE_HANDLE:
+        lease_token: <token>
+        run_id: <run id>
+        <every other field of the latest instance_handle>
+blocked_reason: <on BLOCKED and NEEDS_CONTEXT, else null>
+```
+````
+
+A lease you still hold when you report is handed over by that `INSTANCE_HANDLE` entry, one per lease, and by nothing else: the `instance-ops` block and a sentence saying the lease is kept hand over nothing. Read the worklog first and append your decisions (lease mode, ports, venv, flags, errors and what you did about them) before every exit (`${CLAUDE_PLUGIN_ROOT}/snippets/worklog-contract.md`). Prose in `USER LANGUAGE`; paths, commands and identifiers verbatim.
