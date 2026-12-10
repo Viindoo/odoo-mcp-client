@@ -23,7 +23,9 @@ respects, the reason that still holds. It never narrates steps the reader can se
 - **Process narration** - "first tried X, then Y", "after investigating", "refactored from".
 - **Provenance** - ticket/PR numbers, dates, author or agent names, "used by X", "added for the Y
   flow". Those belong in the commit message.
-- **Before/after** - "no longer", "previously", "the new behavior". (An EXTERNAL Odoo version fact
+- **Before/after** - "no longer", "previously", "the new behavior", and any comment or docstring
+  about something the code no longer has: what is removed goes with its comments, its constants
+  and the tests that guarded it. (An EXTERNAL Odoo version fact
   such as an API removed in a given series is domain knowledge - keep it.)
 - **Unshippable references** - anything outside the repository the code ships in: a design doc,
   worklog, review, oracle or plan under the run's state dir, an absolute or worktree path, a run
@@ -38,7 +40,9 @@ selection label, a view label, a message: it describes the product as it is, wit
 marker, requirement label, review note or "new"/"old" wording.
 
 These bans bind the lines a change adds; an existing reference stays until its target is deleted,
-and a review reads only the added lines.
+and a review reads only the added lines. A module being upgraded to a higher series is the
+exception: the whole module is brought to this contract and reviewed against it
+(`${CLAUDE_PLUGIN_ROOT}/snippets/upg-conventions.md` § Convention 0).
 
 ## 4. Volume ceiling
 

@@ -65,6 +65,13 @@ waits. Code that is slower, more complex or more duplicated than the target seri
 rewritten. A defect, a smell or a weak test met in an upgraded module is part of the upgrade:
 "it was already there" is never a reason to leave it or to call it out of scope.
 
+**Comments, docstrings and tests are brought to their contracts as a whole.** Every comment and
+docstring of an upgraded module follows `code-comment-contract.md` - the existing ones too, not
+only the lines the upgrade adds - and every existing test follows `test-behavior-contract.md`
+and `test-expected-log-contract.md`: a test that pins how the code works, restates what core
+guarantees or breaks a rule there is rewritten to the business result, or deleted when nothing
+of the module's own behaviour is left in it. The P4b and P7 reviews read the whole module.
+
 **Wording.** "Module migration script" = a module's own `migrations/<series>.<version>/` script
 for a change within one series; moving code to a newer framework mechanism = "modernisation"
 (UPG).
