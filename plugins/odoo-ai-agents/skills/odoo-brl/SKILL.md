@@ -2,7 +2,7 @@
 name: odoo-brl
 argument-hint: "[requirements list / RFP]"
 description: >-
-  Turns a requirement list into a costed, dependency-ordered plan with RTM export
+  Turns a requirement list into a costed, dependency-ordered plan
 ---
 
 ## Role

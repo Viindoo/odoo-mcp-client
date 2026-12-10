@@ -2,7 +2,7 @@
 name: odoo-forward-port
 argument-hint: "[from-series] [to-series] [module/range]"
 description: >-
-  Ports commits, module docs or docs-site pages from a lower Odoo series to a higher one
+  Ports commits, module docs or docs-site pages to a higher Odoo series
 ---
 
 ## Role

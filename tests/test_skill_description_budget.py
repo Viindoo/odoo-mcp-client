@@ -227,3 +227,72 @@ def test_hidden_entries_are_not_called_by_orchestrators():
         f"orchestrator skill or workflow routes to them: {callers}. Make them model-invocable "
         f"again, or route the orchestrator to the entry that stays visible."
     )
+
+
+# Every file the model reads while a plugin runs. Human documentation (README, docs/) is not one.
+RUNTIME_DIRS = ("skills", "agents", "snippets", "commands", "workflows")
+RUNTIME_SUFFIXES = {".md", ".yaml", ".yml"}
+# A sentence that tells the model to use the underlying workflow or skill, or says the entry
+# cannot be invoked, does not route to the hidden entry.
+NOT_A_ROUTE = re.compile(
+    r"\binstead\b|\bnot (?:model-)?invocable\b|\bcannot (?:be )?invoke|\bcan ?not invoke"
+    r"|\bhidden\b|\bdisable-model-invocation\b|\bnever (?:call|invoke|route)",
+    re.I,
+)
+
+
+def _runtime_files():
+    files = []
+    for plugin in BUDGETED_PLUGINS:
+        for sub in RUNTIME_DIRS:
+            files += [
+                p
+                for p in sorted((plugin / sub).rglob("*"))
+                if p.is_file() and p.suffix in RUNTIME_SUFFIXES
+            ]
+    return files
+
+
+def _rel(path):
+    return path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
+
+
+def hidden_routes(hidden_names, files):
+    """{hidden name: [path:line: sentence]} for each runtime line that names a hidden entry
+    as something to invoke or route to. A hidden entry's own file is skipped, and so is a line
+    that says to use the underlying workflow/skill instead (NOT_A_ROUTE)."""
+    found = {}
+    for name, own in hidden_names:
+        token = re.compile(rf"(?<![\w-]){re.escape(name)}(?![\w-])")
+        for src in files:
+            if src == own:
+                continue
+            for no, line in enumerate(src.read_text(encoding="utf-8").splitlines(), 1):
+                if token.search(line) and not NOT_A_ROUTE.search(line):
+                    found.setdefault(name, []).append(
+                        f"{_rel(src)}:{no}: {line.strip()}"
+                    )
+    return found
+
+
+def test_hidden_entries_are_not_routed_to_by_any_runtime_file():
+    hidden = [(_entry_name(p), p) for p in ALL_ENTRY_FILES if _hidden(_frontmatter(p))]
+    assert hidden, "no hidden entry found: the check would pass vacuously"
+    found = hidden_routes(hidden, _runtime_files())
+    assert not found, (
+        "these entries set disable-model-invocation: true, so the model cannot invoke them, yet "
+        "agent-facing prose names them as something to run or route to; a model that follows "
+        "the route asks the human to type the command. Make the entry model-invocable again, "
+        "or point the prose at the skill or workflow it runs: "
+        + "; ".join(f"{n}: {hits}" for n, hits in found.items())
+    )
+
+
+def test_hidden_route_check_ignores_instead_mentions_and_own_file(tmp_path):
+    own = tmp_path / "own.md"
+    own.write_text("/x-clip usage\n")
+    other = tmp_path / "a.md"
+    other.write_text("Use the workflow `w` instead of `x-clip`.\nRoute to `x-clip`.\nx-clip-more\n")
+    found = hidden_routes([("x-clip", own)], [own, other])
+    assert list(found) == ["x-clip"]
+    assert len(found["x-clip"]) == 1 and "a.md:2: Route to `x-clip`." in found["x-clip"][0]

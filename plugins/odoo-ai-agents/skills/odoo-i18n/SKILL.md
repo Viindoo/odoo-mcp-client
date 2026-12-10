@@ -2,7 +2,7 @@
 name: odoo-i18n
 argument-hint: "[module(s)] [target-lang e.g. vi_VN]"
 description: >-
-  Translates Odoo modules: exports and updates .pot/.po, keeps existing translations
+  Translates Odoo modules: updates .pot/.po, keeps existing translations
 ---
 
 ## Role
