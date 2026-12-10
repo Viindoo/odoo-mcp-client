@@ -37,7 +37,9 @@ or git-ops request). To land PART of a branch pass that sub-range's TIP SHA.
    batch merges its own tip once; a FROZEN source merges alike.
 3. **Intent before code** - forward the behavior, never a source hunk. SSOT
    `[[fp-intent-4outcome]]`.
-4. **Verify by behavior** - the forwarded INTENT test passes on the target AND its node's test leg
+4. **Verify by behavior, one test per rule** - a forwarded test whose intent a test of the target
+   already guards is merged into it or dropped
+   (`${CLAUDE_PLUGIN_ROOT}/skills/odoo-test-writing/references/fp-adapt-mode.md` § Step 1b); the forwarded INTENT test passes on the target AND its node's test leg
    broke the rule and restored the code
    (`${CLAUDE_PLUGIN_ROOT}/snippets/test-sensitivity-contract.md`); a bucket-(a) source test passes
    with the commit's code out of play.
