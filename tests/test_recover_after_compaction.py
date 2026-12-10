@@ -65,6 +65,17 @@ def _read_call(path, tid, error=False):
     return [json.dumps(call), json.dumps(result)]
 
 
+def _bash_call(command, tid, cwd=None, error=False):
+    """The main agent's Bash call running `command` (from `cwd` when given), and its result."""
+    call = {"type": "assistant", "timestamp": _now(), **({"cwd": str(cwd)} if cwd else {}),
+            "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": tid, "name": "Bash", "input": {"command": command}}]}}
+    result = {"type": "user", "timestamp": _now(), "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": tid, "content": "out",
+         **({"is_error": True} if error else {})}]}}
+    return [json.dumps(call), json.dumps(result)]
+
+
 def _reads(*paths):
     out = []
     for i, p in enumerate(paths):
@@ -206,6 +217,79 @@ def test_a_plugin_cache_layout_lists_this_plugin_and_the_git_toolkit_of_any_vers
     env = _env(tmp_path, CLAUDE_PLUGIN_ROOT=str(root))
     ctx = _notice(_run(RECOVER, _payload(session_id="s-cache", transcript_path=str(t)), env))
     assert f"had read: {mine}, {git}. " in ctx
+
+
+@needs_jq
+def test_a_plugin_file_is_listed_wherever_the_plugin_tree_lives(tmp_path):
+    other_version = tmp_path / "cache" / "market" / "odoo-ai-agents" / "1.2.3" / "snippets" / "x.md"
+    checkout = tmp_path / "elsewhere" / "src" / "plugins" / "odoo-ai-agents" / "skills" / "y" / "SKILL.md"
+    git_checkout = tmp_path / "elsewhere" / "src" / "plugins" / "git-toolkit" / "snippets" / "z.md"
+    git_cached = tmp_path / "cache" / "market" / "git-toolkit" / "abc1234" / "agents" / "a.md"
+    not_ours = tmp_path / "elsewhere" / "src" / "plugins" / "odoo-semantic-mcp" / "commands" / "c.md"
+    not_instruction = tmp_path / "elsewhere" / "src" / "plugins" / "odoo-ai-agents" / "hooks" / "h.sh"
+    t = _transcript(tmp_path, _reads(other_version, checkout, git_checkout, git_cached, not_ours, not_instruction))
+    ctx = _notice(_run(RECOVER, _payload(session_id="s-where", transcript_path=str(t)), _env(tmp_path)))
+    assert f"had read: {other_version}, {checkout}, {git_checkout}, {git_cached}. " in ctx
+
+
+@needs_jq
+def test_the_same_instruction_file_read_from_two_locations_is_listed_once_at_its_latest_path(tmp_path):
+    cached = tmp_path / "cache" / "market" / "odoo-ai-agents" / "1.0.0" / "snippets" / "x.md"
+    checkout = tmp_path / "src" / "plugins" / "odoo-ai-agents" / "snippets" / "x.md"
+    running = PLUGIN / "snippets" / "x.md"
+    other = PLUGIN / "docs" / "d.md"
+    t = _transcript(tmp_path, _reads(cached, other, checkout, running, cached))
+    ctx = _notice(_run(RECOVER, _payload(session_id="s-dup", transcript_path=str(t)), _env(tmp_path)))
+    assert f"had read: {other}, {cached}. " in ctx
+    assert str(checkout) not in ctx and str(running) not in ctx
+
+
+@needs_jq
+def test_a_file_printed_through_a_bash_read_command_is_listed_like_a_read(tmp_path):
+    names = ["cat", "head -n 20", "tail -5", "nl -ba", "sed -n 1,40p", "less"]
+    files = [PLUGIN / "snippets" / f"b{i}.md" for i in range(len(names))]
+    lines = []
+    for i, (n, f) in enumerate(zip(names, files)):
+        lines += _bash_call(f"{n} {f}", f"b{i}")
+    lines += _bash_call(f"cat '{PLUGIN / 'docs' / 'quoted.md'}' | head -3", "bq")
+    t = _transcript(tmp_path, lines)
+    ctx = _notice(_run(RECOVER, _payload(session_id="s-bash", transcript_path=str(t)), _env(tmp_path)))
+    for f in [*files, PLUGIN / "docs" / "quoted.md"]:
+        assert str(f) in ctx
+
+
+@needs_jq
+def test_a_relative_path_in_a_bash_read_is_resolved_against_the_working_directory(tmp_path):
+    work = tmp_path / "work"
+    lines = [
+        *_bash_call("cat plugins/odoo-ai-agents/snippets/rel.md", "r1", cwd=work),
+        *_bash_call("cat plugins/odoo-ai-agents/snippets/nocwd.md", "r2"),
+        *_bash_call(f"cd {work}/plugins/git-toolkit && head -5 skills/g/SKILL.md", "r3", cwd=tmp_path),
+        *_bash_call("cd ../other && cat snippets/up.md", "r4"),
+    ]
+    t = _transcript(tmp_path, lines)
+    ctx = _notice(_run(RECOVER, _payload(session_id="s-rel", transcript_path=str(t)), _env(tmp_path)))
+    assert f"had read: {work}/plugins/odoo-ai-agents/snippets/rel.md, {work}/plugins/git-toolkit/skills/g/SKILL.md. " in ctx
+    assert "nocwd.md" not in ctx and "up.md" not in ctx
+
+
+@needs_jq
+def test_a_bash_command_that_only_writes_lists_or_searches_a_file_does_not_list_it(tmp_path):
+    d = PLUGIN / "snippets"
+    lines = [
+        *_bash_call(f"cat {d}/failed.md", "f1", error=True),
+        *_bash_call(f"echo hi > {d}/w1.md", "w1"),
+        *_bash_call(f"cat {d}/src.md > {d}/w2.md", "w2"),
+        *_bash_call(f"cat <<EOF >> {d}/w3.md\ntext\nEOF", "w3"),
+        *_bash_call(f"sed -n -i s/a/b/p {d}/e1.md", "e1"),
+        *_bash_call(f"ls {d}/l1.md; wc -c {d}/l2.md; grep -l x {d}/l3.md; git add {d}/l4.md", "l1"),
+        *_bash_call(f"cat $ROOT/plugins/odoo-ai-agents/snippets/v1.md {d}/g*.md \"{d}/sp ace.md\"", "v1",
+                    cwd=tmp_path),
+        *_bash_call(f"python3 -c 'open(\"{d}/py.md\")'", "py"),
+    ]
+    t = _transcript(tmp_path, lines)
+    ctx = _notice(_run(RECOVER, _payload(session_id="s-nobash", transcript_path=str(t)), _env(tmp_path)))
+    assert ctx == f"{HEAD} Plugin instruction files this session had read: {d}/src.md. Read one again before the next step it governs. {TAIL}"
 
 
 @needs_jq

@@ -4,15 +4,22 @@
 # same function, so the file and the transcript fallback agree.
 #
 # THE STATE is one JSON object:
-#   {"files": ["<path>", ...],                   plugin instruction files the main agent Read
+#   {"files": ["<path>", ...],                   plugin instruction files the main agent read
 #    "run": null | {"id","path","cursor","approach","autonomy"}}   the run this session owns, if any
-# files: the paths the session's main agent Read (tool Read, its own transcript - a subagent's reads
-# are in its own file) that lie under this plugin's root or the git-toolkit plugin's root, in
-# snippets/, skills/, docs/, agents/, workflows/ or commands/; a Read that returned an error is not
-# one. Each path once at its latest read, most recent last, only the last _CS_MAX_FILES kept; a path
-# longer than 300 characters or holding a comma or a control character is left out. The
-# git-toolkit root is read off this plugin's own layout: the sibling directory of the source tree,
-# or the sibling plugin directory (any version) of the plugin cache.
+# files: plugin instruction files of this plugin or of git-toolkit that the session's main agent
+# Read (tool Read) or printed through the Bash tool (its own transcript - a subagent's reads are in
+# its own file), in snippets/, skills/, docs/, agents/, workflows/ or commands/, wherever that
+# plugin's tree lives: the running root, another cached version (<marketplace>/<plugin>/<version>/),
+# a source checkout or a linked worktree (plugins/<plugin>/). A call that returned an error is not
+# a read. A Bash read is a command segment (split on ; & | and newlines) that runs cat, head, tail,
+# nl, tac, less, more, bat, or sed -n without -i, and names the file as a plain word: a path made
+# from a shell variable, a glob or a quoted space is left out, as is a redirect target; a relative
+# path is resolved against the working directory of the record, following a `cd` earlier in the
+# same command, and left out when it cannot be resolved. The same file read from two locations is
+# one entry, at its latest read path. Each path once, most recent last, only the last _CS_MAX_FILES
+# kept; a path longer than 300 characters or holding a comma or a control character is left out.
+# The git-toolkit root of the running plugin is read off this plugin's own layout: the sibling
+# directory of the source tree.
 # The run is the one hooks/run-ownership.sh attributes to this session among the records in the
 # project's state dir whose status is NEEDS_NEXT or RUNNING; when ownership cannot be told, no run
 # is named (a wrong run is worse than none). run.autonomy is the run file's `autonomy` value, empty
@@ -47,53 +54,78 @@ _cs_file() {
   return 0
 }
 
-# $1 = transcript. Prints a JSON array of the plugin instruction files its main agent Read (see THE
+# $1 = transcript. Prints a JSON array of the plugin instruction files its main agent read (see THE
 # STATE above); `[]` when none or when anything cannot be read. A fixed-string prefilter keeps jq off
-# the lines that can hold neither a Read call nor a tool error.
+# the lines that can hold neither a Read or Bash call nor a tool error.
 _cs_files() {
   local transcript="${1:-}" root dir parent base
-  local -a plain=() versioned=() roots=()
+  local -a plain=()
   command -v jq >/dev/null 2>&1 || { echo '[]'; return 0; }
   [[ -n "$transcript" && -r "$transcript" ]] || { echo '[]'; return 0; }
   root="${CLAUDE_PLUGIN_ROOT:-${_CS_HOOK_DIR}/..}"
-  roots+=("$(cd "$root" 2>/dev/null && pwd)")
-  roots+=("$(cd -P "$root" 2>/dev/null && pwd -P)")
-  for dir in "${roots[@]}"; do
+  for dir in "$(cd "$root" 2>/dev/null && pwd)" "$(cd -P "$root" 2>/dev/null && pwd -P)"; do
     [[ -n "$dir" ]] || continue
-    plain+=("$dir/")
+    plain+=("odoo-ai-agents|$dir/")
     parent="${dir%/*}"; base="${dir##*/}"
-    if [[ "$base" == "odoo-ai-agents" ]]; then
-      plain+=("$parent/git-toolkit/")                       # source tree: plugins/<name>
-    elif [[ "${parent##*/}" == "odoo-ai-agents" ]]; then
-      versioned+=("${parent%/*}/git-toolkit/")              # plugin cache: <marketplace>/<name>/<version>
-    fi
+    [[ "$base" == "odoo-ai-agents" ]] && plain+=("git-toolkit|$parent/git-toolkit/")
   done
-  { grep -F -e '"Read"' -e 'is_error' -- "$transcript" 2>/dev/null || true; } \
-    | jq -nRc --argjson plain "$(printf '%s\n' "${plain[@]:-}" | jq -Rsc 'split("\n") | map(select(length > 0)) | unique')" \
-              --argjson versioned "$(printf '%s\n' "${versioned[@]:-}" | jq -Rsc 'split("\n") | map(select(length > 0)) | unique')" \
+  { grep -F -e '"Read"' -e '"Bash"' -e 'is_error' -- "$transcript" 2>/dev/null || true; } \
+    | jq -nRc --argjson plain "$(printf '%s\n' "${plain[@]:-}" | jq -Rsc 'split("\n") | map(select(length > 0) | split("|") | {n: .[0], p: .[1]}) | unique')" \
               --argjson cap "${_CS_MAX_FILES:-20}" '
-        def relative($p):
-          first(
-            ($plain[] | . as $pre | select($p | startswith($pre)) | ($pre | length) as $n | $p[$n:]),
-            ($versioned[] | . as $pre | select($p | startswith($pre)) | ($pre | length) as $n | $p[$n:] | sub("^[^/]+/"; ""))
-          ) // empty;
+        def norm: split("/") | reduce .[] as $s ([];
+          if $s == "" or $s == "." then . elif $s == ".." then .[:-1] else . + [$s] end) | "/" + join("/");
+        def absol($cwd): if startswith("/") then norm elif $cwd != "" then ($cwd + "/" + .) | norm else empty end;
+        # {key, path} of an instruction file of either plugin, whichever tree it lives in; else empty.
         def instruction_file:
           strings
-          | select(length <= 300 and (contains("/../") | not) and (test("[\u0001-\u001f,]") | not))
-          | . as $p | relative($p) | select(test("^(snippets|skills|docs|agents|workflows|commands)/.")) | $p;
+          | select(length <= 300 and startswith("/") and (contains("/../") | not) and (test("[\u0001-\u001f,]") | not))
+          | . as $p
+          | first(
+              ($plain[] | . as $r | select($p | startswith($r.p)) | {n: $r.n, rel: $p[($r.p | length):]}),
+              ($p | capture("(?:^|/)(?:plugins/(?<a>odoo-ai-agents|git-toolkit)|(?<b>odoo-ai-agents|git-toolkit)/[^/]+)/(?<rel>(?:snippets|skills|docs|agents|workflows|commands)/.+)$")
+                  | {n: (.a // .b), rel})
+            ) // empty
+          | select(.rel | test("^(snippets|skills|docs|agents|workflows|commands)/."))
+          | {key: (.n + "/" + .rel), path: $p};
+        def words: [splits("\\s+") | select(length > 0)];
+        def no_env: if length > 0 and (.[0] | test("^[A-Za-z_][A-Za-z0-9_]*=")) then .[1:] | no_env else . end;
+        def unquote: sub("^[\"\u0027]"; "") | sub("[\"\u0027]$"; "");
+        # The files a Bash command prints: its read segments, with `cd` followed.
+        def bash_reads($cwd):
+          reduce ([splits("[|;&\\n]")] | .[] | words | no_env) as $w ({cwd: $cwd, out: []};
+            if ($w | length) == 0 then .
+            elif ($w[0] | sub(".*/"; "")) == "cd" then
+              .cwd as $cur
+              | .cwd = (if ($w | length) == 2 and ($w[1] | test("[$`*?~]") | not) then ($w[1] | unquote | absol($cur)) // "" else "" end)
+            elif ($w[0] | sub(".*/"; "")) as $c
+                 | ([$c] | inside(["cat", "head", "tail", "nl", "tac", "less", "more", "bat"]))
+                   or ($c == "sed" and ($w | any(. == "-n")) and ($w | any(test("^(-i|--in-place)")) | not)) then
+              . as $st
+              | .out += [ range(1; $w | length) as $i
+                          | $w[$i] | select(test("^[0-9&]?>") | not)
+                          | select(($w[$i - 1] | test("^[0-9&]?>>?$")) | not)
+                          | select(test("^[\"\u0027][^\"\u0027]*$|^[^\"\u0027]*[\"\u0027]$") | not)
+                          | unquote | select(test("[$`*?\\[{()<>~]") | not)
+                          | absol($st.cwd // "") ]
+            else . end)
+          | .out[];
         reduce (inputs | fromjson? | objects | select(.isSidechain != true)) as $r ({reads: [], errors: {}};
           if $r.type == "assistant" then
             .reads += [ ($r.message.content // [])[]?
-                        | select(type == "object" and .type == "tool_use" and .name == "Read")
-                        | {id: (.id // ""), path: (.input.file_path // "" | instruction_file)} ]
+                        | select(type == "object" and .type == "tool_use")
+                        | (.id // "") as $id
+                        | (if .name == "Read" then [.input.file_path // empty]
+                           elif .name == "Bash" then [(.input.command // "" | strings | bash_reads($r.cwd // ""))]
+                           else [] end)[]
+                        | instruction_file | {id: $id} + . ]
           elif $r.type == "user" then
             reduce (($r.message.content // [])[]?
                     | select(type == "object" and .type == "tool_result" and .is_error == true)
                     | (.tool_use_id // "")) as $e (.; .errors[$e] = true)
           else . end)
         | . as $s
-        | [ .reads[] | select(.path != null and ($s.errors[.id] | not)) | .path ] as $l
-        | [ range(0; $l | length) as $i | $l[$i] as $x | select(($l[$i + 1:] | any(. == $x)) | not) | $x ]
+        | [ .reads[] | select($s.errors[.id] | not) ] as $l
+        | [ range(0; $l | length) as $i | $l[$i] as $x | select(($l[$i + 1:] | any(.key == $x.key)) | not) | $x.path ]
         | .[-$cap:]' 2>/dev/null || echo '[]'
   return 0
 }
