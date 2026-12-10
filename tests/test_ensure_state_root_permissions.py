@@ -127,16 +127,24 @@ def test_first_apply_wires_step_32_rules_into_settings(settings, odoo_ai_home):
     assert r.stderr.strip(), "first apply must also emit a visible console nudge on stderr"
 
 
-def test_first_apply_lands_the_lease_give_back_and_public_address_rules(settings, odoo_ai_home):
-    """The hook's apply also grants the two lease give-back tools and the two public-address tools as exact allow rules."""
+def test_first_apply_lands_the_routine_local_tool_rules_and_not_the_human_decided_ones(settings, odoo_ai_home):
+    """The hook's apply grants lease, instance and media tools as exact allow rules; lease_gc and
+    the outward YouTube steps stay a human decision."""
     name = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["name"]
     r = _run(settings, odoo_ai_home)
     assert r.returncode == 0, f"stderr={r.stderr}"
     allow = _allow(settings)
-    assert {f"mcp__plugin_{name}_odoo-local__lease_release",
-            f"mcp__plugin_{name}_odoo-local__lease_park",
+    assert {f"mcp__plugin_{name}_odoo-local__lease_acquire",
+            f"mcp__plugin_{name}_odoo-local__lease_release",
+            f"mcp__plugin_{name}_odoo-local__instance_build",
+            f"mcp__plugin_{name}_odoo-local__job_wait",
+            f"mcp__plugin_{name}_odoo-local__instance_serve",
             f"mcp__plugin_{name}_odoo-local__instance_expose",
-            f"mcp__plugin_{name}_odoo-local__instance_unexpose"} <= allow
+            f"mcp__plugin_{name}_odoo-media__speech_synthesize"} <= allow
+    assert not allow & {f"mcp__plugin_{name}_odoo-local__lease_gc",
+                        f"mcp__plugin_{name}_odoo-media__youtube_upload",
+                        f"mcp__plugin_{name}_odoo-media__youtube_set_privacy",
+                        f"mcp__plugin_{name}_odoo-media__youtube_delete"}
 
 
 def test_second_run_is_silent_idempotent_noop(settings, odoo_ai_home):

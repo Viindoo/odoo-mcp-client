@@ -136,20 +136,16 @@
 #     exists so tests can place a throwaway root outside the real temp directories.
 #   - ODOO_AI_NO_AUTO_PERMS=1 disables all of it (nothing is written or pruned).
 #
-# LEASE GIVE-BACK RULES - besides the Bash, Read and Edit rules above, `apply` writes the exact allow rules
-# `mcp__plugin_<plugin>_odoo-local__lease_release` and `..._lease_park` (listed by
-# `scripts/lib/plugin_mcp_servers.py give-back`, the SSOT), so an agent can give back a lease
-# its own session acquired without the auto-mode permission classifier deciding. No other
-# odoo-local or odoo-media tool is granted. They are written and checked for every state root,
-# an ephemeral one included, are skipped when an existing allow entry already grants them
-# (the exact name, or the `odoo-local` server rule), and the pruning above never removes them.
-#
-# PUBLIC-ADDRESS RULES - the same way, `apply` writes the exact allow rules
-# `mcp__plugin_<plugin>_odoo-local__instance_expose` and `..._instance_unexpose` (listed by
-# `scripts/lib/plugin_mcp_servers.py expose`, the SSOT): giving a leased test instance a
-# temporary public https address is routine here, and an auto-mode permission classifier may
-# refuse it. Lease ownership stays enforced by hooks/block-unowned-lease-mutation.sh. Same
-# handling as the give-back group.
+# LOCAL-SERVER TOOL RULES - besides the Bash, Read and Edit rules above, `apply` writes an exact allow
+# rule `mcp__plugin_<plugin>_<server>__<tool>` for every tool the plugin's `odoo-local` and
+# `odoo-media` servers register (listed by `scripts/lib/plugin_mcp_servers.py routine`, which reads
+# the registrations, so a new tool is covered with no edit here), except `lease_gc`,
+# `youtube_upload`, `youtube_set_privacy` and `youtube_delete`, which stay a human decision. An allow
+# rule is evaluated before the auto-mode permission classifier, so a run that leases, builds, waits
+# on, serves, exposes, parks or releases its own instance is never refused. Lease ownership stays
+# enforced by hooks/block-unowned-lease-mutation.sh. They are written and checked for every state
+# root, an ephemeral one included, are skipped when an existing allow entry already grants them
+# (the exact name, or the server rule bare or with `__*`), and the pruning above never removes them.
 #
 # Subcommands:
 #   describe   One-line description.
@@ -166,7 +162,7 @@
 #              removes the Bash rules of removed plugin versions
 #              (plugin_version_rules.py prune); then for every rule (the
 #              Bash rules of each installed version, the Read/Edit rules, the
-#              lease give-back rules and the public-address rules), skips any rule config_merge.py json-rule-
+#              local-server tool rules), skips any rule config_merge.py json-rule-
 #              covered reports as already granted, and idempotently appends
 #              the rest via config_merge.py json-ensure-allow; prints what
 #              was added/skipped, instructs one restart, and self-verifies by
@@ -258,40 +254,24 @@ _root_is_ephemeral() {
     python3 "$ROOT_LIB" ephemeral "$ODOO_AI_HOME" >/dev/null 2>&1
 }
 
-# The lease give-back rules: the full tool-call names of `lease_release` and `lease_park` of
-# the `odoo-local` server, written as exact allow rules so that returning a lease the agent's
-# own session acquired never depends on the auto-mode permission classifier (the plugin's
-# PermissionRequest hook does not run in auto mode). Lease ownership stays enforced by the
-# PreToolUse hook block-unowned-lease-mutation.sh and by the allocator. The names come from
-# scripts/lib/plugin_mcp_servers.py (SSOT). They are a group of their own: written and checked
-# whatever the state root is (an ephemeral root included), never pruned, and skipped when an
-# existing allow entry already grants them (the exact name or the whole `odoo-local` server).
-GIVE_BACK_RULES=()
+# The local-server tool rules: the full tool-call names printed by `plugin_mcp_servers.py routine`
+# (SSOT), written as exact allow rules so that the plugin's routine lease and instance calls never
+# depend on the auto-mode permission classifier (the plugin's PermissionRequest hook does not run
+# in auto mode). A group of their own: written and checked whatever the state root is (an
+# ephemeral root included), never pruned, and skipped when an existing allow entry already
+# grants them.
+LOCAL_TOOL_RULES=()
 if [[ -f "$SERVERS_LIB" ]]; then
-    while IFS= read -r _gb_rule; do
-        [[ -n "$_gb_rule" ]] && GIVE_BACK_RULES+=("$_gb_rule")
-    done < <(python3 "$SERVERS_LIB" give-back 2>/dev/null || true)
+    while IFS= read -r _lt_rule; do
+        [[ -n "$_lt_rule" ]] && LOCAL_TOOL_RULES+=("$_lt_rule")
+    done < <(python3 "$SERVERS_LIB" routine 2>/dev/null || true)
 fi
 
-# The public-address rules: the full tool-call names of `instance_expose` and `instance_unexpose`
-# (a leased test instance gets a temporary https address through a Cloudflare Quick Tunnel and
-# loses it again), written as exact allow rules for the same reason as the give-back group: an
-# auto-mode permission classifier may refuse "expose a local server to the internet". Same
-# handling as the give-back group (every state root, never pruned, skipped when covered). The
-# names come from scripts/lib/plugin_mcp_servers.py (`expose`, SSOT).
-EXPOSE_RULES=()
-if [[ -f "$SERVERS_LIB" ]]; then
-    while IFS= read -r _ex_rule; do
-        [[ -n "$_ex_rule" ]] && EXPOSE_RULES+=("$_ex_rule")
-    done < <(python3 "$SERVERS_LIB" expose 2>/dev/null || true)
-fi
-
-# Every rule this step manages: the Bash, Read and Edit rules, then the give-back group, then the
-# public-address group.
-ALL_RULES=("${RULES[@]}" ${GIVE_BACK_RULES[@]+"${GIVE_BACK_RULES[@]}"} ${EXPOSE_RULES[@]+"${EXPOSE_RULES[@]}"})
+# Every rule this step manages: the Bash, Read and Edit rules, then the local-server tool rules.
+ALL_RULES=("${RULES[@]}" ${LOCAL_TOOL_RULES[@]+"${LOCAL_TOOL_RULES[@]}"})
 
 # Index range of the Read/Edit state-root rules in ALL_RULES (the Bash rules come first; the
-# give-back and public-address groups follow). Only this range is withheld for an ephemeral state root.
+# local-server tool rules follow). Only this range is withheld for an ephemeral state root.
 STATE_RULES_FROM=${#BASH_RULES[@]}
 STATE_RULES_TO=${#RULES[@]}
 
@@ -325,7 +305,7 @@ _rule_satisfied() {
 _rule_covered() {
     if [[ "$1" == mcp__* ]]; then
         [[ -f "$SERVERS_LIB" ]] || return 1
-        python3 "$SERVERS_LIB" give-back-covered "$CLAUDE_SETTINGS" "$1" >/dev/null 2>&1
+        python3 "$SERVERS_LIB" rule-covered "$CLAUDE_SETTINGS" "$1" >/dev/null 2>&1
     else
         [[ -f "$LIB" ]] || return 1
         python3 "$LIB" json-rule-covered "$CLAUDE_SETTINGS" "$1" >/dev/null 2>&1

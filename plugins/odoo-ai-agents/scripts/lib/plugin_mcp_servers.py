@@ -48,17 +48,17 @@ Python modules directly:
         Exit 0 if <tool_name> is namespaced to one of these local servers, else
         exit 1.
 
-    python3 plugin_mcp_servers.py give-back
-        Print the full tool-call name of each lease give-back tool
-        (``mcp__plugin_<name>_odoo-local__lease_release`` and ``..._lease_park``),
-        one per line. These two are the only tools of any local server that
-        `32-permissions-state-root.sh` writes as exact `permissions.allow` rules.
+    python3 plugin_mcp_servers.py routine
+        Print the full tool-call name of every tool the local servers register except the
+        human-decided ones (``lease_gc``, ``youtube_upload``, ``youtube_set_privacy``,
+        ``youtube_delete``), one per line. `32-permissions-state-root.sh` writes each as an exact
+        `permissions.allow` rule.
 
-    python3 plugin_mcp_servers.py give-back-covered <settings.json> <tool_name>
-        Exit 0 if the settings file's `permissions.allow` already grants
-        <tool_name>: the exact name, or the `odoo-local` server rule (bare or
-        with `__*`). Else exit 1.
+    python3 plugin_mcp_servers.py rule-covered <settings.json> <tool_name>
+        Exit 0 if the settings file's `permissions.allow` already grants <tool_name>: the exact
+        name, or the rule of its server (bare or with `__*`). Else exit 1.
 """
+import ast
 import json
 import re
 import sys
@@ -107,39 +107,59 @@ def local_tool_prefix(server: str, plugin_root: Path = PLUGIN_ROOT) -> str:
     return f"mcp__plugin_{name}_{_normalize(server)}"
 
 
-# The lease give-back tools: an agent returns a lease its own session acquired
-# without depending on the auto-mode permission classifier. Ownership stays
-# enforced by hooks/block-unowned-lease-mutation.sh and by the allocator.
-GIVE_BACK_SERVER = "odoo-local"
-GIVE_BACK_TOOLS = ("lease_release", "lease_park")
+# The routine tools: every tool a local server registers except the few that stay a human
+# decision. They are written as exact `permissions.allow` rules (an allow rule is evaluated before
+# the auto-mode permission classifier, which may refuse a routine lease, build, serve, park,
+# release or public-address call), so a run on its own leased instance is never refused; a tool
+# registered later is covered with no edit here. Lease ownership stays enforced by
+# hooks/block-unowned-lease-mutation.sh and by the allocator.
+# HUMAN_DECIDED_TOOLS mirrors hooks/auto-approve-local.sh: an apply-mode gc, and the outward or
+# irreversible YouTube steps.
+HUMAN_DECIDED_TOOLS = {
+    "odoo-local": frozenset({"lease_gc"}),
+    "odoo-media": frozenset({"youtube_upload", "youtube_set_privacy", "youtube_delete"}),
+}
 
 
-def give_back_tools(plugin_root: Path = PLUGIN_ROOT):
-    """Full tool-call names of the lease give-back tools, in declaration order."""
-    prefix = local_tool_prefix(GIVE_BACK_SERVER, plugin_root)
-    return [f"{prefix}__{t}" for t in GIVE_BACK_TOOLS]
+def registered_tools(server: str, plugin_root: Path = PLUGIN_ROOT):
+    """Names the `server` registers, read from the `registry.add("<name>", ...)` calls in the
+    server's package under scripts/mcp/ (source text parsed, never imported), in file then source
+    order. A tool added to the package is therefore seen with no edit here."""
+    package = plugin_root / "scripts" / "mcp" / server.replace("-", "_")
+    names = []
+    for path in sorted(package.glob("*.py")):
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError, ValueError):
+            continue
+        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+                 and isinstance(n.func, ast.Attribute) and n.func.attr == "add"
+                 and isinstance(n.func.value, ast.Name) and n.func.value.id == "registry"
+                 and n.args and isinstance(n.args[0], ast.Constant) and isinstance(n.args[0].value, str)]
+        for call in sorted(calls, key=lambda n: (n.lineno, n.col_offset)):
+            if call.args[0].value not in names:
+                names.append(call.args[0].value)
+    return names
 
 
-# The public-address tools: a leased test instance gets a temporary https address through a
-# Cloudflare Quick Tunnel and loses it again. Exact allow rules, for the same reason as the
-# give-back tools: an auto-mode permission classifier may refuse "expose a local server to the
-# internet", and exposing a leased throwaway instance is routine here. Ownership stays enforced by
-# hooks/block-unowned-lease-mutation.sh.
-EXPOSE_SERVER = "odoo-local"
-EXPOSE_TOOLS = ("instance_expose", "instance_unexpose")
+def routine_tools(plugin_root: Path = PLUGIN_ROOT):
+    """Full tool-call names of every registered tool of every local server that is not human-decided."""
+    out = []
+    for server in sorted(LOCAL_SERVERS):
+        prefix = local_tool_prefix(server, plugin_root)
+        out.extend(f"{prefix}__{t}" for t in registered_tools(server, plugin_root)
+                   if t not in HUMAN_DECIDED_TOOLS.get(server, ()))
+    return out
 
 
-def expose_tools(plugin_root: Path = PLUGIN_ROOT):
-    """Full tool-call names of the public-address tools, in declaration order."""
-    prefix = local_tool_prefix(EXPOSE_SERVER, plugin_root)
-    return [f"{prefix}__{t}" for t in EXPOSE_TOOLS]
-
-
-def give_back_covered(allow, tool_name: str, plugin_root: Path = PLUGIN_ROOT) -> bool:
-    """True if an `allow` list already grants `tool_name` (a tool of the `odoo-local` server): the
-    exact name, or the server rule (bare or with `__*`) that covers every tool of it."""
-    server_rule = local_tool_prefix(GIVE_BACK_SERVER, plugin_root)
-    covering = {tool_name, server_rule, server_rule + "__*"}
+def rule_covered(allow, tool_name: str, plugin_root: Path = PLUGIN_ROOT) -> bool:
+    """True if an `allow` list already grants `tool_name` (a tool of a local server): the exact
+    name, or the rule of its server (bare or with `__*`) that covers every tool of it."""
+    server, _short = split_local_tool(tool_name, plugin_root)
+    covering = {tool_name}
+    if server is not None:
+        server_rule = local_tool_prefix(server, plugin_root)
+        covering |= {server_rule, server_rule + "__*"}
     return any(a in covering for a in allow)
 
 
@@ -174,23 +194,19 @@ def main(argv) -> int:
         return 0
     if len(argv) >= 3 and argv[1] == "match":
         return 0 if is_local_tool(argv[2]) else 1
-    if len(argv) >= 2 and argv[1] == "expose":
-        for t in expose_tools():
+    if len(argv) >= 2 and argv[1] == "routine":
+        for t in routine_tools():
             print(t)
         return 0
-    if len(argv) >= 2 and argv[1] == "give-back":
-        for t in give_back_tools():
-            print(t)
-        return 0
-    if len(argv) >= 4 and argv[1] == "give-back-covered":
+    if len(argv) >= 4 and argv[1] == "rule-covered":
         try:
             data = json.loads(Path(argv[2]).read_text(encoding="utf-8"))
             allow = (data.get("permissions") or {}).get("allow") or []
         except Exception:
             allow = []
-        return 0 if give_back_covered(allow, argv[3]) else 1
-    print("Usage: plugin_mcp_servers.py {servers|prefixes|match <tool_name>|give-back|"
-          "give-back-covered <settings.json> <tool_name>}", file=sys.stderr)
+        return 0 if rule_covered(allow, argv[3]) else 1
+    print("Usage: plugin_mcp_servers.py {servers|prefixes|match <tool_name>|routine|"
+          "rule-covered <settings.json> <tool_name>}", file=sys.stderr)
     return 2
 
 

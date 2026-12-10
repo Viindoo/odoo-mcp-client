@@ -317,10 +317,10 @@ drop-in. What it does:
    (`30-permissions`; the allow-list covers all six families, so a re-registration needs no
    permission change), plus the narrow set of state-root Bash/Read/Edit
    rules the planning pipeline needs to resolve and write under `$ODOO_AI_HOME`
-   without a per-call prompt, and four odoo-local tools - the two that give a lease back
-   (`lease_release`, `lease_park`) and the two that open and close an instance's public address
-   (`instance_expose`, `instance_unexpose`) - so none of them waits on the
-   auto-mode classifier (`32-permissions-state-root`). The state-root
+   without a per-call prompt, and every tool of the `odoo-local` and `odoo-media` servers except
+   the ones a human decides (`lease_gc`, `youtube_upload`, `youtube_set_privacy`,
+   `youtube_delete`), so leasing, building, serving and giving back a test instance never waits
+   on the auto-mode classifier (`32-permissions-state-root`). The state-root
    write rules cover ONLY `$ODOO_AI_HOME/projects/**` - both the plan (SHARE)
    and the per-worktree worklog (ISOLATE) resolve nested under it, so there is
    no separate top-level `worklog/` surface to grant. They exclude `bin/`,
