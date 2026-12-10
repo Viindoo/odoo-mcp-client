@@ -5,9 +5,6 @@
     },
     "plugins/odoo-ai-agents/agents/odoo-planner.md": {
       "bytes": 12915
-    },
-    "plugins/odoo-ai-agents/agents/odoo-translator.md": {
-      "bytes": 16780
     }
   }
 }
