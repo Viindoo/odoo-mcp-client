@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [8.18.2] - 2026-12-10
+
+### Fixed
+
+- A build or an export is judged by its result, not by a log line that reads like a failure: the
+  languages a database has loaded are `languages_loaded` / `languages_failed`, the files an export
+  wrote are its `exports`, and Odoo's info line that a module has no translation for a language
+  (a catalog of code terms only) is not a translation error.
+
 ## [8.18.1] - 2026-12-10
 
 ### Fixed
