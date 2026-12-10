@@ -38,7 +38,7 @@ YouTube ones itself.
 |---|---|---|
 | `media_info` | version, options present (true/false), `speech.toml` / `youtube.toml` state, languages, channels and slots, ffmpeg filters missing, the last upgrade pass (`upgrade`: version, moved, missing, connection) | no |
 | `speech_synthesize` | text (one sentence per line) + lang + out [+ pronunciation map, phonemes, `speed` (the video type's rate), `video_type` (picks that type's voice for the locale), `voice` (an explicit voice, which wins)] -> 48 kHz mono WAV, duration | yes |
-| `speech_transcribe` | WAV + lang [+ words] -> transcript [+ word timestamps] | yes |
+| `speech_transcribe` | WAV + lang [+ words \| save_words] -> transcript [+ word timestamps, or `words_file`: the timings written to `<stem>.words.json` beside the audio] | yes |
 | `speech_voices` | the recorded endpoint's voice listing as returned (`null` when the endpoint publishes none), plus its model ids and a TTS / STT model guess; an endpoint-only `speech.toml` (`70-speech.sh record --endpoint-only`) is enough, and the value only ever goes to that recorded endpoint | yes |
 | `speech_probe` | per language: one sentence synthesized, transcribed back, word error rate, `verdict` pass/fail; with `speed`, whether the engine honoured it (`speed_honoured`, measured by duration); clips under `<state root>/scratch/speech-probe` | yes |
 | `youtube_check` | channel of a purpose: slot, privacy, options present, `upload_notice` (the certification YouTube's API Terms 9.1 require at the upload confirmation, word for word); `live` = one access refresh + `channels.list(mine)` -> channel id and title | yes |

@@ -19,7 +19,7 @@ only the text sent to the speech endpoint goes through this map.
 
 Usage:
     python3 pronunciation.py apply --map MAP.json --lang vi_VN [--phonemes] [--no-registry] < text
-    python3 pronunciation.py selfcheck --map MAP.json          # exit 1 on a wrong substitution
+    python3 pronunciation.py selfcheck --map MAP.json          # exit 1 on a wrong substitution (registry + map)
     python3 pronunciation.py merge --map MAP.json              # the registry + the map, as one map (JSON)
     python3 pronunciation.py registry list [--lang vi_VN]
     python3 pronunciation.py registry add --lang vi_VN --written Viindoo --spoken "Vinn đu"
@@ -255,7 +255,7 @@ def main(argv=None):
         entries = (spec if args.no_registry else merge(spec)).get(args.lang) or []
         sys.stdout.write(apply_map(sys.stdin.read(), entries, args.phonemes))
         return 0
-    failures = selfcheck(spec)
+    failures = selfcheck(merge(spec))   # the registry plus the map, as the speech client applies it
     for f in failures:
         print("x " + f, file=sys.stderr)
     if failures:

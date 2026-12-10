@@ -5,7 +5,8 @@ Word error rate over NFC-normalised, case-folded tokens with punctuation removed
 KEPT (a tonal language changes meaning with the tone mark, so "ma" and "má" are different words
 here), plus a slot check: every token listed in --slots (brand names, acronyms) must appear in the
 transcript in some reading (the written form, or the spoken form of the pronunciation map when a
-map is given). A transcript that cannot distinguish two readings of an acronym is reported, never
+map is given; the map is the machine registry merged with the storyboard's map, as the speech
+client applies it - `pronunciation.py merge`). A transcript that cannot distinguish two readings of an acronym is reported, never
 guessed.
 
 The script's shape is checked first, with or without a transcript: a speech engine pauses at every
@@ -34,9 +35,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import unicodedata
+
+_LIB_DIR = os.path.dirname(os.path.abspath(__file__))
+if _LIB_DIR not in sys.path:
+    sys.path.insert(0, _LIB_DIR)
 
 _PUNCT = re.compile(r"[^\w\s]", re.UNICODE)
 
@@ -161,7 +167,9 @@ def main(argv=None):
     pron = None
     if args.map and args.lang:
         with open(args.map, encoding="utf-8") as fh:
-            pron = json.load(fh).get(args.lang)
+            spec = json.load(fh)
+        import pronunciation
+        pron = pronunciation.merge(spec).get(args.lang)   # the registry plus the map, as the engine is fed
     rate = wer(script, transcript)
     slots = [s.strip() for s in args.slots.split(",") if s.strip()]
     missing, ambiguous = slot_status(slots, transcript, pron)

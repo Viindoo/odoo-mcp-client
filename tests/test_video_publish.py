@@ -17,6 +17,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOL = ROOT / "plugins" / "odoo-ai-agents" / "scripts" / "lib" / "video_publish.py"
+sys.path.insert(0, str(TOOL.parent))
 HAS_FFMPEG = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
 
 
@@ -485,14 +486,16 @@ def _cues(srt):
     return out
 
 
-def _sidecar_cues(tmp_path, silent, narration, spoken=4.0, wav_graph=None):
+def _sidecar_cues(tmp_path, silent, narration, spoken=4.0, wav_graph=None, lang="en_US", words=None):
     """The cues and the KEY=VALUE facts `sidecar` gives one scene whose narration clip is a steady tone
-    of `spoken` seconds, or what the lavfi graph `wav_graph` builds."""
+    of `spoken` seconds, or what the lavfi graph `wav_graph` builds. `words` ([(word, start, end)]) are
+    left beside the clip the way the media server's speech_transcribe leaves them."""
     clip = silent(12)
+    tmp_path.mkdir(parents=True, exist_ok=True)
     (tmp_path / "list.txt").write_text("%s\n" % clip, encoding="utf-8")
-    sb = {"title": "Demo", "languages": ["en_US"], "lead_in_s": 0.5,
-          "publish": {"en_US": {"title": "T", "description": "D"}},
-          "scenes": [{"id": "s1", "title": {"en_US": "One"}, "narration": {"en_US": narration}}]}
+    sb = {"title": "Demo", "languages": [lang], "lead_in_s": 0.5,
+          "publish": {lang: {"title": "T", "description": "D"}},
+          "scenes": [{"id": "s1", "title": {lang: "One"}, "narration": {lang: narration}}]}
     (tmp_path / "sb.json").write_text(json.dumps(sb), encoding="utf-8")
     narr = tmp_path / "narr"
     narr.mkdir()
@@ -502,11 +505,20 @@ def _sidecar_cues(tmp_path, silent, narration, spoken=4.0, wav_graph=None):
     else:
         make = ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=%s" % spoken]
     subprocess.run(["ffmpeg", "-v", "error", "-y"] + make + ["-ac", "1", wav], check=True, capture_output=True)
-    proc = _tool("sidecar", "--storyboard", str(tmp_path / "sb.json"), "--lang", "en_US",
+    if words:
+        _keep_words(wav, lang, words)
+    proc = _tool("sidecar", "--storyboard", str(tmp_path / "sb.json"), "--lang", lang,
                  "--list", str(tmp_path / "list.txt"), "--out-dir", str(tmp_path / "out"),
                  "--narration-dir", str(narr))
     assert proc.returncode == 0, proc.stderr
-    return _cues((tmp_path / "out" / "en_US.srt").read_text(encoding="utf-8")), _kv(proc.stdout)
+    return _cues((tmp_path / "out" / ("%s.srt" % lang)).read_text(encoding="utf-8")), _kv(proc.stdout)
+
+
+def _keep_words(wav, lang, words):
+    """The file the media server's `speech_transcribe` (save_words) leaves beside `wav`."""
+    import narration_words
+    assert narration_words.write(wav, lang, " ".join(w[0] for w in words),
+                                 [{"word": w, "start": a, "end": b} for w, a, b in words])
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
@@ -567,6 +579,82 @@ def test_when_the_gaps_do_not_match_the_line_count_the_scene_keeps_the_proportio
     assert facts["CAPTION_FALLBACK"] == "s1"
     share = len("Short line.") / (len("Short line.") + len("A much longer second line of narration."))
     assert (cues[0][1] - cues[0][0]) == pytest.approx(4.8 * share, abs=0.05)
+
+
+# two sentences, each with a pause at its comma, as a TTS voice speaks them: tone 0-0.8 s, comma pause,
+# tone 1.1-1.9 s, sentence pause, tone 2.4-3.4 s, comma pause, tone 3.7-4.5 s - four spoken stretches
+COMMA_GRAPH = ("sine=frequency=440:sample_rate=48000:duration=0.8[t1];anullsrc=r=48000:cl=mono,atrim=0:0.3[g1];"
+               "sine=frequency=330:sample_rate=48000:duration=0.8[t2];anullsrc=r=48000:cl=mono,atrim=0:0.5[g2];"
+               "sine=frequency=550:sample_rate=48000:duration=1.0[t3];anullsrc=r=48000:cl=mono,atrim=0:0.3[g3];"
+               "sine=frequency=220:sample_rate=48000:duration=0.8[t4];"
+               "[t1][g1][t2][g2][t3][g3][t4]concat=n=7:v=0:a=1[a]")
+# the second sentence starts at 2.4 s of the clip, the first line holds a share of 0.67 of the characters
+SECOND_SENTENCE_AT = 2.4
+COMMA_WORDS = [("Open", 0.0, 0.3), ("the", 0.35, 0.5), ("list,", 0.5, 0.8), ("then", 1.1, 1.3),
+               ("press", 1.35, 1.6), ("save.", 1.65, 1.9), ("Close", 2.4, 2.8), ("it,", 2.85, 3.4), ("done.", 3.7, 4.5)]
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
+def test_word_timings_place_the_cues_where_a_voice_that_pauses_at_commas_starts_each_sentence(tmp_path, silent):
+    lines = "Open the list, then press save.\nClose it, done."
+    cues, facts = _sidecar_cues(tmp_path, silent, lines, wav_graph=COMMA_GRAPH, words=COMMA_WORDS)
+    assert "CAPTION_FALLBACK" not in facts
+    assert [c[2] for c in cues] == lines.splitlines()
+    assert cues[0][0] == pytest.approx(0.5, abs=0.01)
+    assert cues[1][0] == pytest.approx(0.5 + SECOND_SENTENCE_AT, abs=0.05)
+    assert cues[1][0] >= cues[0][1] - 0.001
+    # the same clip without word timings has four spoken stretches for two lines: the proportional split
+    plain, plain_facts = _sidecar_cues(tmp_path / "plain", silent, lines, wav_graph=COMMA_GRAPH)
+    assert plain_facts["CAPTION_FALLBACK"] == "s1"
+    assert abs(plain[1][0] - cues[1][0]) > 0.3
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
+def test_cues_from_word_timings_are_the_same_on_every_run(tmp_path, silent):
+    lines = "Open the list, then press save.\nClose it, done."
+    first, _ = _sidecar_cues(tmp_path, silent, lines, wav_graph=COMMA_GRAPH, words=COMMA_WORDS)
+    srt = tmp_path / "out" / "en_US.srt"
+    before = srt.read_bytes()
+    again = _tool("sidecar", "--storyboard", str(tmp_path / "sb.json"), "--lang", "en_US",
+                  "--list", str(tmp_path / "list.txt"), "--out-dir", str(tmp_path / "out"),
+                  "--narration-dir", str(tmp_path / "narr"))
+    assert again.returncode == 0, again.stderr
+    assert srt.read_bytes() == before and _cues(before.decode("utf-8")) == first
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
+def test_word_timings_place_the_cues_of_a_language_written_without_spaces(tmp_path, silent):
+    # the engine's words are not the line's whitespace tokens: the lines are found by their share of the letters
+    words = [("ボタン", 0.0, 0.5), ("を", 0.55, 0.8), ("押す", 1.1, 1.9), ("保存", 2.4, 3.0), ("する", 3.7, 4.5)]
+    cues, facts = _sidecar_cues(tmp_path, silent, "ボタンを押す。\n保存する。", wav_graph=COMMA_GRAPH, lang="ja_JP",
+                                words=words)
+    assert "CAPTION_FALLBACK" not in facts
+    assert cues[1][0] == pytest.approx(0.5 + SECOND_SENTENCE_AT, abs=0.05)
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
+def test_word_timings_made_from_another_clip_or_for_another_language_are_ignored(tmp_path, silent):
+    lines = "Open the list, then press save.\nClose it, done."
+    work = tmp_path / "work"
+    _cues_ok, facts = _sidecar_cues(work, silent, lines, wav_graph=COMMA_GRAPH, words=COMMA_WORDS)
+    assert "CAPTION_FALLBACK" not in facts
+
+    def again(out):
+        proc = _tool("sidecar", "--storyboard", str(work / "sb.json"), "--lang", "en_US", "--list", str(work / "list.txt"),
+                     "--out-dir", str(tmp_path / out), "--narration-dir", str(work / "narr"))
+        assert proc.returncode == 0, proc.stderr
+        return _kv(proc.stdout)
+
+    kept = work / "narr" / "s1.words.json"
+    data = json.loads(kept.read_text(encoding="utf-8"))
+    kept.write_text(json.dumps({**data, "lang": "vi_VN"}), encoding="utf-8")
+    assert again("lang")["CAPTION_FALLBACK"] == "s1"     # the file is for another language
+    kept.write_text(json.dumps(data), encoding="utf-8")
+    assert "CAPTION_FALLBACK" not in again("same")
+    # the clip is synthesized again: its size no longer matches the file
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=4.6", "-ac", "1",
+                    str(work / "narr" / "s1.wav")], check=True, capture_output=True)
+    assert again("resynth")["CAPTION_FALLBACK"] == "s1"
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
@@ -803,6 +891,29 @@ def test_a_hold_is_shortened_so_the_scene_ends_half_a_second_after_the_narration
     _sine(narration, 7.0)                                               # a narration longer than the footage: nothing to cut
     long_proc, out3 = pace(HOLD, "--narration", str(narration))
     assert float(_kv(long_proc.stdout)["HOLD_CUT_S"]) == 0.0 and _length(out3) == pytest.approx(6.0, abs=0.2)
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
+def test_an_end_hold_logged_past_the_clip_is_clamped_to_it_and_shortened_to_the_narration(pace, tmp_path):
+    narration = tmp_path / "n.wav"
+    _sine(narration, 2.0)
+    # the 6 s clip ends inside the logged hold (the recorder logged 9 s)
+    proc, out = pace([{"kind": "hold", "start": 1.0, "end": 9.0}], "--narration", str(narration), "--lead-in", "0.5")
+    assert proc.returncode == 0, proc.stderr
+    assert _length(out) == pytest.approx(0.5 + 2.0 + 0.5, abs=0.15)
+    assert float(_kv(proc.stdout)["HOLD_CUT_S"]) == pytest.approx(3.0, abs=0.15)
+    # an event that starts past the clip changes nothing
+    proc, out = pace([{"kind": "hold", "start": 7.0, "end": 9.0}], "--narration", str(narration))
+    assert proc.returncode == 0, proc.stderr
+    assert float(_kv(proc.stdout)["HOLD_CUT_S"]) == 0.0 and _length(out) == pytest.approx(6.0, abs=0.2)
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
+def test_a_wait_logged_past_the_clip_is_squeezed_up_to_the_clip_end(pace):
+    # 6 s clip, wait logged 3 s - 9 s: 1 s kept + the 2 s left squeezed into 1 s + 3 s before it = 5 s
+    proc, out = pace([{"kind": "wait", "start": 3.0, "end": 9.0}], "--wait-keep", "1", "--wait-squeeze", "1")
+    assert proc.returncode == 0, proc.stderr
+    assert _length(out) == pytest.approx(5.0, abs=0.3)
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")

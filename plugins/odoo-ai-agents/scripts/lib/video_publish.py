@@ -11,7 +11,8 @@ Subcommands (stdlib + ffmpeg/ffprobe on PATH):
             wait keeps its first --wait-keep seconds at 1x and the rest is time-compressed into
             --wait-squeeze seconds so the viewer sees the indicator move fast (0 = cut it). Kinds
             voice_in and voice_out stay 1x and are counted in SPANS. Any logged span overlapping a
-            --must-see range plays at 1x in full (MUST_SEE_KEPT=n). A key_visible span means the take
+            --must-see range plays at 1x in full (MUST_SEE_KEPT=n). An event whose logged end is later than
+            the clip's real length is clamped to the clip's end and then treated like any other. A key_visible span means the take
             must not ship: prints KEY_VISIBLE=n, writes no output, exit 6. Everything else stays 1x.
             --trim-head cuts the clip to its first rendered frame: the head is the run of load and wait
             spans at the start of the events log (each starting within 0.5 s of the previous one's end),
@@ -80,11 +81,15 @@ Exit codes: 0 ok, 1 failure, 2 tool missing, 4 silence over the limit, 5 held fr
             chapter lines (when there are any), a blank line, then one line per --link (repeatable, in
             the order given) - and, only with --narration-dir (<scene id>.wav per scene), <lang>.srt
             (one cue per narration line; the first cue starts at its scene start plus --lead-in, a later
-            cue starts where the narration clip's silences say its sentence starts - silencedetect, no
-            network; when the number of spoken stretches is not the number of lines the scene's spoken
-            span, the clip's duration, is split between the lines in proportion to their character
-            counts and CAPTION_FALLBACK=<scene ids> names the scene; a cue lasts at least 0.5 s and cues
-            never overlap); otherwise prints CAPTIONS=none. Chapters: the first is at 0:00 (the title
+            cue starts where its sentence starts in the narration clip: from the clip's word timings
+            when `<scene id>.words.json` stands beside the wav (written by the odoo-media server's
+            speech_transcribe with save_words; a file made from another clip or language is ignored) -
+            the cue starts at the first word of its line, found from the words' own text, and the
+            same inputs always give the same cues - else from the clip's silences (silencedetect, no
+            network), used when the number of spoken stretches is the number of lines; when neither
+            places the lines, the scene's spoken span, the clip's duration, is split between the lines
+            in proportion to their character counts and CAPTION_FALLBACK=<scene ids> names the scene;
+            a cue lasts at least 0.5 s and cues never overlap); otherwise prints CAPTIONS=none. Chapters: the first is at 0:00 (the title
             card belongs to it), each lasts at least 10 s (a shorter scene joins the chapter before it)
             and there are at least 3 or none; times from one hour on read h:mm:ss. Prints the paths,
             TITLE=<the video title for the upload>, CHAPTERS=<count>, THUMBNAIL_AT_S=<the second of the
@@ -109,6 +114,11 @@ import re
 import shutil
 import subprocess
 import sys
+
+_LIB_DIR = os.path.dirname(os.path.abspath(__file__))
+if _LIB_DIR not in sys.path:
+    sys.path.insert(0, _LIB_DIR)
+import narration_words  # noqa: E402
 
 NARRATION_LUFS = -16   # integrated loudness every narration clip is brought to before the mix
 NARRATION_TP = -1.5
@@ -546,7 +556,8 @@ def cmd_speedup(args):
     """Compress the dead time the recorder logged: each event span of a kind named in --typing /
     --travel plays faster (typing, cursor travel, scrolling, a page load); a wait keeps its first
     --wait-keep seconds and squeezes the rest into --wait-squeeze seconds (0 = cut); everything else
-    plays at 1x. --trim-head first cuts the clip to its first rendered frame. With --narration the
+    plays at 1x; an event whose logged end is past the clip's length counts up to the clip's end (an
+    event that starts past it is ignored). --trim-head first cuts the clip to its first rendered frame. With --narration the
     hold spans are shortened (never below --hold-floor) so the paced scene ends --tail seconds
     after the narration that starts at --lead-in. The events file is the recorder's
     `<scene>.events.json`:
@@ -572,8 +583,8 @@ def cmd_speedup(args):
         spans.append((0.0, head, 0.0))   # 0 = cut
         cursor = head
     for e in events:
-        s, en, kind = float(e.get("start", 0)), float(e.get("end", 0)), e.get("kind", "")
-        if en <= s or s < cursor or en > total + 0.01:
+        s, en, kind = float(e.get("start", 0)), min(float(e.get("end", 0)), total), e.get("kind", "")
+        if en <= s or s < cursor:   # an end past the clip is clamped to its length
             continue
         if kind in KEPT_KINDS:
             counted += 1
@@ -1076,11 +1087,14 @@ def cmd_sidecar(args):
             lines = [ln for ln in str(text).splitlines() if ln.strip()]
             onsets = None
             if len(lines) > 1:
-                stretches = _speech_stretches(wav) if os.path.exists(wav) else None
-                if stretches is not None and len(stretches) == len(lines):
-                    onsets = [lo for lo, _ in stretches]
-                else:
-                    fallback.append(sid)
+                words = narration_words.read(wav, lang) if os.path.exists(wav) else None
+                onsets = narration_words.line_onsets(lines, words) if words else None
+                if onsets is None:
+                    stretches = _speech_stretches(wav) if os.path.exists(wav) else None
+                    if stretches is not None and len(stretches) == len(lines):
+                        onsets = [lo for lo, _ in stretches]
+                    else:
+                        fallback.append(sid)
             for start, end, line in _caption_cues(text, t + lead, spoken, onsets):
                 srt.append("%d\n%s --> %s\n%s\n" % (len(srt) + 1, _srt_time(start), _srt_time(end), line))
         starts.append((t, title))

@@ -7,6 +7,7 @@ match; `AIRPORT` does not; all-capital text is left alone; the self-check fails 
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -49,14 +50,40 @@ def test_selfcheck_cli_fails_loudly_on_a_wrong_substitution(tmp_path):
     ]}}
     f = tmp_path / "map.json"
     f.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    env = {**os.environ, "ODOO_AI_HOME": str(tmp_path / "home")}   # no machine registry
     ok = subprocess.run([sys.executable, str(LIB / "pronunciation.py"), "selfcheck", "--map", str(f)],
-                        capture_output=True, text=True)
+                        capture_output=True, text=True, env=env)
     assert ok.returncode == 0, ok.stderr
     spec["_selfcheck"]["vi_VN"].append({"in": "mai", "out": "mây ai"})
     f.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
     bad = subprocess.run([sys.executable, str(LIB / "pronunciation.py"), "selfcheck", "--map", str(f)],
-                         capture_output=True, text=True)
+                         capture_output=True, text=True, env=env)
     assert bad.returncode == 1 and "mai" in bad.stderr
+
+
+def test_selfcheck_reads_the_registry_plus_the_map_as_the_speech_client_applies_them(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "pronunciation.json").write_text(json.dumps(
+        {"vi_VN": [{"written": "Viindoo", "spoken": "Vinn đu", "group": "brand", "confirmed": True}]},
+        ensure_ascii=False), encoding="utf-8")
+    env = {**os.environ, "ODOO_AI_HOME": str(home)}
+    spec = {"vi_VN": [{"written": "AI", "spoken": "ây ai"}],   # the storyboard map adds AI only
+            "_selfcheck": {"vi_VN": [{"in": "Viindoo AI giúp bạn.", "out": "Vinn đu, ây ai giúp bạn."}]}}
+    f = tmp_path / "map.json"
+    f.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    cmd = [sys.executable, str(LIB / "pronunciation.py"), "selfcheck", "--map", str(f)]
+    ok = subprocess.run(cmd, capture_output=True, text=True, env=env)
+    assert ok.returncode == 0, ok.stderr
+    # the registry wins over a storyboard respelling of the same term
+    spec["vi_VN"].append({"written": "Viindoo", "spoken": "Vi in đu"})
+    f.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    assert subprocess.run(cmd, capture_output=True, text=True, env=env).returncode == 0
+    # a sample that expects a spelling the merged map does not produce still fails
+    spec["_selfcheck"]["vi_VN"][0]["out"] = "Vi in đu, ây ai giúp bạn."
+    f.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+    bad = subprocess.run(cmd, capture_output=True, text=True, env=env)
+    assert bad.returncode == 1 and "Viindoo" in bad.stderr
 
 
 def test_two_mapped_terms_that_touch_get_a_pause_so_the_engine_never_merges_them():

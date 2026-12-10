@@ -52,14 +52,28 @@ document.getElementById('play').onclick = () => document.getElementById('clip').
 
 MASKED = "pass" + "word"
 KEY_PAGE = f'<!doctype html><title>key</title><label for=k>Field</label><input id=k type="{MASKED}">'
+# The website module puts a form with a hidden submit control before the sign-in form: the sign-in is
+# the form that holds the login field. The page keeps the signed-in user's language in a cookie the
+# way the web client's session info states it: a user whose name starts with `vi` has vi_VN.
 WEB_PAGE = f'''<!doctype html><title>sign in</title>
+<form method=post id=search><input name=q><button type=submit style="display:none">Search</button></form>
 <form method=post id=f><input name=login><input type="{MASKED}" name="{MASKED}">
 <button type=submit>Go</button></form>
-<script>document.getElementById('f').onsubmit = (e) => {{ e.preventDefault();
-const [a, b] = document.querySelectorAll('input');
-document.cookie = 'who=' + a.value + '.' + (a.value === b.value ? 'same' : 'diff') + '; path=/'; location = '/home.html'; }};</script>'''
-HOME_PAGE = '''<!doctype html><title>home</title><div id=who></div>
-<script>document.getElementById('who').textContent = document.cookie.split('who=')[1] || 'nobody';</script>'''
+<script>document.getElementById('search').onsubmit = (e) => {{ e.preventDefault(); }};
+document.getElementById('f').onsubmit = (e) => {{ e.preventDefault();
+const [a, b] = document.querySelectorAll('#f input');
+document.cookie = 'who=' + a.value + '.' + (a.value === b.value ? 'same' : 'diff') + '; path=/';
+document.cookie = 'ulang=' + (a.value.startsWith('vi') ? 'vi_VN' : 'en_US') + '; path=/'; location = '/home.html'; }};</script>'''
+# The landing page of a web client states the UI language in its inline session info.
+HOME_PAGE = '''<!doctype html><title>home</title><div id=who></div><div id=lang></div>
+<script>const cookie = (n) => (document.cookie.split('; ').find((c) => c.startsWith(n + '=')) || '').slice(n.length + 1);
+var odoo = {__session_info__: {user_context: {lang: cookie('ulang') || 'en_US'}}};
+document.getElementById('who').textContent = cookie('who') || 'nobody';
+document.getElementById('lang').textContent = cookie('ulang') || 'none';</script>'''
+# The language preferences page: the save control is there only while the user's language differs.
+LANG_PAGE = '''<!doctype html><title>preferences</title><body>
+<script>if (!document.cookie.includes('ulang=vi_VN')) { const b = document.createElement('button'); b.id = 'save';
+b.textContent = 'Save'; b.onclick = () => { document.cookie = 'ulang=vi_VN; path=/'; b.remove(); }; document.body.append(b); }</script>'''
 # A web client keeps a bus connection open for its whole life (here an event stream that never ends).
 BUS_PAGE = '<!doctype html><title>bus</title><div id=ready>ready</div><script>new EventSource("/stream");</script>'
 
@@ -125,6 +139,7 @@ def site(tmp_path_factory):
     (root / "web" / "login").mkdir(parents=True)
     (root / "web" / "login" / "index.html").write_text(WEB_PAGE, encoding="utf-8")
     (root / "home.html").write_text(HOME_PAGE, encoding="utf-8")
+    (root / "lang.html").write_text(LANG_PAGE, encoding="utf-8")
     (root / "slow.html").write_text("<!doctype html><title>slow</title>", encoding="utf-8")
     (root / "empty.html").write_text(
         "<!doctype html><title>e</title><button id=empty style='width:0;height:0;padding:0;border:0'></button>",
@@ -289,6 +304,36 @@ def test_ui_user_signs_in_off_camera_and_the_clip_starts_at_the_scene(tmp_path, 
     events = json.loads((tmp_path / "out" / "s1.webm.events.json").read_text())
     assert [e["kind"] for e in events].count("load") == 1, events
     assert events[0]["kind"] == "load" and events[0]["start"] < 0.5, events
+
+
+def test_the_sign_in_submits_the_form_that_holds_the_login_field(tmp_path, site):
+    # an earlier form of the page has a hidden submit control; the first submit control of the page is not the sign-in's
+    actions = [{"do": "goto", "url": "/home.html"}, {"do": "expect_text", "selector": "#who", "name": "who"},
+               {"do": "hold", "seconds": 1}]
+    proc = _run("record", "--script", str(_scene(tmp_path, site, actions, ui_user="admin")),
+                "--out-dir", str(tmp_path / "out"))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert _kv(proc.stdout)["TEXT_who"] == "admin.same"
+
+
+LANGUAGE_TAKE = [{"do": "goto", "url": "/home.html"}, {"do": "expect_text", "selector": "#lang", "name": "lang"},
+                 {"do": "hold", "seconds": 1}]
+LANGUAGE_SWITCH = [{"do": "goto", "url": "/lang.html"}, {"do": "click", "selector": "#save"}]
+
+
+def test_a_user_already_in_the_target_language_skips_the_language_switch_and_the_take_goes_on(tmp_path, site):
+    # the preferences page has no save control for a user whose language is already vi_VN
+    scene = _scene(tmp_path, site, LANGUAGE_TAKE, lang="vi_VN", ui_user="vi_user", language_switch=LANGUAGE_SWITCH)
+    proc = _run("record", "--script", str(scene), "--out-dir", str(tmp_path / "out"))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert _kv(proc.stdout)["TEXT_lang"] == "vi_VN"
+
+
+def test_a_user_in_another_language_gets_the_language_switch_before_the_take(tmp_path, site):
+    scene = _scene(tmp_path, site, LANGUAGE_TAKE, lang="vi_VN", ui_user="admin", language_switch=LANGUAGE_SWITCH)
+    proc = _run("record", "--script", str(scene), "--out-dir", str(tmp_path / "out"))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert _kv(proc.stdout)["TEXT_lang"] == "vi_VN"   # only the switch's save click makes the admin's language vi_VN
 
 
 def test_language_switch_runs_off_camera_before_the_take(tmp_path, site):

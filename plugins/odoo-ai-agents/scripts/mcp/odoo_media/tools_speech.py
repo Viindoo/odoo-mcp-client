@@ -3,7 +3,9 @@
   speech_synthesize   text -> 48 kHz mono WAV at `out` (speech_client.tts; the pronunciation map
                       of the language applied to the TEXT SENT ONLY, phoneme entries only when
                       `phonemes` says the engine accepts them)
-  speech_transcribe   WAV -> transcript (speech_client.stt), word timestamps on request
+  speech_transcribe   WAV -> transcript (speech_client.stt), word timestamps on request; with
+                      `save_words` the server itself leaves the timings beside the WAV
+                      (narration_words.py) so they never pass through the caller's context
   speech_voices       the voice listing the endpoint publishes, as it returns it (null when it
                       publishes none - the model ids still answer)
   speech_probe        per language: one sentence synthesized, transcribed in the same language and
@@ -47,12 +49,14 @@ SYNTHESIZE_OUT = {
 TRANSCRIBE_IN = {
     "type": "object", "required": ["audio", "lang"],
     "properties": {"audio": _ABS, "lang": _LANG,
-                   "words": {"type": "boolean", "default": False, "description": "Also return word timestamps when the engine provides them."}},
+                   "words": {"type": "boolean", "default": False, "description": "Also return word timestamps when the engine provides them."},
+                   "save_words": {"type": "boolean", "default": False, "description": "Write the word timestamps beside the audio, as <audio stem>.words.json, when the engine provides them; they are not returned. `video_publish.py sidecar` times the caption cues from that file."}},
     "additionalProperties": False,
 }
 TRANSCRIBE_OUT = {
     "type": "object", "required": ["text", "words"],
     "properties": {"text": {"type": "string"},
+                   "words_file": {"type": ["string", "null"], "description": "Path of the file `save_words` wrote; null when it was not asked for, the engine gave no words or the folder is not writable."},
                    "words": {"type": "array", "items": {"type": "object", "properties": {
                        "word": {"type": "string"}, "start": {"type": "number"}, "end": {"type": "number"}}}}},
 }
@@ -143,7 +147,10 @@ def register(registry, ctx):
                          cancel=protocol.cancel_event(), words=True)
         except sc.SpeechError as exc:
             raise _translate(exc)
-        return {"text": res["text"], "words": res["words"] if args.get("words") else []}
+        words_file = None
+        if args.get("save_words"):
+            words_file = cli.load_lib("narration_words").write(args["audio"], args["lang"], res["text"], res["words"])
+        return {"text": res["text"], "words": res["words"] if args.get("words") else [], "words_file": words_file}
 
     def voices(args, ctx):
         sc = _speech_client()
@@ -177,8 +184,11 @@ def register(registry, ctx):
         "speech_transcribe",
         "Transcribe a WAV in the given language through the configured speech-to-text endpoint; with "
         "words=true also the word timestamps when the engine provides them. Use it with "
-        "narration_check.py to verify a narration clip says its script. Long-running.",
-        TRANSCRIBE_IN, TRANSCRIBE_OUT, transcribe, title="Transcribe a clip", read_only=True, long_running=True)
+        "narration_check.py to verify a narration clip says its script. With save_words=true the "
+        "server writes the word timestamps beside the WAV (<stem>.words.json; words_file names it) "
+        "for the caption timing of `video_publish.py sidecar`, so they never enter your context - "
+        "the one write this tool makes. Long-running.",
+        TRANSCRIBE_IN, TRANSCRIBE_OUT, transcribe, title="Transcribe a clip", long_running=True, idempotent=True)
     registry.add(
         "speech_voices",
         "List the voices and the model ids the recorded speech endpoint publishes (voices as the endpoint "

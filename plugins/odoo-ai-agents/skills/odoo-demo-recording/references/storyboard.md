@@ -19,7 +19,7 @@ reference). Every tunable lives here; nothing is hardcoded later.
 | `wait_squeeze_s` | seconds the assembler squeezes the rest of every wait into after its first second (1.0); raise it when a scene's narration outruns its footage, instead of re-recording |
 | `music` | `{on, file, license, gain_db}`; marketing on, tutorial off unless asked; file and licence from the author profile |
 | `wait_selectors` | selectors of wait indicators beside the web client's own |
-| `language_switch` | actions that switch the UI language, with `{lang}` where the locale goes and `{lang_label}` where the UI shows a language by name; the recorder runs them as `ui_user` before every take, off camera; required for more than one language |
+| `language_switch` | actions that switch the UI language, with `{lang}` where the locale goes and `{lang_label}` where the UI shows a language by name; the recorder runs them as `ui_user` before every take, off camera, unless that user already lands in the language; required for more than one language |
 | `language_labels` | `{locale: label}` - the name the UI shows for each language; required by `{lang_label}` |
 | `demo_data` | actions that seed the scratch database through the UI: fictitious names, noise archived, rankings without ties |
 | `ai` | `{requests_per_scene, tokens_per_request, takes, trials_k, key_env, key_scope, quota_note}` - present only for a scene that calls an AI; `key_scope: shared` is refused |

@@ -1,6 +1,8 @@
 """`scripts/lib/narration_check.py` - a transcript is scored against the script with tones kept."""
 from __future__ import annotations
 
+import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -24,6 +26,11 @@ def test_slots_accept_the_spoken_form_and_flag_an_ambiguous_acronym():
     assert nc.slot_status(["Viindoo"], "trợ lý của ai đó", pron)[0] == ["Viindoo"]
 
 
+def _isolated_env(home):
+    """A state root of its own: the machine's own pronunciation registry never reaches a test."""
+    return {**os.environ, "ODOO_AI_HOME": str(home)}
+
+
 def test_cli_verdicts_pass_fail_and_listen(tmp_path):
     script = tmp_path / "s.txt"
     script.write_text("Trợ lý AI của Viindoo giúp bạn bán hàng nhanh hơn.", encoding="utf-8")
@@ -32,10 +39,9 @@ def test_cli_verdicts_pass_fail_and_listen(tmp_path):
         t.write_text(transcript, encoding="utf-8")
         return subprocess.run([sys.executable, str(LIB / "narration_check.py"), "--script", str(script),
                                "--transcript", str(t), "--slots", "AI,Viindoo", *extra],
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, env=_isolated_env(tmp_path / "home"))
     nomap = run("trợ lý ây ai của viindoo giúp bạn bán hàng nhanh hơn")
     assert nomap.returncode == 3 and "SLOTS_AMBIGUOUS=AI" in nomap.stdout  # no map: "ai" may be the word "who"
-    import json
     m = tmp_path / "map.json"
     m.write_text(json.dumps({"vi_VN": [{"written": "AI", "spoken": "ây ai"}]}, ensure_ascii=False),
                  encoding="utf-8")
@@ -120,3 +126,27 @@ def test_words_are_counted_the_same_way_in_every_language_after_punctuation_is_r
     assert len(nc.tokens("Open the e-mail, then (quickly) send it!")) == 8   # a hyphenated compound is two
     assert len(nc.tokens("Open - then - send")) == 3                    # a bare hyphen is none
     assert len(nc.tokens("営業 担当者 が 見積 を 作成 し ます")) == 8       # whitespace separates words
+
+
+def test_a_slot_that_only_the_machine_registry_respells_is_found_by_the_map_check(tmp_path):
+    """The speech client sends the registry's spelling, so the check reads the transcript against it."""
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "pronunciation.json").write_text(json.dumps(
+        {"vi_VN": [{"written": "Viindoo", "spoken": "Vin đu", "group": "brand", "confirmed": True}]},
+        ensure_ascii=False), encoding="utf-8")
+    script = tmp_path / "s.txt"
+    script.write_text("Trợ lý AI của Viindoo giúp bạn bán hàng nhanh hơn.", encoding="utf-8")
+    transcript = tmp_path / "t.txt"
+    transcript.write_text("trợ lý ây ai của vin đu giúp bạn bán hàng nhanh hơn", encoding="utf-8")
+    storyboard_map = tmp_path / "map.json"   # the storyboard knows AI only
+    storyboard_map.write_text(json.dumps({"vi_VN": [{"written": "AI", "spoken": "ây ai"}]}, ensure_ascii=False),
+                              encoding="utf-8")
+    cmd = [sys.executable, str(LIB / "narration_check.py"), "--script", str(script), "--transcript", str(transcript),
+           "--slots", "AI,Viindoo", "--map", str(storyboard_map), "--lang", "vi_VN",
+           "--max-wer", "0.5"]   # a respelled term counts as word errors; only the slots are under test
+    seen = subprocess.run(cmd, capture_output=True, text=True, env=_isolated_env(home))
+    assert seen.returncode == 0 and "SLOTS_MISSING=none" in seen.stdout and "VERDICT=pass" in seen.stdout, seen.stdout
+    # the same check on a machine whose registry holds nothing misses the slot: the registry is what found it
+    bare = subprocess.run(cmd, capture_output=True, text=True, env=_isolated_env(tmp_path / "empty-home"))
+    assert bare.returncode == 1 and "SLOTS_MISSING=Viindoo" in bare.stdout
