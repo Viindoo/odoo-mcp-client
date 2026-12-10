@@ -6,6 +6,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [8.18.0] - 2026-12-10
+
+### Added
+
+- Unattended runs, with nothing to switch on: when Claude Code runs the session with no human
+  present, or the request says to decide without asking, every approval gate takes its recommended
+  option and records the decision, outward or irreversible actions (a merge, a protected branch, a public
+  publication, deleting what the run did not create) are set aside, and the run ends with the list
+  of what waits for a human.
+- The rules for writing a brief are added to an agent's context at its first launch of a plugin
+  agent in each context window (`hooks/remind-brief-rules.sh`).
+- `speech_transcribe` takes `save_words` and leaves the word timings beside the narration clip;
+  captions are timed from that file.
+- `/odoo-produce-video` can be invoked by the model.
+
+### Changed
+
+- A choice an agent can rank and reverse is taken and reported instead of asked; a finding inside
+  the goal is fixed and reported, one outside it is reported with a recommendation.
+- The rebase and module-upgrade skills no longer stop for approval before the push and the pull
+  request: the approved plan covers them. A plan node that fails twice is set aside and the nodes
+  that do not depend on it run on.
+- After a compaction the notice lists the plugin instruction files the session had read and the
+  run in progress; it no longer asks to invoke skills again, which Claude Code re-attaches itself.
+- `/odoo-ai-agents:odoo-setup` and the session-start keeper write an allow rule for every tool of
+  the `odoo-local` and `odoo-media` servers except `lease_gc`, `youtube_upload`,
+  `youtube_set_privacy` and `youtube_delete`, so auto mode never refuses a lease, a build, a serve
+  or a give-back.
+- `odoo-modules-upgrade` carries a standing scope, so a request only names the modules and the
+  target series: the cluster is the named modules plus their dependencies not yet installable on
+  the target, in every repository; the design proposes improvements and module merges or splits
+  as rows of the plan; the plan proposes the widest documentation target the project is set up
+  for; there is one PR per repository, brought onto the latest target branch before every push;
+  a defect met in an already-installable dependency is fixed in the same PR.
+- An upgraded module's comments, docstrings and existing tests are brought to their contracts as
+  a whole, not only the lines the upgrade adds. The test contract gains three rules: test users
+  come from the series' test-user helper, test code never calls a translation function, and a
+  module that only serves tests is named `test_<name>` and exists only when the owner of the
+  behaviour cannot hold the test. A comment about something the code no longer has is removed
+  with it.
+- `odoo-forward-port`: a forwarded test whose intent a test of the target already guards is
+  merged into that test or dropped, for a module that is installable on the target; a forwarded
+  test that expects a different result than the target's test is reported, not merged.
+- Agent descriptions and `ODOO-AI-ETHOS.md` are shorter.
+
+### Fixed
+
+- git-toolkit 0.11.3 -> 0.11.4: an agent no longer adds an option that skips the repository's hooks
+  on its own; a failing hook is fixed within the brief's scope or returned with its output.
+- Captions no longer fall back to an even split when the narration pauses at commas.
+- The recorder submits the login form itself when the page holds another form, and skips the
+  language switch when the user already lands in the scene's language.
+- `video_publish.py speedup` shortens an end hold logged past the end of the clip.
+- `narration_check.py --map` and `pronunciation.py selfcheck` read the storyboard map merged with
+  the machine registry.
+- A report of `odoo-instance-ops` that hands its lease to the caller is delivered on the first
+  hand-back.
+
 ## [8.17.0] - 2026-12-03
 
 ### Added
