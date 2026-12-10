@@ -387,7 +387,8 @@ Please review modules in dependency order (leaves first):
 ```
 
 **Push and open PR - invoke `git-toolkit:git-ops` in sequence (see `${CLAUDE_PLUGIN_ROOT}/snippets/git-delegation.md`):**
-1. Push branch - invoke `git-toolkit:git-ops` to push `upg/<src>-<tgt>-<cluster>` to the fork remote
+1. Push branch - invoke `git-toolkit:git-ops` to bring `upg/<src>-<tgt>-<cluster>` onto the latest
+   `<work-base>` and push it to the fork remote; every later push of the branch does the same
    (resolve the fork remote from the `remotes` of a `repo_facts` call, or a dedicated fork remote).
 2. Open PR - invoke `git-toolkit:git-ops` to create the PR: upstream org/repo resolved
    from the `origin_url` of a `repo_facts` call, base branch per the plan; head `upg/<src>-<tgt>-<cluster>`; title

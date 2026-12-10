@@ -32,10 +32,10 @@
     "snippets/planning-gate-contract.md": 6120,
     "snippets/scouting-persistence-contract.md": 7014,
     "snippets/symbol-currency-check.md": 9085,
-    "snippets/test-behavior-contract.md": 9850,
+    "snippets/test-behavior-contract.md": 10999,
     "snippets/test-execution-handoff.md": 5822,
     "snippets/test-expected-log-contract.md": 4414,
-    "snippets/upg-conventions.md": 6219,
+    "snippets/upg-conventions.md": 6785,
     "snippets/venv-resolution.md": 4550,
     "snippets/visual-evidence-lifecycle-contract.md": 4103,
     "snippets/dispatch-brief.md": 7508,
@@ -57,6 +57,6 @@
     "snippets/odoo-platform-design-principles.md": 13622,
     "snippets/odoo-ui-contract.md": 6859,
     "skills/_shared/doc-capture-mechanics.md": 19442,
-    "snippets/code-comment-contract.md": 5547
+    "snippets/code-comment-contract.md": 5906
   }
 }

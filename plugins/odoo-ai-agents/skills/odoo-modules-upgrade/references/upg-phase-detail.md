@@ -86,8 +86,9 @@ TASK: Resolve the upgrade request into structured inputs.
 (6) If the user's MODULE SCOPE is not explicit in the NL ask, do NOT guess. Return
     candidate_modules + proposed_cluster (seeded from the dependency closure of the
     confirmed candidate modules - read each candidate's `depends` recursively to include
-    all in-repo transitive deps; do NOT use naming/path proximity as the primary
-    scoping heuristic) + an open_question asking the user to confirm or narrow.
+    every transitive dep that is not installable on the target series yet, in every repository
+    of the matched profile, listed per repository; do NOT use naming/path proximity as the
+    primary scoping heuristic) + an open_question asking the user to confirm or narrow.
 
 OUTPUT FORMAT (write to intake.md):
 ```yaml
@@ -329,6 +330,13 @@ proceed to P3 with the design linked - do NOT re-run design. If `design_doc` is 
 returned inputs (design crashed before producing it), set the module back to `<module>: absorbed`
 and re-enter P2b next run rather than advancing to P3 with no design.
 
+**Improvement proposals (one hop per cluster, always).** After the per-module hops, route the
+cluster once more with `modules:` = every surviving module, `design_slug_hint:
+<src>-<tgt>-<cluster>-upg-improvements`, `intent_records:` = every `absorption/<module>.md`, and
+`classification: "improvements - feature and UI/UX gains, visual reports, module merges or
+splits (SKILL.md § Standing scope)"`. Its design lists each proposal with the role that gains,
+the modules touched and the effort; P3 shows them and P4 builds the ones the plan keeps.
+
 Multiple modules may trigger P2b in one cluster. Route them one at a time (the plan runner advances
 one design hop per yield); a module whose status is already `designed` is skipped on the next P2b
 pass. P3 Plan Mode is entered only after EVERY P2b-triggered module in the cluster has a recorded
@@ -358,6 +366,11 @@ Docs: <module | site | both | none> - <the facts that decided it>
 - Delete m1 (absorbed by account/reconcile_model - behavioral equivalence verified)? (approve / skip / cancel)
 - Delete m4 (OBSOLETE - <reason>)? (approve / skip / cancel)
 
+### Improvements proposed (each kept or dropped at this gate)
+| Proposal | Who gains | Modules | Effort | Design doc |
+|----------|-----------|---------|--------|------------|
+| <one line> | <role> | <m2>, <m3> | <S/M/L/XL> | <path> |
+
 ### Deferred work (every surviving module: KEEP / REWRITE / MERGE / SPLIT)
 - <m2>: <n> DUE items (real P4 work), <n> DEFERRED to a later series
 
@@ -384,7 +397,7 @@ series, action taken), and `WORKTREE_PATH`. Do not compose or prescribe the mess
 - <any ambiguous classification from P2>
 ```
 
-The `Docs:` line follows the Documentation routing rule in `${CLAUDE_PLUGIN_ROOT}/skills/odoo-intake/references/plan-mode-schema.md` (taken from `odoo-intake`'s routing facts in the brief, else decided by that rule, ask only on a miss; `refine: no docs` drops it).
+The `Docs:` line follows the Documentation routing rule in `${CLAUDE_PLUGIN_ROOT}/skills/odoo-intake/references/plan-mode-schema.md` (taken from `odoo-intake`'s routing facts in the brief, else decided by that rule, ask only on a miss; `refine: no docs` drops it). For an upgrade the proposal is the widest target the project is set up for: `both` where a docs site is configured, with videos where the recorder is set up.
 
 After `ExitPlanMode` and user approval: write `plan.md` (SSOT for P4+).
 

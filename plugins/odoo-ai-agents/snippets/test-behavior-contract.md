@@ -51,9 +51,29 @@ denied branch - a mandatory dependency may grant the same access to every group 
 model; when no real group is denied, build the denial with a record rule or by lowering the access
 row inside the test, never with a weaker user who is stopped earlier by another check.
 
+A test creates its users with the series' test-user helper (`new_test_user`, or
+`mail_new_test_user` in a module that depends on `mail`), groups given by xml id, so the user
+holds exactly the groups named; `res.users` is created directly only in a test of the rights a
+new user gets by default.
+
 A module that ships groups, access rows or record rules has ONE access test per relevant business
 group - what the group may and may not do, record rules and multi-company included; extend the
 existing one, never add a second.
+
+## Test code is not product text
+
+Test code - Python, JS, a tour - never passes its own strings through a translation function
+(`_`, `_lt`, `env._`, `_t`): they would enter the module's translation catalog and make the
+result depend on the language. Where a lint wants a translated message in an exception a test
+raises, pass a constant.
+
+## A module that only serves tests
+
+It is named `test_<name>` with category `Hidden/Tests`, and exists only when the owner of the
+behaviour cannot hold the test: a module of abstract models that needs a concrete one, or an
+adjustment of another module's suite that would need a reference outside the owner's `depends`.
+A scenario across two modules is tested in their bridge module, or in the owner with the input
+seeded directly; a test that skips itself when a sibling module is missing is in the wrong module.
 
 ## Simulate the user with Form
 
