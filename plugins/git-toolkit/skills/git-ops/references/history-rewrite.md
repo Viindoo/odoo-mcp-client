@@ -26,6 +26,8 @@ git commit --fixup=<target-sha>                          # "fixup! <target subje
 git rebase -i --autosquash <base>
 ```
 
+Both run the repository's hooks (S14).
+
 ## Squash a range
 
 Write the squashed commit's message with the file tool beside the findings file (C5), then:

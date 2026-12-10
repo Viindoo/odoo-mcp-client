@@ -259,6 +259,18 @@ would target the branch it was cut from - often a protected one - past the gate 
 
 - An upstream under any other name is never set or repaired by editing the repository config.
 
+## S14 - Hooks run
+
+The repository's hooks (pre-commit, commit-msg, pre-push and the rest) are part of the op: every
+commit, fixup, rebase and push runs them. An option that skips or redirects them - `--no-verify`,
+`-n` on a commit, a `core.hooksPath` override, `SKIP=` and the like - is added only when the
+human's own request, quoted in the brief, asks for it.
+
+- A hook that fails is read like a failing test: fix the cause when it lies inside the brief's
+  scope and run the step again; otherwise return BLOCKED with the hook's output verbatim.
+- A call the permission layer refuses because of such an option is run again without the option;
+  no other way around the hooks is tried.
+
 ## S8 - filter-repo requires a FRESH clone
 
 `git filter-repo` refuses to run in place and rewrites every commit SHA. Run it only on a
