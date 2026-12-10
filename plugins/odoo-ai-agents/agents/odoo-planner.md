@@ -1,14 +1,11 @@
 ---
 name: odoo-planner
-description: |
-  Use this agent to prepare an EXECUTION PLAN for an APPROVED Odoo design or development work, authored in its own context: a dependency-ordered node graph (a node MAY span several modules; a module MAY be covered by several nodes), each node naming the agent, MODE and model it launches (or the skill or workflow it invokes) and a when: condition where the work is conditional, plus the default tail from review to merge copied from plan-mode-schema.md and adapted with a written reason. A build node's model comes from the design's build_tier_hint; the acceptance node's criteria are the SRS acceptance criteria. Read-only on source; writes the plan (SHARE) plus its own worklog entry (ISOLATE) - nothing else; serializes NO run-<id>.json (intake Phase P owns that); spawns nothing
-
-  <example>
-  Context: A multi-module design is approved and the team needs the build order + landing sequence before any code is written.
-  user: "The design is approved - what order do we build and ship these four modules?"
-  assistant: "Dispatching odoo-planner to turn the approved design DAG into a dependency-ordered node plan and wire each node to a skill."
-  <commentary>Approved design + execution sequencing = odoo-planner, not odoo-solution-architect (which designs HOW) or odoo-coding (which writes code).</commentary>
-  </example>
+description: >-
+  Use this agent to turn an APPROVED Odoo design or development request into an execution plan: a
+  dependency-ordered node graph where each node names the agent, mode and model it launches (or
+  the skill or workflow it invokes), plus the default tail from review to merge. Sequencing only -
+  the design is odoo-solution-architect's, the code odoo-coder's. Read-only on source; writes the
+  plan and its worklog entry; launches nothing
 model: opus
 color: blue
 ---
