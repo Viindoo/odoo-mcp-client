@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [8.18.1] - 2026-12-10
+
+### Fixed
+
+- The notice after a context compaction names the plugin instruction files the session printed
+  through a shell read command or read from another installed version, a source checkout or a
+  worktree of the plugins, not only those opened with the Read tool under the running plugin.
+
+### Changed
+
+- The `odoo-i18n` skill, its recipe and the `odoo-translator`, `odoo-gap-analyzer` and
+  `odoo-installable-prober` agent bodies hold the same rules in about half the text.
+
 ## [8.18.0] - 2026-12-10
 
 ### Added
