@@ -74,6 +74,20 @@ with `return_to` is under its caller's gate.
    module it surfaces: fix it without asking. Other work outside the plan is re-planned through
    `odoo-planning`, whose approval then covers only the added scope.
 
+## Unattended runs
+
+A run is unattended when the session-start context says no human is present, or the request asks
+to decide without asking; no flag switches it on. Its run file records `autonomy: unattended`.
+
+- Every PLAN or STEP gate, in whatever skill states it, is self-approved with the option it
+  recommends; a gate that offers a costlier model tier takes `skip`. The decision, its evidence
+  and what changing it would take go into the run file's `decisions` and the final report. Plan
+  Mode is not entered: the plan is the file under the state root.
+- A rule 4 action is set aside, not taken. The run finishes everything else and ends with the list
+  of what waits for a human, each with the state it was left in.
+- A node still `BLOCKED` or `NEEDS_CONTEXT` after its relaunch is set aside the same way; the
+  nodes that do not depend on it run on.
+
 A design is an input to a plan, never a node of one: when a design exists, `odoo-planning` runs
 after `odoo-solution-design` and consumes its approved output.
 

@@ -116,7 +116,7 @@ indicative and frozen at v18; new pivots live ONLY in
 
 ## 3. Install + test verification checklist
 
-Run in P5 after `odoo-instance` completes, before P6 human sign-off.
+Run in P5 after `odoo-instance` completes, before the P6 result check.
 
 ### Install verification
 

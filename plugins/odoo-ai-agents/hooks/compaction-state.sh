@@ -4,13 +4,19 @@
 # same function, so the file and the transcript fallback agree.
 #
 # THE STATE is one JSON object:
-#   {"skills": ["<plugin>:<skill>", ...],        plugin skills invoked this session, most recent last
-#    "run": null | {"id","path","cursor","approach","skill"}}   the run this session owns, if any
-# A skill is a plugin skill when its invocable name carries the odoo-ai-agents: or git-toolkit:
-# prefix. The run is the one hooks/run-ownership.sh attributes to this session among the records in
-# the project's state dir whose status is NEEDS_NEXT or RUNNING; when ownership cannot be told, no
-# run is named (a wrong run is worse than none). run.skill is the skill of the run's cursor node
-# when that node's approach_kind is skill, else empty.
+#   {"files": ["<path>", ...],                   plugin instruction files the main agent Read
+#    "run": null | {"id","path","cursor","approach","autonomy"}}   the run this session owns, if any
+# files: the paths the session's main agent Read (tool Read, its own transcript - a subagent's reads
+# are in its own file) that lie under this plugin's root or the git-toolkit plugin's root, in
+# snippets/, skills/, docs/, agents/, workflows/ or commands/; a Read that returned an error is not
+# one. Each path once at its latest read, most recent last, only the last _CS_MAX_FILES kept; a path
+# longer than 300 characters or holding a comma or a control character is left out. The
+# git-toolkit root is read off this plugin's own layout: the sibling directory of the source tree,
+# or the sibling plugin directory (any version) of the plugin cache.
+# The run is the one hooks/run-ownership.sh attributes to this session among the records in the
+# project's state dir whose status is NEEDS_NEXT or RUNNING; when ownership cannot be told, no run
+# is named (a wrong run is worse than none). run.autonomy is the run file's `autonomy` value, empty
+# when it has none.
 #
 # THE FILE lives at <state root>/compaction/<session id>.json (state root: odoo_ai_state_root of
 # scripts/lib/state_reclaim.sh). Writes are atomic (temp file + mv); files older than seven days
@@ -18,7 +24,7 @@
 # unreadable transcript gives an empty result, never an error.
 
 _CS_HOOK_DIR="${BASH_SOURCE[0]%/*}"
-_CS_MAX_OTHER_SKILLS=12
+_CS_MAX_FILES=20
 
 # The compaction state directory, or nothing when the state root cannot be resolved.
 _cs_dir() {
@@ -41,23 +47,54 @@ _cs_file() {
   return 0
 }
 
-# $1 = transcript. Prints the plugin skills invoked in it, one per line, each once, most recent
-# last. A fixed-string prefilter keeps jq off the lines that cannot hold an invocation.
-_cs_skills() {
-  [[ -n "${1:-}" && -r "$1" ]] || return 0
-  { grep -F -e '"Skill"' -e 'command-name' -- "$1" 2>/dev/null || true; } \
-    | jq -Rr '
-        def names:
-          if type == "string" then (scan("<command-name>/?([^<\\s]+)</command-name>") | .[0])
-          elif type == "object" then
-            (if .type == "tool_use" and .name == "Skill" then (.input.skill // empty | strings)
-             elif .type == "text" then (.text // "" | names)
-             else empty end)
-          else empty end;
-        fromjson? | objects | ((.message // .).content // empty)
-        | (if type == "array" then .[] else . end) | names' 2>/dev/null \
-    | grep -E '^(odoo-ai-agents|git-toolkit):[A-Za-z0-9_-]+$' \
-    | awk '{ l[NR] = $0; last[$0] = NR } END { for (i = 1; i <= NR; i++) if (last[l[i]] == i) print l[i] }'
+# $1 = transcript. Prints a JSON array of the plugin instruction files its main agent Read (see THE
+# STATE above); `[]` when none or when anything cannot be read. A fixed-string prefilter keeps jq off
+# the lines that can hold neither a Read call nor a tool error.
+_cs_files() {
+  local transcript="${1:-}" root dir parent base
+  local -a plain=() versioned=() roots=()
+  command -v jq >/dev/null 2>&1 || { echo '[]'; return 0; }
+  [[ -n "$transcript" && -r "$transcript" ]] || { echo '[]'; return 0; }
+  root="${CLAUDE_PLUGIN_ROOT:-${_CS_HOOK_DIR}/..}"
+  roots+=("$(cd "$root" 2>/dev/null && pwd)")
+  roots+=("$(cd -P "$root" 2>/dev/null && pwd -P)")
+  for dir in "${roots[@]}"; do
+    [[ -n "$dir" ]] || continue
+    plain+=("$dir/")
+    parent="${dir%/*}"; base="${dir##*/}"
+    if [[ "$base" == "odoo-ai-agents" ]]; then
+      plain+=("$parent/git-toolkit/")                       # source tree: plugins/<name>
+    elif [[ "${parent##*/}" == "odoo-ai-agents" ]]; then
+      versioned+=("${parent%/*}/git-toolkit/")              # plugin cache: <marketplace>/<name>/<version>
+    fi
+  done
+  { grep -F -e '"Read"' -e 'is_error' -- "$transcript" 2>/dev/null || true; } \
+    | jq -nRc --argjson plain "$(printf '%s\n' "${plain[@]:-}" | jq -Rsc 'split("\n") | map(select(length > 0)) | unique')" \
+              --argjson versioned "$(printf '%s\n' "${versioned[@]:-}" | jq -Rsc 'split("\n") | map(select(length > 0)) | unique')" \
+              --argjson cap "${_CS_MAX_FILES:-20}" '
+        def relative($p):
+          first(
+            ($plain[] | . as $pre | select($p | startswith($pre)) | ($pre | length) as $n | $p[$n:]),
+            ($versioned[] | . as $pre | select($p | startswith($pre)) | ($pre | length) as $n | $p[$n:] | sub("^[^/]+/"; ""))
+          ) // empty;
+        def instruction_file:
+          strings
+          | select(length <= 300 and (contains("/../") | not) and (test("[\u0001-\u001f,]") | not))
+          | . as $p | relative($p) | select(test("^(snippets|skills|docs|agents|workflows|commands)/.")) | $p;
+        reduce (inputs | fromjson? | objects | select(.isSidechain != true)) as $r ({reads: [], errors: {}};
+          if $r.type == "assistant" then
+            .reads += [ ($r.message.content // [])[]?
+                        | select(type == "object" and .type == "tool_use" and .name == "Read")
+                        | {id: (.id // ""), path: (.input.file_path // "" | instruction_file)} ]
+          elif $r.type == "user" then
+            reduce (($r.message.content // [])[]?
+                    | select(type == "object" and .type == "tool_result" and .is_error == true)
+                    | (.tool_use_id // "")) as $e (.; .errors[$e] = true)
+          else . end)
+        | . as $s
+        | [ .reads[] | select(.path != null and ($s.errors[.id] | not)) | .path ] as $l
+        | [ range(0; $l | length) as $i | $l[$i] as $x | select(($l[$i + 1:] | any(. == $x)) | not) | $x ]
+        | .[-$cap:]' 2>/dev/null || echo '[]'
   return 0
 }
 
@@ -85,23 +122,21 @@ _cs_run() {
   jq -c --arg path "$rf" --arg fid "$id" '
     (.cursor // "") as $c
     | ([.nodes[]? | objects | select((.id // "") == $c)][0] // {}) as $n
-    | ($n.approach // "" | tostring | gsub("\\s+"; " ") | .[0:80]) as $ap
-    | {id: (.run_id // $fid), path: $path, cursor: $c, approach: $ap,
-       skill: (if ($n.approach_kind // "") == "skill" and $ap != ""
-               then (if ($ap | contains(":")) then $ap else "odoo-ai-agents:" + $ap end)
-               else "" end)}' "$rf" 2>/dev/null || echo null
+    | {id: (.run_id // $fid), path: $path, cursor: $c,
+       approach: ($n.approach // "" | tostring | gsub("\\s+"; " ") | .[0:80]),
+       autonomy: ((.autonomy // "") | if type == "string" then gsub("\\s+"; " ") | .[0:40] else "" end)}' "$rf" 2>/dev/null || echo null
   return 0
 }
 
-# $1 = transcript, $2 = project cwd. Prints the state object; `{"skills":[],"run":null}` when
+# $1 = transcript, $2 = project cwd. Prints the state object; `{"files":[],"run":null}` when
 # nothing can be read.
 _cs_build_state() {
-  command -v jq >/dev/null 2>&1 || { echo '{"skills":[],"run":null}'; return 0; }
-  local skills run
-  skills="$(_cs_skills "${1:-}" | jq -Rsc 'split("\n") | map(select(length > 0))' 2>/dev/null)"
+  command -v jq >/dev/null 2>&1 || { echo '{"files":[],"run":null}'; return 0; }
+  local files run
+  files="$(_cs_files "${1:-}")"
   run="$(_cs_run "${1:-}" "${2:-}")"
-  jq -cn --argjson s "${skills:-[]}" --argjson r "${run:-null}" '{skills: $s, run: $r}' 2>/dev/null \
-    || echo '{"skills":[],"run":null}'
+  jq -cn --argjson f "${files:-[]}" --argjson r "${run:-null}" '{files: $f, run: $r}' 2>/dev/null \
+    || echo '{"files":[],"run":null}'
   return 0
 }
 

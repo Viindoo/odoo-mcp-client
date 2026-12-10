@@ -24,7 +24,7 @@ Job: **detect** clear (fast-path) vs vague (brainstorm) intent, **route** by 4 t
 
    **3a-3c** (`references/phase-0.md`): resolve facts and state dirs (`${CLAUDE_PLUGIN_ROOT}/snippets/project-facts-resolution.md`, `${CLAUDE_PLUGIN_ROOT}/snippets/state-root-resolution.md`), resume a brainstorm or surface an active `run-*.json`, detect the working directory, probe OSM once (`OSM: backed | standalone`). Ask only what no rung answered, in ONE message.
 
-   **3d. GATE - Intent / Purpose / Expected outcomes (MANDATORY).** **what** the user wants, **why**, and **what done looks like** MUST all be clear before Phase R may run. Resolve any gap with **pre-structured options** ("(a) ship a code change, (b) scope a proposal, (c) marketing copy?"), never an open "what do you want?". **Not all clear: you MUST NOT proceed to Phase R.**
+   **3d. Gate - intent, purpose, expected outcome.** What the user wants, why and what done looks like are clear before Phase R runs. Close a gap with closed options ("(a) ship a code change, (b) scope a proposal, (c) marketing copy?"); on an unattended run (`${CLAUDE_PLUGIN_ROOT}/snippets/planning-gate-contract.md` § Unattended runs), with the reading the evidence favours, recorded.
 
    **3e. Read before you ask.** Every question follows `${CLAUDE_PLUGIN_ROOT}/snippets/read-before-act.md` § 2: read the rules of the routed class first (its § 1 row), apply a rule that settles the point, and name the rule read or that none exists.
 

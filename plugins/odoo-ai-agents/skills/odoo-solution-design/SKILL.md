@@ -66,7 +66,8 @@ several modules: run the design on the deepest-reasoning setting? About 2x the c
 
 Every gate here is a text question, never Plan Mode: the request's one Plan-Mode approval comes
 later, on the execution plan (`${CLAUDE_PLUGIN_ROOT}/snippets/planning-gate-contract.md` § One
-Plan-Mode gate per request). The architect stops with `status: NEEDS_CONTEXT` and `gate: srs` or
+Plan-Mode gate per request; on an unattended run, its § Unattended runs: answer the architect
+`approve` with your recommendation on each point and record it). The architect stops with `status: NEEDS_CONTEXT` and `gate: srs` or
 `gate: design`. Read the `artifact` itself, not only the `summary`, and check its pivotal claims
 against the request and the source. An SRS that holds what
 `${CLAUDE_PLUGIN_ROOT}/skills/odoo-solution-design/references/srs-template.md` assigns to the

@@ -4,10 +4,11 @@
 # Two jobs, both before the context is replaced by a summary:
 #   1. STEER. Its stdout is the instruction the harness gives the summarizer: which facts of the
 #      working context the summary must keep and which it may drop.
-#   2. HAND OVER. It records, for recover-after-compaction.sh, the plugin skills invoked in this
-#      session and the run this session owns (hooks/compaction-state.sh), in a small state file
-#      under the plugin state root. The post-compaction hook cannot rely on the transcript alone: it
-#      is the same session's file but may not yet hold the records of the compaction in progress.
+#   2. HAND OVER. It records, for recover-after-compaction.sh, the plugin instruction files this
+#      session's main agent read and the run this session owns (hooks/compaction-state.sh), in a
+#      small state file under the plugin state root. The post-compaction hook cannot rely on the
+#      transcript alone: it is the same session's file but may not yet hold the records of the
+#      compaction in progress.
 #
 # Contract: never blocks a compaction, always exits 0, prints the instruction even when the state
 # cannot be recorded (no jq, no state root, unreadable payload or transcript). The text is a fixed
