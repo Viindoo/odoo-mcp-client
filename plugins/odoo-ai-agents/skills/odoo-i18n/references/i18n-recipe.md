@@ -39,7 +39,8 @@ the same run gets a build of its own. `instance_i18n_export` refuses a database 
 One `instance_i18n_export` call on the handle's `lease_token`: `modules` = the module of that
 build, `languages` = every target language (never `en_US`). The tool writes the `.pot` first,
 then one `.po` per language, into the module's `i18n/` directory. `job_wait` until `result` is
-not `timeout`; `exports` names every file written. A refused call or a failed job is handled by
+not `timeout`; `exports` names every file written, and it alone says so: a log warning about a
+language code beside a file listed there is not a failure. A refused call or a failed job is handled by
 its remedy: a module without its demo data or a language not loaded means the build is wrong, so
 replace the build and never export from another database. A module found in two addons
 directories, or a language with two `.po` files, is reported for the operator to settle; no copy
@@ -159,7 +160,8 @@ Each gate blocks on failure.
    inactive. Then `instance_build` (op `update`, the handle's `lease_token`, `modules`
    [`<module>`]) and `job_wait` until `result` is not `timeout`
    (`docs/reference/INSTANCE-LIFECYCLE.md` § `-i` vs `-u` semantics). It passes when the log has
-   no translation error; `msgfmt` checks gettext syntax only, not Odoo's import. The reload runs
+   no translation error - an info line that a module has no translation for a language is not
+   one: a catalog holding only code terms loads no record; `msgfmt` checks gettext syntax only, not Odoo's import. The reload runs
    on the lease of the L1 install: a new ephemeral lease names a database that does not exist.
 4. **Exported from the adapted code.** In a forward-port or upgrade run the instance runs the
    worktree the adaptation wrote, not the source branch or the main checkout: `WORKTREE_PATH` is

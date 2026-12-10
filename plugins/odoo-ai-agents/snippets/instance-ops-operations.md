@@ -142,6 +142,8 @@ Run `45-venv.sh create-venv` exactly as `${CLAUDE_PLUGIN_ROOT}/snippets/venv-res
 
 A module Odoo says must be loaded server-wide means the catalog row (or the brief's `SERVER_WIDE`) lacks it and the instance is not the deployment's. The `NEEDS_CONTEXT` `blocked_reason` carries the warning's remedy, both routes: a rebuild with `server_wide.include` for this task, or the catalog row fixed through `/odoo-ai-agents:odoo-setup refresh` or by the operator for every build (only a lease acquired AFTER that loads the module). A demo-data failure warning on a build that asked for `demo` `on` means demo records are missing: `status: error`, never `created`.
 
+Which languages the database has loaded is what the result's `languages_loaded` and `languages_failed` say. A log line about a module's translations (Odoo logs that a module has no translation for a language whenever its catalog holds only code terms) is neither a warning to act on nor a concern to report.
+
 ## Run-tests counters
 
 Extra detail to the agent's Counters rule: JS suite classes to tag: `${CLAUDE_PLUGIN_ROOT}/skills/_shared/coding_guidelines/<version>/tests.md` § JavaScript unit tests. With `JS_SCOPE=unscoped`, `JS_FAILED_TESTS` is unavailable - say so. An EMPTY count is reported as not measurable. `JS_RESULT` (`passed`, `failed`, `absent`) is always present: `absent` means the tags selected no browser unit suite and is never a pass - no JS pass is inferred from a missing failure line. Tours are Python tests, counted in `TESTS_RUN`, which is the database total Odoo prints, not the per-module stats figure (that one also counts class setup and teardown). `TEST_WARNING` / `TEST_SKIPPED` are always numeric.
