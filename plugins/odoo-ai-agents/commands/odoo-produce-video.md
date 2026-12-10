@@ -2,8 +2,7 @@
 name: odoo-produce-video
 argument-hint: "[project-label] [--destination none|pr|youtube|youtube:<purpose>] [--languages vi_VN,en_US]"
 description: >-
-  Multi-scene demo video assembled into one file
-disable-model-invocation: true
+  Narrated multi-language demo video
 ---
 # /odoo-produce-video
 

@@ -2,7 +2,7 @@
 name: odoo-doc-feature-map
 argument-hint: "[module-name]"
 description: >-
-  Catalogs a module's features, roles and usage scenarios as text, no screenshots
+  Catalogs a module's features, roles and usage scenarios, no screenshots
 ---
 
 ## Role
