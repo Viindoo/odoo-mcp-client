@@ -70,10 +70,10 @@ session holds (`lease_list` scope `all`, `age_s`) with the `lease_gc` remedy. Th
   in `$CLAUDE_SETTINGS` = `~/.claude/settings.json`. Asks [Y/n] itself.
 - **32-permissions-state-root** - appends to `permissions.allow[]` in the same `$CLAUDE_SETTINGS`
   the narrow state-root Bash/Read/Edit rules the planning pipeline needs (resolving and writing
-  under `$ODOO_AI_HOME`), and four odoo-local tools: the two that give a lease back (`lease_release`,
-  `lease_park`) and the two that open and close an instance's public address (`instance_expose`,
-  `instance_unexpose`), so none of them waits on the auto-mode classifier; these tool rules are
-  written for every state root.
+  under `$ODOO_AI_HOME`), and every tool of the `odoo-local` and `odoo-media` servers except the ones a human decides
+  (`lease_gc`, `youtube_upload`, `youtube_set_privacy`, `youtube_delete`), so leasing, building,
+  serving and giving back a test instance never waits on the auto-mode classifier; these tool
+  rules are written for every state root.
   Writes `permissions.allow[]` ONLY (never `deny[]`/`ask[]`/
   `additionalDirectories`), and its Write/Edit rules cover ONLY
   `$ODOO_AI_HOME/projects/**` (see `snippets/state-root-resolution.md`), EXCLUDING `bin/`,

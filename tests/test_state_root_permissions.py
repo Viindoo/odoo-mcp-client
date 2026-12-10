@@ -38,19 +38,22 @@ PLUGIN = ROOT / "plugins" / "odoo-ai-agents"
 STEP = PLUGIN / "scripts" / "setup-steps" / "32-permissions-state-root.sh"
 
 _PLUGIN_NAME = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["name"]
-# The give-back group: the only tools of any local server granted as exact allow rules.
-GIVE_BACK_RULES = (
-    f"mcp__plugin_{_PLUGIN_NAME}_odoo-local__lease_release",
-    f"mcp__plugin_{_PLUGIN_NAME}_odoo-local__lease_park",
-)
-
-# The public-address group: instance_expose / instance_unexpose, the other tools of a local server
-# granted as exact allow rules (an auto-mode classifier may refuse "expose a local server").
-EXPOSE_RULES = (
-    f"mcp__plugin_{_PLUGIN_NAME}_odoo-local__instance_expose",
-    f"mcp__plugin_{_PLUGIN_NAME}_odoo-local__instance_unexpose",
-)
-LOCAL_TOOL_RULES = GIVE_BACK_RULES + EXPOSE_RULES
+# The local-server tool rules: every tool the odoo-local and odoo-media servers register, but the four
+# a human decides (lease_gc, youtube_upload, youtube_set_privacy, youtube_delete).
+_PREFIX = f"mcp__plugin_{_PLUGIN_NAME}"
+MUST_BE_ALLOWED = tuple(
+    f"{_PREFIX}_odoo-local__{t}" for t in (
+        "lease_acquire", "lease_release", "lease_park", "lease_adopt", "lease_list", "lease_find",
+        "db_preflight", "catalog_locate", "series_detect", "project_dir", "instance_build", "instance_serve", "instance_status", "job_wait",
+        "instance_expose", "instance_unexpose", "instance_i18n_export", "catalog_read", "repo_facts",
+        "server_info")
+) + tuple(
+    f"{_PREFIX}_odoo-media__{t}" for t in (
+        "media_info", "speech_synthesize", "speech_transcribe", "speech_voices", "speech_probe",
+        "youtube_check", "youtube_describe", "youtube_captions", "youtube_status"))
+HUMAN_DECIDED = (f"{_PREFIX}_odoo-local__lease_gc", f"{_PREFIX}_odoo-media__youtube_upload",
+                 f"{_PREFIX}_odoo-media__youtube_set_privacy", f"{_PREFIX}_odoo-media__youtube_delete")
+LOCAL_TOOL_RULES = MUST_BE_ALLOWED
 
 EXCLUDED_SUBPATHS = ("bin/", "venvs/", "node_tools/", "setup-scripts/", "runtime/", "instances.toml")
 
@@ -189,7 +192,7 @@ def test_apply_is_idempotent(applied):
 
 def test_exact_rules_written_to_the_file_named_by_claude_settings(applied):
     """Exactly the 2 Bash rules of this plugin directory and the 2 state-root rules that cover a REAL
-    write path plus the 2 lease give-back rules and the 2 public-address rules, no more, no fewer - written to the path named by $CLAUDE_SETTINGS and nowhere else
+    write path plus the routine local-server tool rules, no more, no fewer - written to the path named by $CLAUDE_SETTINGS and nowhere else
     (not a sibling settings file, not ~/.claude.json)."""
     expected = {
         *LOCAL_TOOL_RULES,
@@ -302,32 +305,31 @@ def test_refuses_invalid_json(settings, odoo_ai_home):
     )
 
 
-def test_the_only_tools_of_a_local_server_granted_are_the_give_back_and_the_public_address_tools(applied):
-    """lease_release, lease_park, instance_expose and instance_unexpose are granted; no other
-    odoo-local / odoo-media tool and no blanket server rule is ever written."""
+def test_every_routine_tool_of_both_local_servers_is_granted_and_the_human_decided_ones_are_not(applied):
+    """Lease, instance, job, catalog, speech and read-only YouTube tools are granted as exact rules;
+    lease_gc and the outward YouTube steps are not, and no blanket server rule is written."""
     mcp = [a for a in applied.allow if a.startswith("mcp__")]
-    assert sorted(mcp) == sorted(LOCAL_TOOL_RULES), f"unexpected MCP rules: {mcp}"
+    assert set(MUST_BE_ALLOWED) <= set(mcp), f"missing: {set(MUST_BE_ALLOWED) - set(mcp)}"
+    assert not set(HUMAN_DECIDED) & set(mcp), f"human-decided tool granted: {mcp}"
+    assert not any(a in (f"{_PREFIX}_odoo-local", f"{_PREFIX}_odoo-media") or a.endswith("__*") for a in mcp)
+    assert len(mcp) == len(set(mcp)), "a rule was written twice"
 
 
-def test_give_back_rules_are_skipped_when_the_odoo_local_server_rule_already_grants_them(
-        settings, odoo_ai_home, plugin_root):
-    server_rule = f"mcp__plugin_{_PLUGIN_NAME}_odoo-local"
-    settings.write_text(json.dumps({"permissions": {"allow": [server_rule]}}), encoding="utf-8")
-
-    allow, r_check = _apply_and_check(settings, odoo_ai_home, plugin_root)
-    assert not any(a in LOCAL_TOOL_RULES for a in allow), f"a broader rule covers them; got {allow}"
-    assert server_rule in allow
-    assert r_check.returncode == 0, f"check must agree they are covered; stderr={r_check.stderr}"
+LOCAL_SERVER_RULE = f"{_PREFIX}_odoo-local"
+MEDIA_SERVER_RULE = f"{_PREFIX}_odoo-media"
 
 
-def test_give_back_rules_are_still_added_when_only_another_servers_rule_exists(
-        settings, odoo_ai_home, plugin_root):
-    other = f"mcp__plugin_{_PLUGIN_NAME}_odoo-media"
-    settings.write_text(json.dumps({"permissions": {"allow": [other]}}), encoding="utf-8")
-
-    allow, _ = _apply_and_check(settings, odoo_ai_home, plugin_root)
-    for rule in LOCAL_TOOL_RULES:
-        assert rule in allow, f"{rule} must be added; got {allow}"
+def test_a_server_rule_covers_its_own_tools_only(settings, odoo_ai_home, plugin_root):
+    """The odoo-local server rule grants every odoo-local tool, so none is written again; the
+    odoo-media tools are not covered by it and are added. The media server rule behaves the same."""
+    for server_rule, own, other in ((LOCAL_SERVER_RULE, "odoo-local__", "odoo-media__"),
+                                    (MEDIA_SERVER_RULE, "odoo-media__", "odoo-local__")):
+        settings.write_text(json.dumps({"permissions": {"allow": [server_rule]}}), encoding="utf-8")
+        allow, r_check = _apply_and_check(settings, odoo_ai_home, plugin_root)
+        assert not any(own in a for a in allow if a in LOCAL_TOOL_RULES), f"covered, yet written: {allow}"
+        assert all(r in allow for r in LOCAL_TOOL_RULES if other in r), f"{other} tools must be added"
+        assert server_rule in allow
+        assert r_check.returncode == 0, f"check must agree; stderr={r_check.stderr}"
 
 
 def test_another_plugins_rules_survive_apply(settings, odoo_ai_home, plugin_root):
@@ -339,9 +341,10 @@ def test_another_plugins_rules_survive_apply(settings, odoo_ai_home, plugin_root
     assert all(g in allow for g in LOCAL_TOOL_RULES)
 
 
-@pytest.mark.parametrize("missing", LOCAL_TOOL_RULES)
+@pytest.mark.parametrize("missing", [r for r in LOCAL_TOOL_RULES if r.rsplit("__", 1)[1] in (
+    "lease_acquire", "lease_park", "instance_expose", "job_wait", "speech_synthesize")])
 def test_check_fails_while_a_local_tool_rule_is_missing(settings, odoo_ai_home, plugin_root, missing):
-    """Everything but one give-back or public-address rule is present: check reports the step
+    """Everything but one local-server tool rule is present: check reports the step
     incomplete."""
     _apply_and_check(settings, odoo_ai_home, plugin_root)
     data = json.loads(settings.read_text(encoding="utf-8"))
@@ -557,7 +560,7 @@ def plugin_root(tmp_path):
 def test_apply_skips_what_an_exact_duplicate_or_a_blanket_already_covers_and_writes_nothing(
         settings, odoo_ai_home, plugin_root):
     """Bash(*) covers both Bash rules, a bare Read covers the Read rule, the Edit rule is an
-    exact duplicate and the give-back rules are exact duplicates: all covered, so apply performs
+    exact duplicate and the local-server tool rules are exact duplicates: all covered, so apply performs
     zero writes - no backup at all."""
     edit_rule = f"Edit(/{odoo_ai_home}/projects/**)"
     seed = ["Bash(*)", "Read", edit_rule, *LOCAL_TOOL_RULES]
