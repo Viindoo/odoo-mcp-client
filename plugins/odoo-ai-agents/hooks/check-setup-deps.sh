@@ -2,6 +2,8 @@
 # check-setup-deps.sh - SessionStart readiness probe for odoo-ai-agents visual stack.
 # READ-ONLY: never writes, never installs, never blocks the session.
 # Prints a one-block hint (<=4 lines) when deps are missing; stays silent when all is well.
+# Its SessionStart context is the orchestration digest, the configured response language when set,
+# and, on an unattended session, one sentence saying so and where the gates are described.
 # Always exits 0.
 set -uo pipefail
 
@@ -133,6 +135,18 @@ if command -v python3 >/dev/null 2>&1 && [ -f "${_plugin_lib}/response_language.
   _lang="$(python3 "${_plugin_lib}/response_language.py" "${_project_dir:-$PWD}" 2>/dev/null | head -n 1 || true)"
   if [ -n "${_lang}" ]; then
     _ctx="${_ctx:+${_ctx}$'\n'}Configured response language: ${_lang}."
+  fi
+fi
+
+# One sentence when the harness says no human is present (hooks/teammate-wait.sh `_tw_unattended`,
+# the one place that decides it): a gate there cannot wait for an answer. Nothing on an attended
+# session. Added on every SessionStart source.
+_hook_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
+if [ -r "${_hook_dir}/teammate-wait.sh" ]; then
+  # shellcheck source=teammate-wait.sh
+  . "${_hook_dir}/teammate-wait.sh" 2>/dev/null || true
+  if declare -F _tw_unattended >/dev/null 2>&1 && _tw_unattended; then
+    _ctx="${_ctx:+${_ctx}$'\n'}This session runs unattended: no human can answer a question. Gates follow ${_plugin_root}/snippets/planning-gate-contract.md section Unattended runs."
   fi
 fi
 

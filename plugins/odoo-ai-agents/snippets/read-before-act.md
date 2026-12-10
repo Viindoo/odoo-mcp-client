@@ -7,9 +7,9 @@ Snippet path prefix below: `${CLAUDE_PLUGIN_ROOT}/snippets/`.
 Before the first action of a class, read its row. Read only the rows of the classes the request
 holds (a docs request reads no coding guideline). A file already read this session is applied from
 context; a later step that names it is satisfied by that read. After a context compaction - a
-summary at the head of the context, or the plugin's compaction notice - what you read by path is
-gone: invoke again the skill in progress, and re-read the rows of the class in progress before its
-next write.
+summary at the head of the context, or the plugin's compaction notice - the skills invoked earlier
+are attached again and what you read by path is gone: read the rows of the class in progress
+again before its next step.
 
 | Class of work | Read first |
 |---|---|

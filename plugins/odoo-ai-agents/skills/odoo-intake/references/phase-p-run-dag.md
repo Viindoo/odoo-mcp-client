@@ -6,8 +6,9 @@ Load this when the approved plan is a `writes-files` Approach. Phase P writes
 Schema: that file's § Run file.
 
 **Autonomy dial** - parse from the user prompt (default `--auto`):
-- `--auto` (default): run to done; stop only at the human gates of § Running the plan step 7 and
-  on `BLOCKED` / `NEEDS_CONTEXT`.
+- `--auto` (default): run to done; stop only at the human gates of § Running the plan step 7.
+- Not a flag: when the session-start context says no human is present, or the request says to
+  decide without asking, `autonomy` is `unattended` and no gate stops the run (`${CLAUDE_PLUGIN_ROOT}/snippets/planning-gate-contract.md` § Unattended runs).
 - `--step`: ask before every node that writes a file.
 - `--plan`: write the run file and STOP; do not run it.
 

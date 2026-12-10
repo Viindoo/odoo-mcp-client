@@ -305,8 +305,9 @@ command -v jq >/dev/null 2>&1 && find <ISOLATE_DIR>/integration/ -mindepth 1 -ma
    exempt); a continuation `next[]` entry
    with confidence >= 0.5 becomes a dynamic node, below 0.5 a suggestion in the summary.
 5. A worker that returns `BLOCKED` or `NEEDS_CONTEXT` without a `gate:` is launched once more one
-   tier higher with its own artifacts as `PRIOR_FINDINGS`; a second failure stops the run at that
-   node and asks the human. A resumed round (a fix, a verification of a fix) goes to the SAME
+   tier higher with its own artifacts as `PRIOR_FINDINGS`; after a second failure the node is set
+   aside with its evidence, the nodes that do not depend on it run on, and the run's final report
+   presents it for a decision. A resumed round (a fix, a verification of a fix) goes to the SAME
    agent with `SendMessage`, never to a new launch.
 6. **Verdict currency.** Before `integrate`, compare the `run-integration` tip the last green
    verification recorded with the live tip (a `git-ops` request for it); they differ -> re-run that
@@ -317,6 +318,7 @@ command -v jq >/dev/null 2>&1 && find <ISOLATE_DIR>/integration/ -mindepth 1 -ma
    the state to the run file, ask (`approve / skip / cancel`), end the turn; on the reply read the
    run file and continue. Nothing under the plan enters Plan Mode, and a node's skill presents no
    plan of its own (it writes its plan into its report). A finished node is never a reason to stop.
+   An unattended run asks nothing (same file, § Unattended runs).
 8. The run file is the truth for resuming after a broken session: a node left `RUNNING` is
    reconciled against the worktree and the worklog before any re-launch. Workers write detail to
    `ISOLATE_DIR` and return a short report (status, paths, numbers).
@@ -369,7 +371,8 @@ node: `OPERATION: run-tests`, `SERIES`, `MODULES` (= `node.modules`), `MODE: fre
 ## Run file (`<ISOLATE_DIR>/run-<id>.json`, `schema_version: run/2.0`)
 
 Written once by intake Phase P, then only by the runner. `run_id`, `intent`, `autonomy`
-(`auto | step | plan`), `status`, `cursor`, `budget`, `repos[]` (one Capability Card per repo:
+(`auto | step | plan | unattended`), `decisions[]` (each choice the run took without asking: what,
+the evidence, what changing it takes), `status`, `cursor`, `budget`, `repos[]` (one Capability Card per repo:
 `id` origin-derived, `base`, `verify`, `commit`, `confidential`, `worktree_root` from
 `project_dir` axis `worktree`; the docs repo's entry has no `worktree_root`), `nodes[]` (the Block 1 fields plus `status`
 `PENDING|READY|RUNNING|DONE|FAILED|SKIPPED|BLOCKED|NEEDS_CONTEXT`, `produced`, `contract` = the last

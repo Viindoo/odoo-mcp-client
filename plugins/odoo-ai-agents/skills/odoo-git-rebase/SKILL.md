@@ -75,7 +75,7 @@ Fill every dispatch from `${CLAUDE_PLUGIN_ROOT}/snippets/dispatch-brief.md` § U
 
 **P10 - Verify [git-ops range comparison + `odoo-diff-comparator` sonnet + conditional `odoo-instance`].** `range-diff.txt` of original vs rebased; the comparator confirms every P4 intent is present and unchanged; the dup-guard is OSM `entity_lookup`'s definition count across the inheritance chain (more than one fails), grep only locates; output `verify.md`. Instance verify (Skill tool) only when the range touches DB-stateful behaviour (the B3 list, `rb-phase-detail-p8-p12.md` § P10), reusing P8b's `INSTANCE_HANDLE` (`mode: reuse`), fresh after a break touched data or schema; lifecycle: `${CLAUDE_PLUGIN_ROOT}/docs/reference/INSTANCE-LIFECYCLE-BUILD-CONTRACT.md`. § P10.
 
-**P11 - Gate [STOP, human-confirm].** Show `rebase-log.md` + `verify.md`; ask `approve / skip / cancel`; no push or PR before `approve`; `skip` ends the run unpushed.
+**P11 - Result check [no gate].** `verify.md` clean: go on to P12 (the approved plan covers the push and the PR). Not clean: the run ends `BLOCKED`, unpushed, with `rebase-log.md` and `verify.md`.
 
 **P12 - Final review + PR [human merge].** Order of `${CLAUDE_PLUGIN_ROOT}/skills/odoo-intake/references/plan-mode-schema.md` § Default tail: final review of `worktree:<WT_ROOT>/rb-integration` with CRITICAL/HIGH fixed, THEN git-ops pushes `rb/<slug>` to the fork remote and opens the PR against new-base on the upstream (both from `repo_facts`, as brief fields). NEVER squash. § P12.
 
@@ -103,4 +103,4 @@ Odoo Semantic unreachable: P2 extractors read local source (`${CLAUDE_PLUGIN_ROO
 
 ## Continuation Contract
 
-At a finish or a gate, append a Continuation Contract per `${CLAUDE_PLUGIN_ROOT}/snippets/continuation-contract.md` (status / produced / next). `produced`: the run artifacts (`intake.md` ... `verify.md`) and the PR URL. `next`: the P11 gate or the P12 human merge; when P5 routes out, `next: odoo-solution-design` with the canonical payload and the run YIELDS (the plan runner re-enters with `design_doc`). Fold P9b findings into `rebase-log.md`.
+At a finish or a gate, append a Continuation Contract per `${CLAUDE_PLUGIN_ROOT}/snippets/continuation-contract.md` (status / produced / next). `produced`: the run artifacts (`intake.md` ... `verify.md`) and the PR URL. `next`: the P12 human merge; when P5 routes out, `next: odoo-solution-design` with the canonical payload and the run YIELDS (the plan runner re-enters with `design_doc`). Fold P9b findings into `rebase-log.md`.

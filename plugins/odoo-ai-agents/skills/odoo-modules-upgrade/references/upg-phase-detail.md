@@ -278,7 +278,7 @@ FORMAT: module / grounded / verdict / features / reuse_candidates / whole_module
   agent's own § 3c template + Step 4 return block.
   vendor_api_checked: <pkg>@<found> -> adapted-to <newest> | <pkg>@<found> (newer <newest> deferred - <reason>) | <pkg>@<version-found> | over-cap (<n> packages) | not-triggered | unreachable
     # written at P4 step 0c (not at P2 comparator emission); one of the six forms in
-    # ${CLAUDE_PLUGIN_ROOT}/snippets/upg-conventions.md § Convention 0(c). P6 presents it.
+    # ${CLAUDE_PLUGIN_ROOT}/snippets/upg-conventions.md § Convention 0(c). The P7 PR body carries it.
 ```
 
 ### P2 - odoo-gap-analysis dispatch (per module, parallel with comparator)

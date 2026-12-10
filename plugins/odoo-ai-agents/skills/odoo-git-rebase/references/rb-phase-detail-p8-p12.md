@@ -1,6 +1,6 @@
 # Git-Rebase Pipeline - P8 to P12 execution detail
 
-**Contents:** P8 - Conflict-resolution loop - P8b - Symbol-survival + collection gate - P9 - Adapt + test forward - P9b - Code-review loop - P10 - Verify - P11 - Gate - P12 - Final review + PR - rebase-log.md format - P8-resolved modules - Test-leg reports - intake.md format
+**Contents:** P8 - Conflict-resolution loop - P8b - Symbol-survival + collection gate - P9 - Adapt + test forward - P9b - Code-review loop - P10 - Verify - P11 - Result check - P12 - Final review + PR - rebase-log.md format - P8-resolved modules - Test-leg reports - intake.md format
 
 All paths are under the integration worktree unless noted. Artifacts live under `<ISOLATE_DIR>/git-rebase/<slug>/` (resolve per `${CLAUDE_PLUGIN_ROOT}/snippets/state-root-resolution.md`; substitute the captured absolute path). Every Odoo Semantic call passes a concrete `odoo_version=`.
 
@@ -324,10 +324,10 @@ Capture the `odoo-instance` output block ONCE as the run's `INSTANCE_HANDLE` and
 with `addons_path` naming THAT worktree so the instance loads it, or authorize
 `SELF_PROVISION: worktree-addons`. One live instance per run at a time, and you are its run-level owner
 (`${CLAUDE_PLUGIN_ROOT}/snippets/resource-teardown-contract.md` T1): once every brief that carried the
-handle has returned and the P10 verdict is final - BEFORE the P11 human gate, never while a leaf still
+handle has returned and the P10 verdict is final - never while a leaf still
 holds it - call `mcp__plugin_odoo-ai-agents_odoo-local__lease_release` on its `lease_token` and this
-run's run_id. Call `lease_park` instead when the database is still wanted for a likely P11 re-entry
-into P9/P10; a re-entry after a release provisions again.
+run's run_id. Call `lease_park` instead when a not-clean P10 verdict leaves the database wanted for
+a re-entry into P9/P10; a re-entry after a release provisions again.
 If the odoo-local tools are unavailable, use the allocator CLI documented in ${CLAUDE_PLUGIN_ROOT}/docs/reference/INSTANCE-ALLOCATION-API.md.
 Contract: `${CLAUDE_PLUGIN_ROOT}/snippets/instance-handle-contract.md`. Lifecycle:
 `${CLAUDE_PLUGIN_ROOT}/docs/reference/INSTANCE-LIFECYCLE-BUILD-CONTRACT.md`. Test conventions:
@@ -336,11 +336,11 @@ Contract: `${CLAUDE_PLUGIN_ROOT}/snippets/instance-handle-contract.md`. Lifecycl
 
 ---
 
-## P11 - Gate (human-confirm)
+## P11 - Result check
 
-Present `rebase-log.md` + `verify.md` to the human and ask, as a text question,
-`approve / skip / cancel`. STOP. Do NOT push, do NOT open a PR until the human
-replies `approve`; `skip` ends the run with the branch unpushed.
+`verify.md` clean: continue to P12; the plan approved at P6 covers the push and the pull request.
+Not clean: end the run `BLOCKED` with the branch unpushed and `rebase-log.md` + `verify.md` in
+`produced`.
 
 ---
 
@@ -365,7 +365,6 @@ op: push rebase branch to fork (never to the upstream directly)
 scope: rb/<slug>
 worktree: <WT_ROOT>/rb-integration
 remote: <fork-remote-name>  # resolved from the repo_facts remotes
-confirmed: yes - human approved at P11
 ```
 
 **Step 3 - open the PR.** Invoke git-ops to open the PR:

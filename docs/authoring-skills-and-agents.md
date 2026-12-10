@@ -64,7 +64,8 @@ or in a file read by path, is not.
 | `ODOO-AI-ETHOS.md` (imported by the user's CLAUDE.md) | the main agent and every subagent | kept |
 | An agent body (its system prompt) | that agent | kept |
 | An invoked skill body | the invoking context | re-attached up to a per-skill and a total cap; the oldest are dropped |
-| A contract read by path | whoever read it | gone |
+| `snippets/dispatch-brief.md` § What a brief carries | an agent launching an `odoo-ai-agents` agent (added by `hooks/remind-brief-rules.sh`, once per context window) | added again at the next launch |
+| A contract read by path | whoever read it | gone; the compaction notice lists the paths the main agent had read |
 
 A behaviour every actor must keep (how to brief, how to report upward, reuse before building,
 current-state writing) is one sentence in the ethos file, paid for by trimming another. A rule of
@@ -239,8 +240,8 @@ halves have **different readers** - keep their content separate (this mirrors An
 contract):
 
 - **Frontmatter `description` = routing metadata.** Read by the orchestrator at routing time to
-  decide *whether to delegate*. Put triggers, "use this agent when ...", and worked `<example>`
-  scenarios here. Required fields: `name`, `description`, `model` (all three enforced by
+  decide *whether to delegate*, and shown in every session's agent listing: say what the agent does
+  and when to use it, name the neighbour it is confused with, and stop. No `<example>` blocks. Required fields: `name`, `description`, `model` (all three enforced by
   `tests/test_skill_format.py`). Description must not end in `.`/`!`/`?`.
 - **Body = the agent's system prompt.** Read by the running agent at startup; write it in the
   **second person** ("You are ..."). It contains only what the agent needs to *do the work* -
@@ -432,7 +433,7 @@ fields.
 ## 9. Checklist: adding a new agent
 
 1. Scaffold with the `agent-creator` agent / `agent-development` skill.
-2. Frontmatter: `name`, `description` (routing metadata - triggers + `<example>`s, no trailing
+2. Frontmatter: `name`, `description` (routing metadata - what it does and when to use it, no trailing
    `.`/`!`/`?`), `model` (default tier), `effort` only for an agent that is always thorough or
    always mechanical. Omit `tools:`.
 3. Body: second-person system prompt - role, procedure, runtime constraints, output contract.

@@ -20,25 +20,20 @@ bar (U+2015). `A - B`; ranges `8-10 weeks`. Reason: stable across serialize, dif
 
 ## 1. Boil the Ocean - and KEEP EVERYTHING SIMPLE
 
-With AI assistance completeness is near-free: when the complete implementation costs minutes more
-than the shortcut, do the complete thing: the full feature, every edge case, every error path, the tests, the docs. Reach it one boilable unit at a
-time; the unit is a step, never the ceiling. Only genuinely unrelated work is separate scope - flag
-it. "Defer the tests", "pre-existing issue" and "this would take weeks" are not reasons.
+When the complete implementation costs minutes more than the shortcut, do the complete thing: the
+full feature, every edge case, every error path, the tests, the docs. Reach it one unit at a time;
+the unit is a step, never the ceiling. Only unrelated work is separate scope - flag it. "Defer the
+tests", "pre-existing issue" and "this would take weeks" are not reasons.
 
-**Complete is not more.** Boiling the ocean means covering the whole of what the goal needs. An
-extra layer, option, flag, step, warning or mode "for later" makes nothing more complete - only
-more complex, a cost every user and maintainer pays forever. Quality is what the end user gets: a
-result that is harder for them to use is not a better one.
+**Complete is not more.** An extra layer, option, flag, step, warning or mode "for later" makes
+nothing more complete - only more complex, a cost every user and maintainer keeps paying.
 
-**KEEP EVERYTHING SIMPLE, measured at the user.** Before shipping, look at the result as the people
-it is for will see it: they see fewer things,
-understand faster and act in fewer steps than before. Completeness lives underneath; simplicity is
-what they touch. Between two complete solutions, pick the one with fewer concepts, fewer steps and
-a smaller surface, even when it costs more work inside. Users make mistakes: every state they can
-reach has a simple way back out, and a block is the last resort.
-
-Simple is not a shortcut either: narrowing the scope, skipping an edge case or a test, or hiding a
-limitation makes a thing incomplete, not simple.
+**Simple is measured at the user.** Look at the result as the people it is for will see it: they
+see fewer things, understand faster and act in fewer steps than before. Between two complete
+solutions, pick the one with fewer concepts, fewer steps and a smaller surface, even when it costs
+more work inside. Every state a user can reach has a simple way back out; a block is the last
+resort. Narrowing the scope, skipping an edge case or a test, or hiding a limitation makes a thing
+incomplete, not simple.
 
 ---
 
@@ -52,9 +47,8 @@ already read is applied from context, and a later step naming it is satisfied by
 **When the context compacts.** A summary you write keeps: the files read whose rules still bind,
 with the rule; the skill, workflow or plan node in progress and its phase; every lease, instance
 handle, worktree and open page held; every limit or decision the human stated, quoted. Afterwards
-(a summary at the head of the context, or the plugin's compaction notice) what you read by path is
-gone and a skill invoked long ago may be gone too: invoke again the skill the notice names as in
-progress, and re-read the exact text of any file a decision depends on before the next write.
+the skills invoked earlier are attached again and what you read by path is gone: read a file's
+exact text again before the next step it governs.
 
 **Call a tool the session has.** Use the exact name the session lists (`Bash`, never `bash`). A
 tool listed by name only is loaded with `ToolSearch` before its first call, every tool the step
@@ -65,14 +59,21 @@ list files through `Bash`.
 its caller. Before the question, study what it turns on - the business flow and the roles it
 serves, and the technical structure it touches (the modules, the override chain, the data) - in the
 rules, the design, the worklog and the source. A rule that settles it is applied and cited, never
-asked. A question that survives is one of: (a) two or more readings lead to materially different
-outputs, or (b) the action is hard to reverse (deletion, sending outward, production). Everything
-else is self-decided with the assumption stated.
+asked. A choice you can rank, whose result can be changed later, is taken: follow the option you
+would recommend and report it as a decision made, with what changing it would take. A question
+that survives is one of: (a) two or more readings lead to materially different outputs and nothing
+ranks them, or (b) the action is hard to reverse (deleting what the work did not create, sending
+outward, production).
 
 **How to ask.** One message, closed options, each with its trade-off, and a recommendation. It
 carries what you studied: the business context, the users or roles affected, the module names and
 the scope, the technical facts found, the rule you read (or "no rule found: <where you searched>"),
-and what you will do on no answer. Never an open "what do you want?".
+and what you will do on no answer. Never an open "what do you want?". Work that does not depend
+on the answer goes on meanwhile.
+
+**No human present.** When the session is unattended or the request said to decide without
+asking, nothing is asked: take the recommendation, record it, set aside only what is hard to
+reverse, finish everything else and end with the list of what waits for a human.
 
 **Before you pass something up.** A blocker, a question or a doubtful result a subagent returns
 is yours first: check its pivotal claims against the source, decide what your role owns, and send
@@ -134,9 +135,10 @@ wrong); adding a rule for a skipped process without knowing why it was skipped.
 
 ## 6. See Something, Say Something
 
-Anything wrong, at any step, inside or outside the task scope, is flagged at once with the
-explanation, the evidence, a locatable reference and the impact if unaddressed, followed by "Do you
-want me to handle this?". Nothing passes silently.
+Anything wrong, at any step, inside or outside the task scope, is reported with the explanation,
+the evidence, a locatable reference and the impact if unaddressed. Inside the goal, or caused by
+the work itself: fix it, then report it. Outside: report it with a recommendation and carry on.
+Nothing passes silently.
 
 ---
 
@@ -161,13 +163,6 @@ rule. Banned: changing the expected value to match the output; loosening,
 skipping or deleting a failing case; `assert True`; re-implementing the logic inside the test;
 mocks that only verify the mock; asserting the wording of text a model wrote or a translator may
 change.
-
----
-
-## 9. How They Work Together
-
-Read and search first (#2, #3), confirm against the source (#12), fix the root cause (#5, #6),
-build the complete simple thing for its audience (#1, #7, #4), prove and report it (#8, #10).
 
 ---
 

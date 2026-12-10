@@ -184,7 +184,7 @@ Decisions (levels, `GATE_ROLE: node-verify`, demo shape, acceptance): the SKILL.
 - Install bottom-up one dependency level at a time (leaves first); record per-level green in `checkpoint.json` (status `installed`) and `install-test.md`. The P4b review MUST cover ACL / `.sudo()` for every create/write/compute override on a widely-used core model. Cross-ref `references/runbot-parity-checklist.md`.
 - This is an AUTOMATION-TEST build: demo shape from `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-build-facts.md` § Demo data by build PURPOSE, never overridden for this gate; request no `demo` for it. The framework-validation classes the target series ships run here (§ Framework-validation test classes of that file): the `base` view-arch check (every always-invisible view field needs an explanatory XML comment) and the `hr` self-access check (custom `hr.employee` fields need `groups='hr.group_hr_user'`) run in the UNTAGGED suite; name them only in a tag-scoped run elsewhere, resolving each class name for the target series first.
 - Flip gates (a module whose `installable` flipped) and the red-level debugger routing: the paragraphs after Step 3 below. Instance release: the flip-gate paragraph.
-- **P5.8 brief.** Invoke `odoo-acceptance` (Skill tool) ONCE for the whole cluster, never per module. Compute the verify scope with `${CLAUDE_PLUGIN_ROOT}/snippets/acceptance-scope.md` (do NOT re-derive the reverse closure; it comes from `graph.md`); `changed_set` = every surviving module in `plan.md`; fill the dispatch brief per `${CLAUDE_PLUGIN_ROOT}/snippets/dispatch-brief.md` § Universal skeleton: `INPUTS` = the changed set, `scope_hint` = `graph.md` + `absorption/*.md`, `odoo_version` = the target; `INSTANCE_HANDLE: none provisioned`, NEVER the P5 test handle; `ACCEPTANCE` is the module behaviour in `absorption/<module>.md` and any P2b design doc's section 9, NEVER a pre-built oracle; do not hand it the implementation. The skip proof (true leaf) is recorded explicitly in `install-test.md`, never silently. Present the verdict with the P6 sign-off; the artifact `<ISOLATE_DIR>/qa/<slug>-acceptance-report.md` is referenced from `install-test.md`.
+- **P5.8 brief.** Invoke `odoo-acceptance` (Skill tool) ONCE for the whole cluster, never per module. Compute the verify scope with `${CLAUDE_PLUGIN_ROOT}/snippets/acceptance-scope.md` (do NOT re-derive the reverse closure; it comes from `graph.md`); `changed_set` = every surviving module in `plan.md`; fill the dispatch brief per `${CLAUDE_PLUGIN_ROOT}/snippets/dispatch-brief.md` § Universal skeleton: `INPUTS` = the changed set, `scope_hint` = `graph.md` + `absorption/*.md`, `odoo_version` = the target; `INSTANCE_HANDLE: none provisioned`, NEVER the P5 test handle; `ACCEPTANCE` is the module behaviour in `absorption/<module>.md` and any P2b design doc's section 9, NEVER a pre-built oracle; do not hand it the implementation. The skip proof (true leaf) is recorded explicitly in `install-test.md`, never silently. The verdict goes into the P7 PR body; the artifact `<ISOLATE_DIR>/qa/<slug>-acceptance-report.md` is referenced from `install-test.md`.
 
 Step 1 - create instance (once):
 ```
@@ -292,7 +292,7 @@ SHARE_DIR: <the SAME literal resolved at P0 intake, per `upg-phase-detail.md` §
 ISOLATE_DIR: <the SAME literal resolved at P0 intake - substitute it, and do NOT re-resolve or
   improvise one from a worktree cwd>
 TARGET LANGUAGES: <explicit list when this run has one, else omit the field entirely>
-RETURN: the result; present it at the P6 sign-off
+RETURN: the result; it goes into the P7 PR body
 STEPS (detail owned by odoo-i18n):
   1. fresh instance with en_US + each existing <lang>.po loaded, then re-export each <lang>.po
   2. git-ops diff-review each re-exported <lang>.po against its committed version; adjudicate every
@@ -321,7 +321,6 @@ Delegate the entire consolidation sequence to git-toolkit via the `git-ops` skil
   returned by the git-ops converge step and pass it as `base`; never re-discover it from the log.
   Fallback when no recorded SHA: `<work-base>`.
 - business outcome: <module> <src>-><tgt> - <ACTION> <summary> (do not compose or prescribe the message)
-- confirmed: yes - Plan Mode approved at P3 (consolidation listed in commit plan; backup ref created by git-ops)
 - Result git-ops guarantees: ONE commit holding only `<module>/`, with a tree IDENTICAL to the
   tree before the consolidation (a safety backup is taken first and removed after the check).
 - On S6 failure git-ops returns BLOCKED (gate_hit: S6 tree-identity mismatch). Recovery: invoke

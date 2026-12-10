@@ -223,8 +223,14 @@ Two dials decide how much the run does on its own and where it stops for you.
 | `--step` | Stops at **every** writes-files step for confirmation | High-stakes work; you want to inspect each change |
 | `--plan` | Produces the plan (modules + order) and stops - runs nothing | You just want the plan/estimate |
 
+**When nobody is there to answer** - Claude Code runs the session with no human present, or your
+request says to decide without asking - the run asks nothing, and there is no flag for it: every
+approval takes the recommended option and is recorded; merging, protected branches, publishing and
+deleting what the run did not create are set aside; the run ends with the list of what waits for
+you.
+
 **2. Gate tiers** - every step is tagged, and the tier (not the dial) is what ultimately decides
-a human stop. **L2 always stops for a human; the dial can never lower it.**
+a human stop. **L2 is never done without a human: it stops the run, or on an unattended run is set aside.**
 
 | Tier | What it is | Under `--auto` |
 |------|-----------|----------------|
@@ -777,9 +783,10 @@ memory, the skills already invoked and the five files read most recently; every 
 guideline or design file read earlier is summarized away. Two things keep the rules alive: the
 ETHOS tells the compaction summary what to record (the files read and the rule each set, the run
 in progress, the leases held, the human's stated limits), and a SessionStart hook on the `compact`
-source (`hooks/recover-after-compaction.sh`) tells the agent, once per compaction, to re-read the
-reading map of `snippets/read-before-act.md` for the class of work in progress before its next
-write. A subagent compacts in its own context; whether the harness runs the hook there is not
+source (`hooks/recover-after-compaction.sh`) lists, once per compaction, the plugin instruction
+files the session had read and the run in progress, so the agent reads a file again before the
+next step it governs; and the rules for writing a brief are added at an agent's first launch of a
+plugin agent in each context window (`hooks/remind-brief-rules.sh`). A subagent compacts in its own context; whether the harness runs the hook there is not
 documented, so a long-running subagent relies on the ETHOS rule alone.
 - **Uninstall cleanup:** removing the plugin leaves an orphan `@import` block in `~/.claude/CLAUDE.md`. To fully remove it, delete the sentinel-marked block between `<!-- BEGIN odoo-ai-agents ETHOS import ... -->` and `<!-- END odoo-ai-agents ETHOS import -->` from `~/.claude/CLAUDE.md` manually.
 
