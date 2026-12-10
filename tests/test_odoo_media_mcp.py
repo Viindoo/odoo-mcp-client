@@ -232,6 +232,37 @@ def test_transcribe_returns_the_text_and_words_on_request(media, tmp_path):
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
+def test_transcribe_with_save_words_leaves_the_timings_beside_the_clip_and_returns_none_of_them(media, tmp_path):
+    client, home, fake = media
+    clip = tmp_path / "scene-1.wav"
+    clip.write_bytes(_wav_bytes())
+    res = structured(client.call("speech_transcribe", {"audio": str(clip), "lang": "vi_VN", "save_words": True}))
+    kept = tmp_path / "scene-1.words.json"
+    assert res["words_file"] == str(kept) and res["words"] == [] and res["text"] == PROBE_VI
+    data = json.loads(kept.read_text(encoding="utf-8"))
+    assert data["lang"] == "vi_VN" and data["audio_bytes"] == clip.stat().st_size
+    assert [w["word"] for w in data["words"]] == PROBE_VI.split()
+    assert data["words"][1]["start"] == pytest.approx(0.4)
+    # the file reads back for this clip and is refused once the clip is another one
+    sys.path.insert(0, str(PLUGIN / "scripts" / "lib"))
+    import narration_words
+    assert [w[0] for w in narration_words.read(str(clip), "vi_VN")] == PROBE_VI.split()
+    clip.write_bytes(_wav_bytes(0.5))
+    assert narration_words.read(str(clip), "vi_VN") is None
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
+def test_transcribe_without_save_words_writes_nothing_beside_the_clip(media, tmp_path):
+    client, home, fake = media
+    (tmp_path / "narr").mkdir()
+    clip = tmp_path / "narr" / "scene-2.wav"
+    clip.write_bytes(_wav_bytes())
+    res = structured(client.call("speech_transcribe", {"audio": str(clip), "lang": "vi_VN", "words": True}))
+    assert res["words_file"] is None and len(res["words"]) == len(PROBE_VI.split())
+    assert sorted(p.name for p in clip.parent.iterdir()) == ["scene-2.wav"]
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
 def test_the_probe_passes_when_the_engine_says_the_sentence_back_and_fails_on_a_mismatch(media):
     client, home, fake = media
     res = structured(client.call("speech_probe", {"lang": "vi_VN"}))

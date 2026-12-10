@@ -456,6 +456,9 @@ SERIAL_TESTS = (
     "tests/test_video_recorder.py::test_network_idle_ignores_the_long_lived_bus_connection_of_a_web_client",
     "tests/test_video_recorder.py::test_ui_user_signs_in_off_camera_and_the_clip_starts_at_the_scene",
     "tests/test_video_recorder.py::test_language_switch_runs_off_camera_before_the_take",
+    "tests/test_video_recorder.py::test_the_sign_in_submits_the_form_that_holds_the_login_field",
+    "tests/test_video_recorder.py::test_a_user_already_in_the_target_language_skips_the_language_switch_and_the_take_goes_on",
+    "tests/test_video_recorder.py::test_a_user_in_another_language_gets_the_language_switch_before_the_take",
     # Compares an event time with the frame it causes (0.1 s) in a real browser.
     "tests/test_video_recorder.py::test_an_event_time_and_the_video_time_of_the_frame_it_causes_share_one_clock",
     # Readiness, spin-up and probe time bounds.

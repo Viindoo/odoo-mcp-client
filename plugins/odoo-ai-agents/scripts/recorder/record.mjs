@@ -6,7 +6,9 @@
  *        node record.mjs self-test --out-dir DIR
  *
  * Before the take, the sign-in (`ui_user`) and `language_switch` run off camera in a context without
- * video; the recording context starts from that context's cookies, so the clip's first frame is the
+ * video (the sign-in submits the form that holds the login field; the switch is skipped when the
+ * page the sign-in lands on already shows the script's `lang`, per `odoo.__session_info__` or
+ * `<html lang>`); the recording context starts from that context's cookies, so the clip's first frame is the
  * scene's first action and the events timeline starts at the scene. Selector waits give up after 30 s
  * (a `wait_for` may carry `timeout_s`); `ai_wait` waits up to 120 s.
  *
@@ -325,15 +327,36 @@ class Driver {
     const p = this.page;
     await p.goto(new URL('/web/login', this.script.base_url).toString(), { waitUntil: 'load', timeout: WAIT_TIMEOUT_MS });
     // Odoo's demo accounts use their own name as their key, on every series.
-    await p.locator('input[name=login]').fill(user);
+    const login = p.locator('input[name=login]');
+    await login.fill(user);
     await p.locator('input[name=password]').fill(user);
-    await p.locator('form button[type=submit]').first().click();
+    // The form that holds the login field: another form of the page (the website's search or
+    // newsletter form) may come first and carry a submit control of its own.
+    await p.locator('form').filter({ has: login }).locator('button[type=submit]').first().click();
     try {
       await p.waitForURL((u) => !u.pathname.startsWith('/web/login'), { timeout: WAIT_TIMEOUT_MS });
     } catch {
       throw new StepError(`step ${this.step} reach ${user}: not found`);
     }
     await this.idle();
+  }
+
+  /**
+   * Whether the page the sign-in landed on already shows the UI in the script's language, so the
+   * `language_switch` has nothing to change. The web client states the signed-in user's language in
+   * `odoo.__session_info__.user_context.lang` (an `xx_YY` locale; the inline session info of every
+   * web client page of series 17 to 20), else on `<html lang>` (`xx-YY`, series 18 and later). A page
+   * that states neither, or no sign-in, means the switch runs.
+   */
+  async alreadyInLanguage() {
+    if (!this.script.ui_user || !this.script.lang) return false;
+    const shown = await this.page.evaluate(() => {
+      const info = window.odoo && window.odoo.__session_info__;
+      const lang = (info && info.user_context && info.user_context.lang) || document.documentElement.getAttribute('lang');
+      return lang ? String(lang) : null;
+    }).catch(() => null);
+    const same = (a, b) => a.replace(/-/g, '_').toLowerCase() === b.replace(/-/g, '_').toLowerCase();
+    return shown !== null && same(shown, String(this.script.lang));
   }
 
   async target(act, state = 'visible') {
@@ -563,7 +586,7 @@ async function runScene(mode, args) {
       try {
         const prepDriver = new Driver(await prep.newPage(), script, Date.now());
         await prepDriver.reach();
-        await prepDriver.runAll(script.language_switch);
+        if (!(await prepDriver.alreadyInLanguage())) await prepDriver.runAll(script.language_switch);
         storageState = await prep.storageState();
       } catch (err) {
         await prep.close().catch(() => {});

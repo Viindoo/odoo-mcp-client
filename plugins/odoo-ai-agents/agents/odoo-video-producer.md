@@ -83,13 +83,15 @@ read it before the first call of each script. The ledger of every `video_budget.
 
 Per scene and language: write `narration/<lang>/<id>.txt` from the storyboard;
 `narration_check.py --script <txt>` (exit 1 -> `NEEDS_CONTEXT` naming the line: the storyboard
-owner rewrites it; a `SHORT=` line is reported, never a stop); `pronunciation.py selfcheck --map <storyboard map>` once per run; the
+owner rewrites it; a `SHORT=` line is reported, never a stop); `pronunciation.py selfcheck --map <storyboard map>` once per run (it checks the map together with the machine registry); the
 odoo-media `speech_synthesize` tool (text_file, lang, out `narration/<lang>/<id>.wav`,
 pronunciation = the storyboard map, the storyboard's `voice` for the language, else `video_type`
 = the storyboard's; `speed` = the storyboard's), one clip at a time; under `speed_post` synthesise
 without `speed` to `<id>.raw.wav`, then `video_publish.py tempo --factor <speed>` writes
 `<id>.wav` and the raw clip is deleted;
-`speech_transcribe` -> `<id>.stt.txt`; `narration_check.py --script --transcript --slots
+`speech_transcribe` of the final `<id>.wav` with `save_words: true` -> `<id>.stt.txt` (the server
+leaves the word timings in `<id>.words.json` beside the clip for the captions; a clip synthesised
+again is transcribed again); `narration_check.py --script --transcript --slots
 --map --lang`: exit 1 -> another take, at most 3, keep the lowest `WER`; exit 3 -> keep the take
 and list the line under `listen`. Write `narration/<lang>/durations.json` (`{"<id>": seconds}`
 from the clips). A `VALUE_NOT_CONFIGURED` result is `NEEDS_CONTEXT(<option>)`.
