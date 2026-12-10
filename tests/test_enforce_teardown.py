@@ -848,10 +848,10 @@ def test_needs_next_with_a_forwarded_handle_passes(tmp_path):
 
 
 def test_handle_named_only_in_prose_is_not_a_handoff(tmp_path):
-    """Shape, not substring: the handoff is read ONLY from inside the closed ```continuation
-    fence, because that is the only channel a downstream consumer can act on. Promising a handoff
-    in prose forwards nothing, so it must not buy the exception - even though the transcript
-    contains the literal token INSTANCE_HANDLE.
+    """Shape, not substring: the handoff is a handle WRITTEN OUT (INSTANCE_HANDLE with its
+    lease_token and run_id), in the closed ```continuation fence's next.inputs or in the report
+    text. Promising a handoff in a sentence forwards nothing, so it must not buy the exception -
+    even though the transcript contains the literal token INSTANCE_HANDLE.
     MUST FAIL on the pre-fix hook (measured: any NEEDS_NEXT passed regardless of the handle)."""
     promise = _text(
         "The instance stays up for the next step - INSTANCE_HANDLE (lease_token, run_id) is in "

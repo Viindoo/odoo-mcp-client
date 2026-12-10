@@ -283,9 +283,8 @@ _continuation_status_key() {
 # a `next:` entry that carries INSTANCE_HANDLE AND, after that key, the token itself. `next:` is
 # the top-level key the driver turns into the catcher's brief, so it runs from its own line to the
 # next top-level key; each entry starts at a `- ` item at the indent of the first one (a flow-style
-# `next: [...]` on one line is one entry). A bare grep for INSTANCE_HANDLE anywhere in the fence was
-# the defect this replaces: forwarding ONE lease's handle cleared EVERY live lease, and a
-# token quoted in `blocked_reason` looked forwarded too.
+# `next: [...]` on one line is one entry). Forwarding ONE lease's handle clears that lease only,
+# and a token quoted in `blocked_reason` forwards nothing.
 _continuation_forwarded_tokens() {
   local block="$1" tokens="$2"
   [[ -n "$block" && -n "$tokens" ]] || return 0
@@ -312,11 +311,77 @@ _continuation_forwarded_tokens() {
     END { if (innext) flush() }' 2>/dev/null | sort -u || true
 }
 
-# The tokens of $2 (newline-separated) that the continuation block $1 does NOT forward - the leases
-# still waiting for an owner. Prints nothing when every one of them is forwarded.
-_continuation_unforwarded_tokens() {
-  local block="$1" tokens="$2" fwd t
-  fwd="$(_continuation_forwarded_tokens "$block" "$tokens")"
+# The handoff written out as a handle in the report text, wherever it sits (the continuation fence,
+# the report's prose, an unfenced `Continuation` section). $1 = the report text, $2 = lease tokens
+# (newline-separated). Prints each token of $2 that one INSTANCE_HANDLE region of the text hands over,
+# one per line. A region starts at a line that names INSTANCE_HANDLE and runs through the lines that
+# follow it up to the first blank line, code-fence line or next INSTANCE_HANDLE line (a plain, yaml, json or
+# text fence opened on the line right after the label is part of the region, blank lines inside it
+# included; any other fence, an `instance-ops` block for one, ends it). A region
+# hands over the lease whose token follows its FIRST `lease_token` (a `lease_token: <token>` key, or `lease_token <token>` in a sentence), and only when the
+# region also carries a `run_id`: the pair the release and park calls take, so the caller
+# receiving it can give the lease back. Naming INSTANCE_HANDLE or quoting a token in a sentence
+# is not a handle (no `lease_token:` key, or no `run_id` beside it), a token quoted anywhere else
+# in the report is not one either, and one region hands over one lease.
+_handle_region_tokens() {
+  local text="$1" tokens="$2"
+  [[ -n "$text" && -n "$tokens" ]] || return 0
+  printf '%s\n' "$text" | awk -v toks="$(printf '%s\n' "$tokens" | paste -sd, -)" '
+    BEGIN { nt = split(toks, T, ","); inreg = 0 }
+    function flush(   s, rest, i) {
+      if (inreg && index(reg, "run_id") > 0) {
+        s = reg
+        while (match(s, /lease_token/)) {
+          rest = substr(s, RSTART + RLENGTH)
+          sub(/^["\047`*]*[ \t]*[:=]?[ \t]*["\047`*]*/, "", rest)
+          if (rest ~ /^[0-9A-Za-z]+/ && match(rest, /^[0-9A-Za-z]+/) && RLENGTH >= 16) {
+            for (i = 1; i <= nt; i++) if (T[i] != "" && index(rest, T[i]) == 1) print T[i]
+            break
+          }
+          s = rest
+        }
+      }
+      reg = ""; inreg = 0; fence = 0
+    }
+    {
+      p = index($0, "INSTANCE_HANDLE")
+      if (p > 0) { flush(); reg = substr($0, p); inreg = 1; nl = 1; fence = 0; next }
+      if (!inreg) next
+      if ($0 ~ /^[ \t]*(```|~~~)/) {
+        if (!fence && nl == 1 && $0 ~ /^[ \t]*(```|~~~)[ \t]*(yaml|yml|json|text)?[ \t]*$/) { fence = 1; nl++; next }
+        flush(); next
+      }
+      if ($0 ~ /^[ \t]*$/) { if (fence) { nl++; next } flush(); next }
+      reg = reg "\n" $0; nl++
+    }
+    END { flush() }' 2>/dev/null | sort -u || true
+}
+
+# The report text with every closed `continuation` fence but the LAST removed: the last closed block
+# is the report's final word (_continuation_block), so a handle an earlier block carried, in a text
+# the agent then rewrote, is not handed over.
+_drop_superseded_continuation() {
+  printf '%s\n' "$1" | awk '
+    { L[NR] = $0 }
+    /```[ \t]*continuation/ { if (!inc) { inc = 1; st = NR } ; next }
+    inc && /```/ { inc = 0; n++; S[n] = st; E[n] = NR }
+    END {
+      for (i = 1; i <= NR; i++) {
+        drop = 0
+        for (k = 1; k < n; k++) if (i >= S[k] && i <= E[k]) drop = 1
+        if (!drop) print L[i]
+      }
+    }' 2>/dev/null || true
+}
+
+# The tokens of $2 (newline-separated) that the report $1 does NOT hand to a named catcher - the
+# leases still waiting for an owner. A lease is handed over by an INSTANCE_HANDLE in the closed
+# continuation block's `next:` (_continuation_forwarded_tokens) or by an INSTANCE_HANDLE region of
+# the report text (_handle_region_tokens). Both gates (block-handback-with-live-lease.sh,
+# enforce-teardown.sh) ask this one function. Prints nothing when every lease is handed over.
+_report_unforwarded_tokens() {
+  local report="$1" tokens="$2" fwd t
+  fwd="$(_continuation_forwarded_tokens "$(_continuation_block "$report")" "$tokens")"$'\n'"$(_handle_region_tokens "$(_drop_superseded_continuation "$report")" "$tokens")"
   while IFS= read -r t; do
     [[ -n "$t" ]] || continue
     printf '%s\n' "$fwd" | grep -qxF -- "$t" 2>/dev/null || printf '%s\n' "$t"

@@ -7,7 +7,7 @@
 #     BEFORE SubagentStop, so a SubagentStop block alone arrives after the caller already acted on
 #     a report whose lease was never given back.
 # Which leases the agent HOLDS is hooks/lease-correlation.sh's question; which of them its report
-# forwards (per lease, in next.inputs) is hooks/final-report.sh's. This file only asks the allocator.
+# hands over (per lease, in an INSTANCE_HANDLE) is hooks/final-report.sh's. This file only asks the allocator.
 #
 # Ground truth is the allocator's own VERDICT (`allocator.py list --with-verdict`), never the
 # transcript and never a liveness rule copied here: the verdict is the SSOT for "would anything
@@ -31,7 +31,7 @@ _alloc_list_json() {
 }
 
 # $1 = the tokens the agent obtained and has NOT forwarded (newline-separated - the caller drops each
-# token its report hands to a named catcher, final-report.sh _continuation_unforwarded_tokens), $2 =
+# token its report hands to a named catcher, final-report.sh _report_unforwarded_tokens), $2 =
 # what the agent just did (a clause completing "this subagent ..."), $3 = an optional closing
 # sentence for the gate's own situation, $4 = which exits are still open: `all` (the default - the
 # report has not reached the caller yet) or `give-back` (the report was ALREADY delivered through

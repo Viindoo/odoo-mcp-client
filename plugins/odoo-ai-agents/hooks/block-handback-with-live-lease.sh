@@ -17,10 +17,12 @@
 # (hooks/lease-correlation.sh _lease_held_tokens - the SAME correlation the teardown gate and the
 # lease-mutation gate use) is (b) LIVE and non-shared per the allocator's own verdict
 # (hooks/teardown-check.sh - the SAME check and refusal text enforce-teardown.sh emits), and (c) the
-# message being handed back does not forward THAT lease - an INSTANCE_HANDLE carrying its own
-# lease_token in the `next.inputs` of its closed `continuation` block (hooks/final-report.sh
-# _continuation_unforwarded_tokens - the SAME per-lease fence parse). Forwarding one lease's handle
-# never clears a second live lease. The refusal names the three exits and tells
+# message being handed back does not hand over THAT lease - an INSTANCE_HANDLE carrying its own
+# lease_token (with its run_id) in the `next.inputs` of its closed `continuation` block, or written
+# out as an INSTANCE_HANDLE block anywhere in the report (hooks/final-report.sh
+# _report_unforwarded_tokens - the SAME per-lease parse the SubagentStop gate runs). Forwarding one
+# lease's handle never clears a second live lease; a lease merely mentioned, or listed in an
+# `instance-ops` block with no INSTANCE_HANDLE, is not handed over. The refusal names the three exits and tells
 # the agent to call SubagentHandback again once one is taken. Like the SubagentStop gate it is
 # STATUS-BLIND: DONE, NEEDS_NEXT, BLOCKED, NEEDS_CONTEXT and no status at all are gated alike.
 #
@@ -70,14 +72,13 @@ fi
 OWN_TOKENS="$(_lease_held_tokens "$TRANSCRIPT")"
 [[ -n "$OWN_TOKENS" ]] || _pass   # holds nothing: a pure consumer, whatever it quotes
 
-# The report being handed back IS this call's message: its closed continuation fence is what the
-# caller will read. A lease forwarded there in its own INSTANCE_HANDLE is the named-catcher handoff
-# (exit 3) - for that lease only.
+# The report being handed back IS this call's message: what the caller will read. A lease handed
+# over there in its own INSTANCE_HANDLE is the named-catcher handoff (exit 3) - for that lease only.
 MESSAGE="$(printf '%s' "$INPUT" | jq -r '.tool_input.message // empty | if type == "string" then . else tojson end' 2>/dev/null || true)"
 CONT_BLOCK="$(_continuation_block "$MESSAGE")"
-# Per lease: only a token the message forwards in its OWN INSTANCE_HANDLE (next.inputs) has a
-# named catcher; forwarding one lease never clears a second one.
-UNFWD_TOKENS="$(_continuation_unforwarded_tokens "$CONT_BLOCK" "$OWN_TOKENS")"
+# Per lease: only a token the message hands over in its OWN INSTANCE_HANDLE has a named catcher;
+# forwarding one lease never clears a second one.
+UNFWD_TOKENS="$(_report_unforwarded_tokens "$MESSAGE" "$OWN_TOKENS")"
 [[ -n "$UNFWD_TOKENS" ]] || _pass
 STATUS_KEY="$(_continuation_status_key "$(_continuation_status "$CONT_BLOCK")")"
 

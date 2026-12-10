@@ -446,6 +446,119 @@ def test_a_token_quoted_in_the_fence_outside_next_is_not_forwarded(tmp_path, led
     assert tok in reason
 
 
+# --------------------------------------------------------------------------- #
+# A handle written out in the report hands the lease over, wherever the report puts it
+# --------------------------------------------------------------------------- #
+def _handle_fields(tok, *, run_id="run-R", label="INSTANCE_HANDLE (forward verbatim):"):
+    return (f"{label}\ndb_name: odoo_17_0_t_x\nhttp_port: 8123\ndb_port: 5439\n"
+            f"lease_token: {tok}\nrun_id: {run_id}\nlog_path: /logs/x.log")
+
+
+_INSTANCE_OPS = ("```instance-ops\nop: create-instance\nseries: 17.0\ndb_name: odoo_17_0_t_x\n"
+                 "run_id: run-R\nlease_token: {tok}\nstatus: created\nnotes: lease kept for the "
+                 "caller\n```")
+
+# What odoo-instance-ops reports looked like when its lease was handed to the caller as written
+# text (the shape that cost the agent a second round): the keys are ones the contract names.
+HANDED_OVER = {
+    "handle block in a prose Continuation section, no fence": lambda t: (
+        f"Built.\n\n{_INSTANCE_OPS.format(tok=t)}\n\nContinuation Contract\n- status: DONE\n"
+        f"- next: the caller releases the lease\n\n{_handle_fields(t)}\n\nSession note: anchored."),
+    "handle in a sentence with its lease_token and run_id": lambda t: (
+        f"Built.\nINSTANCE_HANDLE: lease_token {t}, run_id run-R, db_name odoo_17_0_t_x, "
+        "http_port 8123 - kept for the caller."),
+    "handle block after a closed fence whose next is prose": lambda t: (
+        f"Built.\n{_handle_fields(t)}\n\n```continuation\nstatus: DONE\nproduced: []\n"
+        "next: the caller owns the lease\n```"),
+    "handle block opened with a fence of its own": lambda t: (
+        f"Built.\nINSTANCE_HANDLE:\n```yaml\ndb_name: x\n\nlease_token: {t}\nrun_id: run-R\n```\n"),
+    "handle as JSON in the continuation fence": lambda t: (
+        'Built.\n```continuation\n{\n  "status": "DONE",\n  "next": {"inputs": {\n'
+        f'    "INSTANCE_HANDLE": {{\n      "lease_token": "{t}",\n      "run_id": "run-R"\n'
+        "    }}}\n}\n```"),
+}
+
+# What does NOT give the caller the handle of the lease: the lease is only mentioned, or listed
+# in the instance-ops block with no INSTANCE_HANDLE, or half of a handle.
+NOT_HANDED_OVER = {
+    "instance-ops block alone": lambda t: (
+        f"Built.\n{_INSTANCE_OPS.format(tok=t)}\n{_cont('DONE')}"),
+    "instance-ops block, handle promised above": lambda t: (
+        f"Built. Forward the INSTANCE_HANDLE above.\n{_INSTANCE_OPS.format(tok=t)}\n"
+        f"{_cont('DONE')}"),
+    "handle without its run_id": lambda t: (
+        "Built.\nINSTANCE_HANDLE:\ndb_name: x\nhttp_port: 8123\n"
+        f"lease_token: {t}\n\n{_cont('DONE')}"),
+    "token after a blank line below the label": lambda t: (
+        f"Built.\nINSTANCE_HANDLE (forward verbatim):\ndb_name: x\n\nlease_token: {t}\n"
+        f"run_id: run-R\n\n{_cont('DONE')}"),
+    "token in the sentence before the label": lambda t: (
+        f"Built. Lease {t} (run_id run-R) is live.\nINSTANCE_HANDLE is in my summary above.\n"
+        f"{_cont('DONE')}"),
+    "handle block of a handle for some other lease": lambda t: (
+        f"Built.\n{_handle_fields('f0' * 16)}\nlease {t} is not in it.\n{_cont('DONE')}"),
+    "mentioned in a fence line outside next": lambda t: (
+        f"Built.\n```continuation\nstatus: BLOCKED\nblocked_reason: could not release {t}\n"
+        "next: []\n```"),
+}
+
+
+@pytest.mark.parametrize("shape", HANDED_OVER)
+def test_a_handle_written_out_in_the_report_is_delivered_by_both_gates(tmp_path, ledger, shape):
+    """THE DEFECT: odoo-instance-ops reports its kept lease as a written handle (the instance_handle
+    fields with lease_token and run_id under INSTANCE_HANDLE), often in a prose `Continuation`
+    section rather than a fenced block; the gate read only `next.inputs` of a closed fence, refused
+    about one launch in five and made the agent resend the same report. The caller holds the handle
+    in the text it receives, so it is delivered - by the PreToolUse gate on the first call and by the
+    SubagentStop gate after it, which never disagree."""
+    tok = ledger.acquire("run-R")
+    message = HANDED_OVER[shape](tok)
+    _passed(_run_gate(tmp_path, [*_mcp_acquire(tok)], message, ledger=ledger))
+    lines = [*_mcp_acquire(tok), *_handback(message), _text("Handed back.")]
+    _, out = _run_stop(tmp_path, TEARDOWN, lines, ledger=ledger)
+    assert out is None or out.get("decision") != "block"
+
+
+@pytest.mark.parametrize("shape", NOT_HANDED_OVER)
+def test_a_report_that_gives_no_handle_for_a_live_lease_is_refused_by_both_gates(
+        tmp_path, ledger, shape):
+    tok = ledger.acquire("run-R")
+    message = NOT_HANDED_OVER[shape](tok)
+    assert tok in _denied(_run_gate(tmp_path, [*_mcp_acquire(tok)], message, ledger=ledger))
+    lines = [*_mcp_acquire(tok), *_handback(message), _text("Handed back.")]
+    _, out = _run_stop(tmp_path, TEARDOWN, lines, ledger=ledger)
+    assert out and out.get("decision") == "block" and tok in out["reason"]
+
+
+def test_a_written_handle_clears_its_own_lease_only(tmp_path, ledger):
+    a, b = ledger.acquire("run-R"), ledger.acquire("run-R")
+    message = f"Built two.\n\n{_handle_fields(a)}\n\nThe other lease is {b} (run_id run-R)."
+    reason = _denied(_run_gate(tmp_path, [*_mcp_acquire(a), *_mcp_acquire(b)], message,
+                               ledger=ledger))
+    assert b in reason and a not in reason
+    both = f"{_handle_fields(a)}\n\n{_handle_fields(b, label='INSTANCE_HANDLE (second):')}"
+    _passed(_run_gate(tmp_path, [*_mcp_acquire(a), *_mcp_acquire(b)], both, ledger=ledger))
+
+
+def test_one_written_handle_names_one_lease(tmp_path, ledger):
+    """A single handle region carries one lease_token: a second token inside it is quoted, not
+    handed over."""
+    a, b = ledger.acquire("run-R"), ledger.acquire("run-R")
+    message = f"{_handle_fields(a)}\nlease_token: {b}\n"
+    reason = _denied(_run_gate(tmp_path, [*_mcp_acquire(a), *_mcp_acquire(b)], message,
+                               ledger=ledger))
+    assert b in reason and a not in reason
+
+
+def test_a_handle_the_agent_rewrote_away_is_not_handed_over(tmp_path, ledger):
+    """The last closed continuation block is the report's final word: a handle an earlier block
+    carried, in a report that was then rewritten without it, forwards nothing."""
+    tok = ledger.acquire("run-R")
+    message = (f"First.\n{_cont('NEEDS_NEXT', handle_tok=tok)}\n"
+               f"Second.\n{_cont('DONE')}")
+    _denied(_run_gate(tmp_path, [*_mcp_acquire(tok)], message, ledger=ledger))
+
+
 def test_forwarding_one_handle_does_not_clear_a_second_live_lease_at_subagent_stop(tmp_path,
                                                                                      ledger):
     a, b = ledger.acquire("run-R"), ledger.acquire("run-R")

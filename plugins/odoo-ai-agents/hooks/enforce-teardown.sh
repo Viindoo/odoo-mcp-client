@@ -15,8 +15,8 @@
 #     an out-of-enum status, NO `continuation` status at all, AND a `BLOCKED` /
 #     `NEEDS_CONTEXT` stopped-run report. Only two things pass - the lease is GONE
 #     from the ledger (released or parked), or a T4 named handoff forwards THAT lease's
-#     `INSTANCE_HANDLE` (its own lease_token, in next.inputs - per lease: one forwarded handle
-#     never clears a second live lease). The gate is STATUS-BLIND on purpose: a dispatch that cannot
+#     `INSTANCE_HANDLE` (its own lease_token and run_id, in next.inputs or written out as a handle
+#     block in the report - per lease: one forwarded handle never clears a second live lease). The gate is STATUS-BLIND on purpose: a dispatch that cannot
 #     RELEASE can always still NAME a catcher, so `BLOCKED` is no longer a door the
 #     lease escapes through unowned. A lease the caller PARKED is not a
 #     live lease at all for this purpose: park already stopped its process group, so it
@@ -53,8 +53,9 @@
 #     enforce-background-wait.sh.
 #   - WHICH text is the report: the one the caller actually received - the message of a
 #     DELIVERED `SubagentHandback` call, else the final message (the payload's
-#     last_assistant_message; hooks/final-report.sh). The status and the forwarded handles are read from that
-#     report's closed continuation fence, never from assistant text the caller never saw.
+#     last_assistant_message; hooks/final-report.sh). The status is read from that report's closed
+#     continuation fence and the forwarded handles from that report's text, never from assistant
+#     text the caller never saw.
 #   - A stop that WAITS is not the end of the dispatch. On a surface that wakes a stopped subagent
 #     once per teammate it launched (any surface but the unattended one - the same surface test
 #     enforce-background-wait.sh applies), a spawner ends its turn to wait for a teammate while
@@ -249,10 +250,10 @@ if [[ -n "$OWN_TOKENS" ]]; then
   # Read from the report the caller actually received (final-report.sh _final_report_text): the
   # delivered SubagentHandback message, else the final message
   # (the payload's last_assistant_message - the transcript file may not hold it yet).
-  # Then the body of its LAST CLOSED ```continuation block, and status + the per-lease handle
-  # forwarding (next.inputs) from that body. A single captured block means an INSTANCE_HANDLE
-  # mentioned in prose OUTSIDE the block, or in an earlier turn the caller never received, never
-  # counts as a forward.
+  # Then the body of its LAST CLOSED ```continuation block for the status, and the per-lease handle
+  # handoff from the report itself (final-report.sh _report_unforwarded_tokens: next.inputs of that
+  # block, or an INSTANCE_HANDLE block written in the report). An INSTANCE_HANDLE mentioned without
+  # a lease_token and run_id, or one in an earlier turn the caller never received, never counts.
   REPORT="$(_final_report_text "$TRANSCRIPT" "$(_hook_last_message "$INPUT")")"
   CONT_BLOCK="$(_continuation_block "$REPORT")"
   STATUS="$(_continuation_status "$CONT_BLOCK")"
@@ -264,9 +265,9 @@ if [[ -n "$OWN_TOKENS" ]]; then
   # Was the report already DELIVERED through the SubagentHandback tool? Then a second handback is
   # refused by the harness, and the block below must not send the agent to hand back again.
   _handback_delivered "$TRANSCRIPT" && HANDED_BACK=1
-  # The handoff is PER LEASE: each obtained token the report's fence forwards in its OWN
-  # INSTANCE_HANDLE (next.inputs) has a named catcher; every other one is still this dispatch's.
-  UNFWD_TOKENS="$(_continuation_unforwarded_tokens "$CONT_BLOCK" "$OWN_TOKENS")"
+  # The handoff is PER LEASE: each obtained token the report hands over in its OWN
+  # INSTANCE_HANDLE has a named catcher; every other one is still this dispatch's.
+  UNFWD_TOKENS="$(_report_unforwarded_tokens "$REPORT" "$OWN_TOKENS")"
 fi
 
 # Self-gate (clone of enforce-grounding.sh's "non-Odoo subagent" gate): no browser activity AND
@@ -307,10 +308,10 @@ _instance_block_reason() {
   # runs later to release it). A stopped run still reports honestly - it just names who inherits
   # the lease while it does. When teardown is what failed, the catcher is the DISPATCHING CALLER;
   # the block message below names it, so satisfying this gate never invents a fictional catcher.
-  # T4's exception is read from the SAME fence-scoped extraction as the status (never from free
-  # prose - a handle promised in prose forwards nothing a consumer can act on).
+  # T4's exception is read from the report text by the parse the PreToolUse gate runs (a handle
+  # promised in a sentence, with no lease_token and run_id written out, forwards nothing).
   # Per lease: forwarding ONE lease's handle clears that lease only, never its siblings.
-  [[ -n "$UNFWD_TOKENS" ]] || return 1   # every obtained lease forwarded in next.inputs -> handoff -> pass
+  [[ -n "$UNFWD_TOKENS" ]] || return 1   # every obtained lease handed over in an INSTANCE_HANDLE -> handoff -> pass
 
   # A WAIT, not the end of the dispatch (see CONTRACT): a teammate this subagent launched is still
   # running and this surface wakes the subagent when it finishes, so the lease is still in use. A
