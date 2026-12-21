@@ -8,9 +8,16 @@ it presents no gate. Whoever proposes a target other than `none` runs the refere
 the count of findings on the `Docs:` line: a doc file the step edits is brought into the
 convention as a whole, so that count is the size of the step.
 
-**A product defect seen while documenting** is reported by the writer, the marketer or the video
-producer as a finding. The caller sends it through its own fix loop before the push, then has
-only the shots and scenes that show what the fix changed taken again.
+**A product defect seen while documenting** (wrong behaviour, a wrong or missing label or
+translation, a broken screen) stops that page or scene: the writer, the marketer or the video
+producer reports it and goes on with the others, never writing or recording around it. The caller
+sends it through its own fix loop before the push, then has that page or scene, and every shot
+the fix changed, taken again. Product wording is decided on the screen for its users: a document,
+a screenshot or an older series never justifies keeping a wrong label.
+
+**A user or buyer document says how the product is now** and what the reader does: no history,
+no version or series name, no "later version", no cause in the code. A real limit is written as
+what the user sees and what to do about it.
 
 **One capture instance per build shape.** Module docs show the module alone (auto-install
 skipped); site docs show the product as users run it (auto-install on), and an update never adds

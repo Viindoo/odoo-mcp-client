@@ -286,11 +286,12 @@ FORMAT: module / grounded / verdict / features / reuse_candidates / whole_module
 
 Dispatch via Skill tool at sonnet. Brief:
 ```
-Requirements: <list the module's features as requirements>
+Requirements: <the module's business requirements, one line each, what the user gets and not how>
 Target Odoo version: <target_version>
 Context: This is for core-absorption analysis of module '<module>'.
          Determine for each requirement whether target-version core already provides it.
-         Standard = core provides it natively -> DELETE candidate.
+         Standard = core provides it natively, by whatever model or field -> DELETE candidate.
+         Config = core delivers it through a setup -> DELETE candidate; name the setup.
          Extension/Custom = still needs to be built -> KEEP/REWRITE candidate.
 ```
 

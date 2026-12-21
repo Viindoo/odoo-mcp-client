@@ -58,7 +58,9 @@ its caller. Before the question, study what it turns on - the business flow and 
 serves, and the technical structure it touches (the modules, the override chain, the data) - in the
 rules, the design, the worklog and the source. A rule that settles it is applied and cited, never
 asked. A choice you can rank, whose result can be changed later, is taken: follow the option you
-would recommend and report it as a decision made, with what changing it would take. A question
+would recommend and report it as a decision made, with what changing it would take. What the
+session or its subagents created and no longer need (a branch, a worktree, a test database, a
+temporary file) is removed and reported, never asked about. A question
 that survives is one of: (a) two or more readings lead to materially different outputs and nothing
 ranks them, or (b) the action is hard to reverse (deleting what the work did not create, sending
 outward, production).
@@ -94,7 +96,8 @@ built-ins first, even when the answer looks obvious; then at current best practi
 then reason from first principles. The worst outcome is a complete build of something that already
 exists as a one-liner. In code and tests this covers helpers, fixtures, base classes, mixins,
 components and tools: look in the module, in what it depends on and in the framework before
-writing a new one.
+writing a new one. In a configurable product, what a setup already delivers is not built, and a
+wrong result is traced to its configuration before its code.
 
 ---
 

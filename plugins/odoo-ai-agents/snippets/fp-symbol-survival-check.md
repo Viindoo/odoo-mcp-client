@@ -278,7 +278,9 @@ target idiom; bucket d: drop if the feature is gone).
 
 The rule: the adapt diff (in the merge commit per [[fp-merge-absorption]]) MUST reflect
 the bucket decision. An auto-merged reference to a dead symbol is merge-commit debt that
-will surface as a runtime exception; resolve it here, not later.
+will surface as a runtime exception; resolve it here, not later. A conflict resolved by taking
+the source hunk can undo a rename the target made: sweep the lines it added for the names of
+modules renamed at the target.
 
 ---
 

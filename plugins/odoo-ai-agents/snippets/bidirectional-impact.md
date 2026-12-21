@@ -27,6 +27,9 @@ Walk the reverse closure - direct AND transitive:
   ring.
 - Ask: could this change break a module that extends mine - a stored compute it relies on, a view
   it `xpath`-es into, a method it `super()`s, a record it references?
+- Callers of a method are one ring only. Ask also who consumes the file and the seam: modules
+  importing it, overrides of the changed signature across the addons path, tests and tours that
+  drive the changed route or screen, fixtures that fake the seam.
 
 ## UI axis (frontend agents)
 

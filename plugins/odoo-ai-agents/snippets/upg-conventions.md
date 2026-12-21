@@ -21,23 +21,17 @@ the module yet.
 
 ## Convention 3 - Always-invisible field carries an XML comment
 
-Full rule, definition and enforcing test, per series:
+Rule, per series:
 `${CLAUDE_PLUGIN_ROOT}/skills/_shared/coding_guidelines/<series>/xml.md` § Always-invisible field carries a comment.
-The enforcing test is a framework class a module-scoped `--test-tags` run skips unless it is
-named: `odoo-instance-ops` unions it into every test run that installs a module with view XML
-(`${CLAUDE_PLUGIN_ROOT}/snippets/odoo-build-facts.md` § Framework-validation test classes),
-so a missing comment fails the P5 install + test gate on a series that ships the class.
+A missing comment fails the P5 install + test gate on a series that ships the enforcing test.
 
 ---
 
 ## Convention 4 - `hr.employee` fields absent from `hr.employee.public` need `groups=` (from v16)
 
-Full rule and code example:
+Rule and example:
 `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-version-pivots.md` section "Core test-enforced authoring rules".
-
-The rule is stated in the `hr.employee` model docstring - read it there for the target series.
-Omitting the `groups=` fails the `hr` self-access check in the P5 install + test gate, on the
-series that ship it.
+Omitting the `groups=` fails the P5 install + test gate on the series that ship the check.
 
 ---
 
@@ -64,6 +58,18 @@ marker is settled now, whether or not it names a series; only one that names a l
 waits. Code that is slower, more complex or more duplicated than the target series needs is
 rewritten. A defect, a smell or a weak test met in an upgraded module is part of the upgrade:
 "it was already there" is never a reason to leave it or to call it out of scope.
+
+**Intent first, then reuse, then write.** Before code or a test is rewritten or added, read what
+the existing one is for (its feature record in `absorption/<module>.md`, the test's rule) and
+look for what already does it in the module, its `depends` closure and the target core - by
+business requirement, whatever model, field, setting or flow delivers it. Behaviour changes only
+on a proven defect (a spec, a regulation, the original intent, a failure reproduced); code that
+only looks wrong is kept and reported with what would prove it. A "removed at the target" verdict
+carries the trace of where the thing went (renamed, moved, rewritten) or where the trace stopped.
+
+**What refers to a module not yet upgraded is kept.** A settings option, a store card, a doc
+paragraph, an override hook, data or a test that integrates with a module still not installable
+on the target series stays, unless it is proven wrong even once that module is upgraded.
 
 **Comments, docstrings and tests are brought to their contracts as a whole.** Every comment and
 docstring of an upgraded module follows `code-comment-contract.md` - the existing ones too, not
@@ -101,11 +107,8 @@ upstream package has superseded: write the NEWEST upstream API in the adapted co
 `vendor_api_checked: <pkg>@<found> -> adapted-to <newest>`. When the newest API would require a
 behavior change beyond this upgrade's scope, keep the current call, record
 `vendor_api_checked: <pkg>@<found> (newer <newest> deferred - <one-line reason>)`, and surface that
-line at the P6 gate. Never silently keep a superseded call. Other outcomes, one of exactly these:
+line at the P6 gate. Other outcomes, one of exactly these:
 `vendor_api_checked: <pkg>@<version-found>` (already current);
 `vendor_api_checked: over-cap (<n> packages)`; `vendor_api_checked: not-triggered`;
-`vendor_api_checked: unreachable`. This pass is ADVISORY and never blocks the adapt. Record it as the
-reserved `vendor_api_checked:` field of THIS module's `absorption/<module>.md` (schema:
-`${CLAUDE_PLUGIN_ROOT}/skills/odoo-modules-upgrade/references/upg-phase-detail.md` § P2 output
-FORMAT) - the same file the P6 gate presents, satisfying the "surface at P6" rule above without a
-separate step.
+`vendor_api_checked: unreachable`. The pass never blocks the adapt. Record it as the
+`vendor_api_checked:` field of the module's `absorption/<module>.md`, which the P6 gate presents.

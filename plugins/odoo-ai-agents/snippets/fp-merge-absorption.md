@@ -6,7 +6,14 @@
 every commit after the merge base of the target and `<source-ref>` with a SINGLE merge of the
 range's TIP commit, and closes it with a SINGLE merge commit - the shape an ordinary branch-level
 merge has. Every commit in the range becomes an ancestor of that merge commit, so every source
-SHA is preserved and the merge-base advances to the tip in one step.
+SHA is preserved and the merge-base advances to the tip in one step. A source commit that must
+be forwarded while a forward-port pull request for the same pair of series is open folds into
+that pull request - the new source tip merged again, still one merge commit - never a second one
+stacked on it.
+
+Every conflict and red test is judged by the target series' business and code: what the target
+dropped (a helper, a test idiom, support for an old mechanism) is not brought back, and a file
+the target rewrote is the base the source change is applied to.
 
 Invoke the **`git-toolkit:git-ops`** skill (`${CLAUDE_PLUGIN_ROOT}/snippets/git-delegation.md`):
 - `op: merge the range ending at <src-tip-SHA> as ONE true merge and stop before committing it`

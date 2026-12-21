@@ -123,6 +123,9 @@ commit of the same branch (a derivative commit) never stays in that history.
   package, an API) and the edits that forces in the code depending on it are ONE commit.
 - **A change with an outcome of its own is its own commit** - a defect that predates the branch
   included.
+- **A working branch that fell behind its base is rebased onto it**, never merged with it: a
+  merge of the base into the branch is a derivative commit. A conflict is resolved in the rebase
+  or reported, never turned into a merge.
 
 A commit request that states `corrects: <the commit, or what it introduced>` is folded: find
 that commit among the ones the branch adds, commit the change as its fixup and autosquash

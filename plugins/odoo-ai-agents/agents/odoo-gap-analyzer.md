@@ -49,7 +49,8 @@ lookups of each question for all requirements together:
    question 3. A module's identity (vendor, edition) comes from its manifest author and summary,
    never from its technical name.
 2. **Setup or extension?** Decide on the views, components and flows the module ships, not on
-   its field list: what is needed is shipped and only needs setting up -> `config`; it is absent
+   its field list: what is needed is shipped and only needs setting up -> `config`, and `notes`
+   names the option or record type to set and where; it is absent
    and an `_inherit` closes the gap -> `extension`.
 3. **Extension or custom?** A near pattern or a reusable hook exists in the source -> `extension`;
    a new model, complex logic or an external integration with no base to reuse -> `custom`.

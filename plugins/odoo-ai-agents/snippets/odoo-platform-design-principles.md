@@ -29,6 +29,9 @@ that cannot satisfy one is a deliberate deviation: state it with its justificati
   search bar behaviour, one group model per app, views of one design, the same messages, menus
   and lifecycle shapes. A module follows the core convention of its series for every surface it
   touches and invents no shape of its own.
+- **An approved design or SRS is evidence of intent, not the verdict.** Behaviour that harms the
+  users it serves (a feature of another module weakened, a step added for nothing) is a defect
+  and is fixed, in the design text too.
 
 ## 1. Multi-company and branches
 
@@ -40,6 +43,9 @@ that cannot satisfy one is a deliberate deviation: state it with its justificati
   a parent company must serve its branches (an account, a tax, a shared setting), the rule and
   the domain follow the company hierarchy with the helpers core's own company-dependent models
   use at that series.
+- Company and branch behaviour copies core: find the core routine of the same kind at the series
+  (choosing the company of a document, a journal, a default account or tax, a rule, a domain), do
+  the same and cite it; a requirement that differs from core is raised before any code.
 - Stored computes, defaults and domains respect the active company context - a value correct for
   one company must not leak across the boundary.
 
@@ -73,7 +79,9 @@ and menu tree:
 - **A Reports menu**: one overview report plus the child reports the business needs.
 - **A Configuration menu when the app has settings**: `Settings` (the `res.config.settings`
   extension for this app) plus the admin-only configuration models of the app. Operational data
-  does not live under Configuration; admin setup does.
+  does not live under Configuration; admin setup does. The app's parameters are
+  `config_parameter` fields in that block, never a settings model or page of its own, and the
+  default the screen shows is the default the code uses.
 
 A non-application module (an extension, a bridge) is exempt from this section.
 
@@ -92,6 +100,11 @@ A non-application module (an extension, a bridge) is exempt from this section.
   silently rewrites history.
 - **`sudo()` carries its reason** in a comment on the same statement, and the narrowest scope
   that works.
+- **A stored compute runs as superuser by design.** Never switch `compute_sudo` to hide a value:
+  check access where the user enters (`create`, `write`, the action), and give a non-stored
+  computed field shown in a view the `groups=` of what it reads.
+- **No check is silenced to get green** - a lint-disable comment, a skipped or loosened test, a
+  manual commit: fix the cause. A justified exception states its reason at the spot.
 - **No hardcoded locale, currency, company, timezone, date format or language** in a shared
   module: read them from the record, the company, the user or the context.
 - **A defect in Odoo core is reported, not patched in a downstream module.** The fix goes where
@@ -141,7 +154,8 @@ Within a series; a cross-series code upgrade follows
   module's own change within one series.
 - **Retire, do not delete.** A module, model or field that customer databases hold data in stays
   in place with a TODO naming the next major that removes it - in `__manifest__.py` right under
-  the `name` key for a module, a short comment on the definition for a model or field. Only a
+  the `name` key for a module, a short comment on the definition for a model or field, naming what replaces it; nothing reads,
+  writes or shows a retired item, and a `test_*` module is exempt. Only a
   pre-migration script removes data that carries an XML ID; no remaining module uses anything of
   a retired one.
 - **Data files declare only part of a module's XML IDs.** Odoo mints more for `_inherits`

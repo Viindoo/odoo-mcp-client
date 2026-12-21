@@ -166,8 +166,8 @@ For each adapted module in topo_order (leaves first); skip DELETE-absorbed/OBSOL
 ```
 SKILL: odoo-code-review
 TARGET: worktree:<path>/upg-integration
-SCOPE: module '<module>' adapt diff only (the module's adapt commit); attribute findings to
-       adapted lines only.
+SCOPE: module '<module>'; production-code findings on its adapt commit.
+WHOLE_MODULE: <module>   (its comments, docstrings and tests are reviewed in every file)
 SERIES: <target_version>
 CONTEXT: cross-major upgrade <src>-><tgt>; verdict <KEEP|REWRITE(api)|REWRITE(model)|MERGE|SPLIT>;
          design doc (if P2b produced one): <path or none>.
@@ -364,6 +364,7 @@ CONTEXT: cross-major upgrade <src>-><tgt> for cluster <cluster>
          modules in scope: <cluster_list>
          breaking changes applied: see version-delta.md
          deleted modules: <delete_list> (absorbed by core or obsolete - do NOT raise business findings for these)
+WHOLE_MODULE: <every upgraded module>   (comments, docstrings and tests reviewed in every file)
 ```
 
 **PR body construction:** build the adapted-modules and deleted-modules lists from the structured

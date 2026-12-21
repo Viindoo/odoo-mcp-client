@@ -41,7 +41,9 @@ type the design will name, the files its "By file type" table lists: every name 
 follows them.
 
 **Step 1 - SRS** (`SRS_REQUIRED: yes`). Check the standard product first: invoke skill
-`odoo-feature-check` for the capability; a feature that exists is not re-specified. Write
+`odoo-feature-check` for the capability, and list the configuration that bears on each requirement
+(`${CLAUDE_PLUGIN_ROOT}/snippets/configuration-before-code.md` § 1); what a feature or a setup already
+delivers is not re-specified, and the SRS names that setup. Write
 `<SHARE_DIR>/designs/<slug>-<date>-srs.md` from
 `${CLAUDE_PLUGIN_ROOT}/skills/odoo-solution-design/references/srs-template.md` - its template and
 its line between the SRS and the design - then STOP. Every blocking

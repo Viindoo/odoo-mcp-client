@@ -17,6 +17,7 @@ SHARE_DIR: <abs>   ISOLATE_DIR: <abs>   RUN_ID: <id>
 DOMAIN: <Domain line | none>
 RECON: <path | none>   IMPACT_MAP: <path | none>
 RUN_MODULES: <modules earlier nodes of the run changed | omit>
+WHOLE_MODULE: <modules under upgrade to a higher series, from the caller | omit>
 USER LANGUAGE: <lang | omit>
 ```
 
@@ -24,7 +25,7 @@ USER LANGUAGE: <lang | omit>
 
 ```
 MODE: R2
-TARGET, CHANGED_SET, DIFF_PATH, SOURCE_DIFF_PATH, ODOO VERSION, PROFILE, SHARE_DIR, ISOLATE_DIR, RUN_ID, DOMAIN: <as R1>
+TARGET, CHANGED_SET, DIFF_PATH, SOURCE_DIFF_PATH, ODOO VERSION, PROFILE, SHARE_DIR, ISOLATE_DIR, RUN_ID, DOMAIN, WHOLE_MODULE: <as R1>
 R1_FINDINGS: <the R1 report path; in a plan run one per build node>
 R3_FINDINGS: <path | none>
 SRS: <path | none>   DESIGN_DOC: <path | none>   MASTER_DESIGN_DOC: <path | none>

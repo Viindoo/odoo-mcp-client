@@ -16,6 +16,13 @@ removed, not maintained. Which builds those are, and how each series spells the 
 automation-test build never REQUIRES demo, and on the series where demo defaults off it has none
 at all - so demo data serves demo-readiness only, and a test must never depend on it.
 
+Demo data is layered along the dependency chain: a module builds on the demo records of core and
+of the modules in its `depends` - reusing, updating and linking them by XML id, adding a record
+only where the layer below has no equivalent - so whatever set of modules is installed, one
+database tells one business story. It never refers to the demo of a sibling or of a module above
+it. Demo data is checked by installing with demo and opening the screens, not by an automated
+test.
+
 ## Make it dynamic in time (so the demo never looks stale)
 
 Hardcoded dates rot: a demo installed in 2026 showing 2023 orders looks broken. Anchor date/datetime

@@ -17,7 +17,7 @@ labels for issues) - the full body/diff is fetched only on explicit request.
 | Read PR + diff | `pull_request_read` | `gh pr view <n>` / `gh pr diff <n> --name-only` |
 | List PRs | `list_pull_requests` | `gh pr list` |
 | Create PR | `create_pull_request` | `gh pr create` |
-| Edit PR | `update_pull_request` | `gh pr edit <n>` |
+| Edit PR | `update_pull_request` | `gh pr edit <n>`; when it fails on a deprecated-projects error and changes nothing, patch the title or body through `gh api` on the pull request and read it back |
 | Review (approve / request-changes / comment) | `pull_request_review_write` | `gh pr review <n>` |
 | Inline review comment | `add_comment_to_pending_review` | (no equivalent) |
 | PR review with inline findings | create pending -> N x `add_comment_to_pending_review` (one per finding, subjectType=LINE, `suggestion` fence in body where a fix exists, ALL severities) -> `submit_pending` (event REQUEST_CHANGES/COMMENT) | (no gh equivalent) |

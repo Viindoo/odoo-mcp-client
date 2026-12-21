@@ -34,6 +34,12 @@ a listening one when the process must stay up;
 `odoo-test-writer` never does (no handle -> `NEEDS_NEXT`). A worker never waits for a resource
 another session owns: it gets its own port, database, config and log.
 
+The handle's instance is the only live Odoo a run acts on. A live Odoo MCP server registered in
+the session (one that reads or writes real records) may point at a production system: it is not
+used to check or change the work; live state is read through the handle's database or its UI. A
+database the run built from code and demo data holds nothing to protect: logging in with its
+default accounts and doing administrator setup there needs no question.
+
 ### Worktree-addons carve-out
 
 A verification instance loads the tree the work was written in. One exception lets a receiver

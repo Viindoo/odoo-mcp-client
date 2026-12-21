@@ -52,6 +52,15 @@ These rules are non-negotiable in every generated script:
 7. **Explicit transaction safety.** Do not call `env.cr.commit()` inside the migration
    function - Odoo's migration runner owns the transaction boundary.
 
-8. **No migration-only field.** State only a migration reads or writes (a "needs review" flag, a
+8. **A dependent module's script checks the base reached its version.** A script that only
+   makes sense after the migration of a module it depends on reads that module's recorded
+   version first: updated alone, it would run on zero rows and still record its own version.
+
+9. **A module retired into another is uninstalled** by the absorbing module's migration, plainly:
+   no branch that keeps it, no scan of customer records; its dependents fix their manifests.
+   `auto_install` acts on a fresh install only, so a module split into a base and a bridge has a
+   post-migration that installs the bridge and moves the ownership of what it took.
+
+10. **No migration-only field.** State only a migration reads or writes (a "needs review" flag, a
    conversion marker) never becomes a field: the script runs once and the field stays as dead
    schema. What an operator must know goes to the log.

@@ -70,7 +70,8 @@ source of. Live-data verification is the tester's job.
    integrity-illegal blocked, and
    for every blocked or guarded action a "slip and recover" scenario: the user made the mistake the
    guard targets and must be able to correct it by the way out the requirement names); a
-   decision table when conditions combine.
+   decision table when conditions combine; a scenario per configuration branch the change touches
+   (`${CLAUDE_PLUGIN_ROOT}/snippets/configuration-before-code.md` § 3), its setup written in the Given.
 3. **Cover the cluster, weighted by risk.** Per `SCOPE_MANIFEST`: High-tier get the deep matrix;
    Med-tier get BOTH the deep matrix (durable regression) AND a smoke scenario (live render check) -
    depth defined once in `${CLAUDE_PLUGIN_ROOT}/snippets/acceptance-scope.md` (SSOT, do not
