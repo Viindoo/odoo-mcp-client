@@ -79,6 +79,12 @@ CLI:
         when modules ARE declared but the core default cannot be read - the
         set is never guessed, because --load REPLACES Odoo's default.
 
+    python3 instances_io.py python <instances.toml> <series> [profile]
+        The `python` field (the series' venv interpreter) of the first row of <series>
+        (and <profile> when given) that records one: exit 0 and the path alone on stdout.
+        Exit 1 with nothing on stdout when no such row records one, or no catalog file
+        exists; exit 3 as `read` on an unreadable file.
+
     python3 instances_io.py locate <instances.toml> <repo-path>
         Repo -> instance direction: find the [[instance]] whose addons_path
         CONTAINS <repo-path> (equal to, or a descendant of, one of its
@@ -689,6 +695,32 @@ def _emit_row(tbl):
     _emit("INST_SERVER_WIDE_MODULES", MODULE_LIST_SEP.join(server_wide_modules_of(tbl)))
 
 
+def _cmd_python(argv):
+    if len(argv) not in (2, 3):
+        sys.stderr.write("Usage: instances_io.py python <instances.toml> <series> [profile]\n")
+        return 2
+    path, series = argv[0], argv[1]
+    profile = argv[2] if len(argv) == 3 and argv[2] else None
+    try:
+        items = load_instances(path)
+    except FileNotFoundError:
+        return 1
+    except (OSError, ValueError) as exc:
+        sys.stderr.write(
+            f"instances_io.py: {path} exists but could not be read as a TOML "
+            f"instance catalog: {exc}\n"
+        )
+        return 3
+    for item in items:
+        if series_of(item) != series or (profile is not None and profile_of(item) != profile):
+            continue
+        python = str(item.get("python", "") or "")
+        if python:
+            print(python)
+            return 0
+    return 1
+
+
 def _cmd_server_wide(argv):
     flags = {"--declared": "", "--odoo-root": "", "--addons-path": ""}
     i = 0
@@ -768,7 +800,9 @@ def main(argv):
         return _cmd_locate(argv[1:])
     if argv[0] == "server-wide":
         return _cmd_server_wide(argv[1:])
-    sys.stderr.write(f"Unknown subcommand: {argv[0]!r}. Use 'read', 'read-row', 'locate' or 'server-wide'.\n")
+    if argv[0] == "python":
+        return _cmd_python(argv[1:])
+    sys.stderr.write(f"Unknown subcommand: {argv[0]!r}. Use 'read', 'read-row', 'python', 'locate' or 'server-wide'.\n")
     return 2
 
 

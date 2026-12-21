@@ -9,7 +9,11 @@
 #                    Never runs `ruff format` (version-sensitive, mutating).
 #                    If ruff absent: soft-warn, continue.
 #     JavaScript (.js): the JS oracle is REPO-PINNED eslint - the same gate Runbot runs:
-#                    `eslint --no-eslintrc -c <web/tooling/_eslintrc.json> --resolve-plugins-relative-to <MAIN_ROOT>`.
+#                    `eslint --no-eslintrc -c <web/tooling/_eslintrc.json> --resolve-plugins-relative-to <MAIN_ROOT>`
+#                    with `--ignore-pattern '!.*'` so a file under a dot-directory (a worktree under
+#                    `.claude/` or `.upg-worktrees/`) is linted, not skipped, and a JSON report that
+#                    scripts/lib/eslint_report.py reads: a run in which eslint linted no file is
+#                    CANNOT-VERIFY, never a pass.
 #       Toolchain resolution (NEVER global `command -v` - that is the historical false-green bug):
 #         (a) <current-worktree-top>/node_modules/.bin/<bin>
 #         (b) <main-worktree-top>/node_modules/.bin/<bin>  (node_modules is not copied into linked worktrees)
@@ -42,6 +46,9 @@
 #       - an `<xpath position="before|after">` of a template extension (t-inherit / inherit_id)
 #         must not land inside a t-if/t-elif -> t-elif/t-else chain (BLOCK); an inherited
 #         template or XPath that cannot be resolved is a WARN.
+#       The helper runs with the interpreter of the series being checked (see "INTERPRETER"
+#       below). A reference check that needs a library that interpreter lacks (an XPath only
+#       lxml can evaluate) did NOT run: the gate is CANNOT-VERIFY, never a pass.
 #       - scheme: the lines a change ADDS must not fix a colour scheme (snippets/odoo-ui-contract.md
 #         § 2). WARN on a literal colour in a stylesheet, a `style` attribute or a JS string, and
 #         on a class such as `bg-white` / `text-dark`; BLOCK when a `*.dark.scss` is not registered
@@ -52,13 +59,25 @@
 #     Skipped silently when not configured. Never blocks when absent.
 #
 # USAGE:
-#   verify-frontend.sh [--series <X.Y>] [file ...]
+#   verify-frontend.sh [--series <X.Y>] [--python <path>] [file ...]
 #   verify-frontend.sh             (defaults to the files changed against VERIFY_FRONTEND_BASE)
 #   --series <X.Y> | --series=<X.Y>
 #                         the target Odoo series, parsed before the file list. Outranks
 #                         ODOO_SERIES and every derived answer; a value that is not
 #                         <digits>.<digits> resolves nothing (CANNOT-VERIFY) and never falls
 #                         through to another source.
+#   --python <path> | --python=<path>
+#                         the interpreter the Tier 2 reference checks run with. Outranks
+#                         VERIFY_FRONTEND_PYTHON and the catalog.
+#
+# INTERPRETER (the Python that runs the reference checks over the series' code), first hit wins:
+#   1. the --python argument
+#   2. the VERIFY_FRONTEND_PYTHON environment variable
+#   3. the `python` field of the instance catalog row of the resolved target series
+#      (scripts/lib/instances_io.py python) - the venv the series' dependencies live in
+#   4. python3 on PATH
+# The run states which interpreter it used and where it came from. An explicit choice that
+# cannot run is CANNOT-VERIFY; it never falls through to another interpreter.
 #
 # ENV OVERRIDES:
 #   CLAUDE_PLUGIN_ROOT    plugin root (required for rules/ and fallback config)
@@ -68,6 +87,8 @@
 #                         REMEDY the gate names whenever it reports the series as unresolved - which is the expected outcome for a repo
 #                         that declares no series (a feature-branch name plus addon-versioned
 #                         manifests declare none between them).
+#   VERIFY_FRONTEND_PYTHON  interpreter for the reference checks (see INTERPRETER)
+#   ODOO_AI_INSTANCES     instance catalog path override (default: the machine-global catalog)
 #   ODOO_INSTANCE_URL     live instance base URL for Tier-3 smoke (e.g. http://localhost:8069)
 #   VERIFY_FRONTEND_BASE  diff base ref (default: HEAD); the new-import check diffs against it
 #
@@ -77,7 +98,7 @@
 #   1  RESULT: FAIL (N blocking issue(s) - fix before proceeding) - the gate fired
 #   2  RESULT: CANNOT-VERIFY (did NOT run: <gate list> - DO NOT treat as pass) - one or more
 #      gates could NOT run (series unresolved / toolchain absent / version-mismatched / v14
-#      no-gate). NEVER a pass, and the parenthetical NAMES the gates that did not run.
+#      no-gate / eslint linted no file / a reference check lacks its library). NEVER a pass, and the parenthetical NAMES the gates that did not run.
 #   Precedence: BLOCK>0 -> FAIL(1); elif CANNOT-VERIFY>0 -> CANNOT-VERIFY(2); else PASS(0).
 #
 # EVERY run prints a per-tier ledger in the Summary, whatever the RESULT. A tier that did not
@@ -325,10 +346,49 @@ _odoo_checkout_for_series() {
 }
 
 # ---------------------------------------------------------------------------
+# _resolve_series_python
+# Picks the interpreter the reference checks run with and sets, as globals:
+#   SERIES_PY      the interpreter ("python3" when nothing better is known)
+#   SERIES_PY_SRC  where that choice came from
+# Order: --python argument, VERIFY_FRONTEND_PYTHON, the `python` of the instance catalog row
+# of the resolved target series, python3. An explicit choice is used as given. The catalog
+# value is used only when it is executable; a recorded interpreter that is gone is named and
+# skipped, because the catalog is a record, not a promise.
+# ---------------------------------------------------------------------------
+SERIES_PY="python3"
+SERIES_PY_SRC="default python3 on PATH"
+_resolve_series_python() {
+    local io resolver catalog row
+    SERIES_PY="python3"
+    SERIES_PY_SRC="default python3 on PATH"
+    if [[ -n "$PYTHON_ARG" ]]; then
+        SERIES_PY="$PYTHON_ARG"; SERIES_PY_SRC="--python argument"; return 0
+    fi
+    if [[ -n "${VERIFY_FRONTEND_PYTHON:-}" ]]; then
+        SERIES_PY="$VERIFY_FRONTEND_PYTHON"; SERIES_PY_SRC="VERIFY_FRONTEND_PYTHON"; return 0
+    fi
+    [[ -n "$TARGET_SERIES" ]] || return 0
+    io="${CLAUDE_PLUGIN_ROOT}/scripts/lib/instances_io.py"
+    resolver="${CLAUDE_PLUGIN_ROOT}/scripts/lib/resolve_instances.sh"
+    [[ -f "$io" && -f "$resolver" ]] && _have python3 || return 0
+    catalog="$(bash "$resolver" --path 2>/dev/null || true)"
+    [[ -n "$catalog" ]] || return 0
+    row="$(python3 "$io" python "$catalog" "$TARGET_SERIES" 2>/dev/null || true)"
+    [[ -n "$row" ]] || return 0
+    if [[ -x "$row" ]]; then
+        SERIES_PY="$row"; SERIES_PY_SRC="instance catalog row of series $TARGET_SERIES"
+    else
+        _info "the instance catalog records python $row for series $TARGET_SERIES but it is not executable - using the default python3"
+    fi
+    return 0
+}
+
+# ---------------------------------------------------------------------------
 # Collect file list
 # ---------------------------------------------------------------------------
 SERIES_ARG=""
 SERIES_ARG_GIVEN=false
+PYTHON_ARG=""
 _FILE_ARGS=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -340,6 +400,14 @@ while [[ $# -gt 0 ]]; do
         --series=*)
             SERIES_ARG_GIVEN=true
             SERIES_ARG="${1#--series=}"
+            shift
+            ;;
+        --python)
+            PYTHON_ARG="${2:-}"
+            if [[ $# -ge 2 ]]; then shift 2; else shift; fi
+            ;;
+        --python=*)
+            PYTHON_ARG="${1#--python=}"
             shift
             ;;
         --)
@@ -411,6 +479,8 @@ if [[ ${#JS_FILES[@]} -gt 0 || ${#TEMPLATE_FILES[@]} -gt 0 || ${#SCSS_FILES[@]} 
         _info "target Odoo series: $TARGET_SERIES [source: $TARGET_SERIES_SRC]"
         _odoo_checkout_for_series "$TARGET_SERIES" || true
     fi
+    _resolve_series_python
+    _info "python for the reference checks: $SERIES_PY [source: $SERIES_PY_SRC]"
 fi
 
 # ---------------------------------------------------------------------------
@@ -603,17 +673,60 @@ PY
                 # --resolve-plugins-relative-to pins eslint-plugin-prettier + prettier to
                 # the repo's node_modules. MAIN_ROOT is the resolved main-worktree root.
                 _RESOLVE_ROOT="${MAIN_ROOT:-$WORKTREE_TOP}"
-                T1_JS_STATUS="RAN (eslint, config from $ESLINTRC_SRC)"
                 _info "running: eslint --no-eslintrc -c $ESLINTRC --resolve-plugins-relative-to $_RESOLVE_ROOT"
-                # shellcheck disable=SC2086
-                if $ESLINT --no-eslintrc \
-                           -c "$ESLINTRC" \
-                           --resolve-plugins-relative-to "$_RESOLVE_ROOT" \
-                           "${JS_FILES[@]}" 2>&1; then
-                    _ok "eslint passed (repo-pinned oracle, config $ESLINTRC_SRC)"
+                # `--ignore-pattern '!.*'` lifts eslint's default skip of dot-directories (a
+                # worktree under `.claude/` or `.upg-worktrees/`); the repo's own .eslintignore
+                # still applies. The report is JSON so the run can tell a linted file from a
+                # skipped one - a skipped file passes silently in eslint's own exit code.
+                _SCRATCH="$(source "${CLAUDE_PLUGIN_ROOT}/scripts/lib/state_reclaim.sh" 2>/dev/null && odoo_ai_scratch_dir 2>/dev/null || true)"
+                _ESLINT_REPORT=""; _ESLINT_ERR=""
+                [[ -z "$_SCRATCH" ]] || { _ESLINT_REPORT="$(mktemp -p "$_SCRATCH")"; _ESLINT_ERR="$(mktemp -p "$_SCRATCH")"; }
+                _ESLINT_RC=0
+                if [[ -n "$_ESLINT_REPORT" && -n "$_ESLINT_ERR" ]]; then
+                    # shellcheck disable=SC2086
+                    $ESLINT --no-eslintrc \
+                            -c "$ESLINTRC" \
+                            --resolve-plugins-relative-to "$_RESOLVE_ROOT" \
+                            --ignore-pattern '!.*' \
+                            --format json --output-file "$_ESLINT_REPORT" \
+                            "${JS_FILES[@]}" 2>"$_ESLINT_ERR" || _ESLINT_RC=$?
                 else
-                    _block "eslint reported issues (repo-pinned oracle, config $ESLINTRC_SRC) - fix the lint/prettier errors above"
+                    _ESLINT_RC=125
                 fi
+                _REPORT_TOOL="${CLAUDE_PLUGIN_ROOT}/scripts/lib/eslint_report.py"
+                _ESLINT_COUNTS=""
+                if _have python3 && [[ -f "$_REPORT_TOOL" && $_ESLINT_RC -le 1 ]]; then
+                    _ESLINT_COUNTS="$(python3 "$_REPORT_TOOL" counts "$_ESLINT_REPORT" 2>/dev/null || true)"
+                fi
+                if [[ -z "$_ESLINT_COUNTS" ]]; then
+                    T1_JS_STATUS="DID NOT RUN (eslint produced no readable report, exit $_ESLINT_RC)"
+                    [[ -z "$_ESLINT_ERR" ]] || cat "$_ESLINT_ERR"
+                    _cannot_verify "eslint exited $_ESLINT_RC without a readable report (config $ESLINTRC_SRC), so no file was verified as linted - DO NOT treat as pass"
+                else
+                    _LINTED=0; _IGNORED=0; _ERRORS=0; _WARNINGS=0
+                    for _kv in $_ESLINT_COUNTS; do
+                        case "$_kv" in
+                            LINTED=*)   _LINTED="${_kv#LINTED=}" ;;
+                            IGNORED=*)  _IGNORED="${_kv#IGNORED=}" ;;
+                            ERRORS=*)   _ERRORS="${_kv#ERRORS=}" ;;
+                            WARNINGS=*) _WARNINGS="${_kv#WARNINGS=}" ;;
+                        esac
+                    done
+                    python3 "$_REPORT_TOOL" problems "$_ESLINT_REPORT" 2>/dev/null || true
+                    if [[ "$_LINTED" -eq 0 ]]; then
+                        T1_JS_STATUS="DID NOT RUN (eslint linted none of the ${#JS_FILES[@]} file(s): all ignored)"
+                        _cannot_verify "eslint skipped every JS file in scope (see the 'ignored by eslint' lines above), so nothing was linted - DO NOT treat as pass"
+                    else
+                        T1_JS_STATUS="RAN (eslint, config from $ESLINTRC_SRC; $_LINTED of ${#JS_FILES[@]} file(s) linted)"
+                        [[ "$_IGNORED" -eq 0 ]] || _info "eslint skipped $_IGNORED file(s) that the repo's own .eslintignore excludes"
+                        if [[ "$_ERRORS" -eq 0 && $_ESLINT_RC -eq 0 ]]; then
+                            _ok "eslint passed (repo-pinned oracle, config $ESLINTRC_SRC)"
+                        else
+                            _block "eslint reported issues (repo-pinned oracle, config $ESLINTRC_SRC) - fix the lint/prettier errors above"
+                        fi
+                    fi
+                fi
+                rm -f ${_ESLINT_REPORT:+"$_ESLINT_REPORT"} ${_ESLINT_ERR:+"$_ESLINT_ERR"}
             fi
         fi
     fi
@@ -777,9 +890,9 @@ for _f in "${TEMPLATE_FILES[@]:-}"; do
 done
 if [[ ${#JS_FILES[@]} -eq 0 && ${#XML_FILES[@]} -eq 0 && ${#SCSS_FILES[@]} -eq 0 ]]; then
     T2_REFS_STATUS="n/a (no .js/.xml/.scss files in scope)"
-elif ! _have python3 || [[ ! -f "$STATIC_CHECKS" ]]; then
-    T2_REFS_STATUS="DID NOT RUN (python3 not available)"
-    _skip "python3 / frontend_static_checks.py unavailable - import, xpath and colour scheme checks skipped"
+elif [[ ! -f "$STATIC_CHECKS" ]] || ! command -v "$SERIES_PY" >/dev/null 2>&1; then
+    T2_REFS_STATUS="DID NOT RUN (interpreter $SERIES_PY not runnable)"
+    _cannot_verify "the interpreter $SERIES_PY [source: $SERIES_PY_SRC] is not runnable, so the import, xpath and colour scheme checks did NOT run - DO NOT treat as pass"
 else
     ADDONS_DIR_ARGS=()
     _ADDONS_SEEN=""
@@ -809,8 +922,9 @@ else
     _REFS_OUT=""
     _run_static_check() {
         local out
-        if ! out="$(python3 "$STATIC_CHECKS" "$@" 2>&1)"; then
-            T2_REFS_STATUS="DID NOT RUN (frontend_static_checks.py failed: ${out##*$'\n'})"
+        if ! out="$("$SERIES_PY" "$STATIC_CHECKS" "$@" 2>&1)"; then
+            T2_REFS_STATUS="DID NOT RUN (frontend_static_checks.py failed under $SERIES_PY: ${out##*$'\n'})"
+            _cannot_verify "a reference check failed under $SERIES_PY [source: $SERIES_PY_SRC] and did NOT run - DO NOT treat as pass"
             return 0
         fi
         _REFS_OUT="${_REFS_OUT}${out}"$'\n'
@@ -832,6 +946,11 @@ else
             BLOCK) _block "$_loc - $_msg" ;;
             WARN)  _warn  "$_loc - $_msg" ;;
             INFO)  _info  "$_loc - $_msg" ;;
+            UNRUN)
+                _cannot_verify "$_loc - $_msg [interpreter source: $SERIES_PY_SRC] - DO NOT treat as pass"
+                [[ "$T2_REFS_STATUS" == RAN* ]] \
+                    && T2_REFS_STATUS="DID NOT RUN (a reference check needs a library $SERIES_PY lacks)"
+                ;;
         esac
     done <<< "$_REFS_OUT"
     if [[ $BLOCK_COUNT -eq $_REFS_BLOCK_BEFORE && $WARN_COUNT -eq $_REFS_WARN_BEFORE \
