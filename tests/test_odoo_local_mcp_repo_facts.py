@@ -45,6 +45,11 @@ def repo(tmp_path):
     r = tmp_path / "repo"
     r.mkdir()
     git(r, "init", "-q", "-b", "17.0")
+    # A commit may start git's own background maintenance, whose lock file comes and goes under
+    # `.git` after the command returned: a test that compares `.git` before and after a read
+    # needs a repository nothing else writes to.
+    git(r, "config", "maintenance.auto", "false")
+    git(r, "config", "gc.auto", "0")
     commit_file(r, "a.txt", "one\n")
     return r
 
