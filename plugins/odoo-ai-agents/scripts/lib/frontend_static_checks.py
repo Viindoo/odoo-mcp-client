@@ -4,7 +4,10 @@
 Stdlib only; lxml is used for XPath evaluation when it is installed.
 
 Subcommands (each prints one finding per line as `BLOCK|<file>:<line>|<msg>`,
-`WARN|...` or `INFO|...`, and exits 0 - the caller decides what a BLOCK means):
+`WARN|...`, `INFO|...` or `UNRUN|...`, and exits 0 - the caller decides what a BLOCK means).
+`UNRUN` is a check that could not run because the interpreter lacks a library it needs
+(lxml, for an XPath the stdlib cannot evaluate): it is never a pass, and the caller reports
+the gate as not run.
 
   imports --addons-dir D [--addons-dir D ...] [--base REF] <js files...>
       A NEW `@<module>/<path>` import must resolve to
@@ -18,8 +21,9 @@ Subcommands (each prints one finding per line as `BLOCK|<file>:<line>|<msg>`,
       An `<xpath position="before|after">` of a template extension (client `t-inherit`,
       or server `inherit_id`) must not land between a `t-if`/`t-elif` node and the
       `t-elif`/`t-else` node that continues its chain: the inserted node would take the
-      chain over. An inherited template that cannot be found, or an XPath that cannot
-      be evaluated or matches nothing, is a WARN, never a BLOCK.
+      chain over. An inherited template that cannot be found, or an XPath that
+      matches nothing, is a WARN, never a BLOCK. An XPath that only lxml can evaluate,
+      met on an interpreter without lxml, is UNRUN.
 
   scheme [--odoo-root R] [--base REF] <scss/css, xml and js files...>
       A change must not fix a colour scheme (snippets/odoo-ui-contract.md § 2). Only the
@@ -300,8 +304,34 @@ class _TemplateFinder:
         return None
 
 
+def _is_unbalanced(expr):
+    """True when `expr` has an unterminated quote or unbalanced brackets: malformed for every
+    XPath engine, so no library could evaluate it."""
+    quote, depth = "", {"[": 0, "(": 0}
+    pair = {"]": "[", ")": "("}
+    for ch in expr:
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "\"'":
+            quote = ch
+        elif ch in depth:
+            depth[ch] += 1
+        elif ch in pair:
+            depth[pair[ch]] -= 1
+            if depth[pair[ch]] < 0:
+                return True
+    return bool(quote) or any(depth.values())
+
+
+class NeedsLibrary(Exception):
+    """A check needs a library the running interpreter lacks; the check did not run."""
+
+
 def _first_match(root, expr):
-    """(element|None, reason). Evaluate `expr` against the template copy `root`."""
+    """(element|None, reason). Evaluate `expr` against the template copy `root`.
+
+    Raises NeedsLibrary when only lxml could evaluate `expr` and lxml is not importable.
+    """
     if LET is not None:
         try:
             hits = root.xpath(expr)
@@ -313,11 +343,17 @@ def _first_match(root, expr):
         if e.startswith("//"):
             e = "." + e
         elif not e.startswith("."):
-            return None, "xpath form needs lxml to be evaluated"
-        try:
-            hits = root.findall(e)
-        except Exception as exc:
-            return None, f"xpath cannot be evaluated without lxml ({type(exc).__name__})"
+            e = None
+        hits = None
+        if e is not None and not _is_unbalanced(e):
+            try:
+                hits = root.findall(e)
+            except Exception:
+                hits = None
+        if hits is None:
+            if _is_unbalanced(expr):
+                return None, "xpath cannot be evaluated (malformed)"
+            raise NeedsLibrary("lxml")
     if not hits:
         return None, "xpath matches nothing in the inherited template"
     return hits[0], ""
@@ -361,7 +397,13 @@ def check_xpath_branch(files, addons_dirs):
                     _emit("WARN", path, line, f"inherited template {ref} has no arch; "
                           "xpath position not checked")
                     continue
-                target, reason = _first_match(eval_root, xp.get("expr", ""))
+                try:
+                    target, reason = _first_match(eval_root, xp.get("expr", ""))
+                except NeedsLibrary as lib:
+                    _emit("UNRUN", path, line,
+                          f"xpath {xp.get('expr', '')!r} needs {lib}, which the interpreter "
+                          f"{sys.executable} lacks; the xpath position was not checked")
+                    continue
                 if target is None:
                     _emit("WARN", path, line, f"{reason}; position not checked")
                     continue
