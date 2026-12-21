@@ -6,6 +6,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [8.19.0] - 2026-12-21
+
+### Added
+
+- `snippets/configuration-before-code.md`: design lists the configuration that meets a
+  requirement before code is designed; a wrong result is reproduced and classed `configuration`,
+  `code` or `both`; acceptance covers each configuration branch a change touches. The architect,
+  the gap analyzer, the coder, the reviewer, the QA planner, both debuggers and the fix round
+  (new `configuration` origin) apply it.
+- Rules added to the existing contracts: platform design principles (an approved design is
+  evidence, company behaviour copies core, the app settings shape, stored computes and access,
+  no silenced check), tests (a backend tour goes through the menus and needs its bundle), the
+  forward-port merge, module migration scripts, the instance handle, documentation after a
+  change, demo data layering, the language of text for humans, and the translator.
+
+### Changed
+
+- A module upgrade reviews the comments, docstrings and tests of the whole module (reviewer field
+  `WHOLE_MODULE`); its convention reads intent first, then reuses, then writes, and changes
+  behaviour only on a proven defect.
+- `skills/_shared/debug-method.md` is shorter and lists the traps of measurement.
+- A finding about how a screen looks is shown for approval when a human follows the run, and
+  fixed directly in an unattended one.
+- git-toolkit 0.11.4 -> 0.11.5: a working branch that fell behind its base is rebased onto it,
+  never merged with it; a fallback for a pull request edit that fails.
+
+### Fixed
+
+- The auto-mode entries name the trusted roots once and say that the access rules, record rules,
+  groups, guards and audit models in the product's code are the product's own; the session-start
+  hook updates them by itself only for a new plugin version or changed machine facts, and a
+  changed rule wording waits for `/odoo-ai-agents:odoo-setup auto-mode`.
+- A call the permission classifier refuses is neither reshaped nor designed around; only an
+  option nobody asked for is dropped.
+- On macOS, stopping an instance waits until the server's process group is gone; a permission
+  error for a group whose ended processes are not reaped yet is not taken as its end.
+
 ## [8.18.3] - 2026-12-21
 
 ### Fixed
