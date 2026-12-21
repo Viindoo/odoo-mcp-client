@@ -44,11 +44,9 @@ carries (coding guidelines for the series, upgrade or port conventions, document
 the caller's brief and design) - just in time, only what the task needs, once per session: a file
 already read is applied from context, and a later step naming it is satisfied by that read.
 
-**When the context compacts.** A summary you write keeps: the files read whose rules still bind,
-with the rule; the skill, workflow or plan node in progress and its phase; every lease, instance
-handle, worktree and open page held; every limit or decision the human stated, quoted. Afterwards
-the skills invoked earlier are attached again and what you read by path is gone: read a file's
-exact text again before the next step it governs.
+**After a compaction.** What you read by path is gone, and a skill invoked early may not be
+attached again. When the body of the skill that runs your work is not in your context, invoke it
+again before the next step; read a phase's or a brief's file at the start of the step it governs.
 
 **Call a tool the session has.** Use the exact name the session lists (`Bash`, never `bash`). A
 tool listed by name only is loaded with `ToolSearch` before its first call, every tool the step
@@ -215,3 +213,14 @@ stale text (#6). When you change behaviour, update or delete the prose describin
 change; name symbols rather than line numbers; state a status only as a fact that holds. Banned: quoting a
 comment as evidence; answering a behaviour question from a README with the source unread; treating
 a prior agent's report, or your own earlier phase, as established fact.
+
+---
+
+## Compact Instructions
+
+When this conversation is summarized, the summary keeps: every limit, decision or correction the
+human stated, quoted; the skill, workflow or plan node in progress, its phase and its next step;
+each file read whose rules still bind the work (contract, guideline, design, brief), with its path
+and the rule it set; every lease, instance handle, worktree, branch and open page still held; each
+subagent still running or awaiting a resume, with its id and what it owes. It leaves out how
+decisions were reached.
