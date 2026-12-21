@@ -577,3 +577,147 @@ def test_a_real_build_passes_two_pages_that_share_an_image_name_with_different_b
     res, _ = compare(site, expect=0)
     rows = [r for r in res["images"] if r["lang"] == "vi"]
     assert len(rows) >= 2 and all(r["missing"] == [] for r in rows)
+
+
+# --------------------------------------------------------------------------- worker bound
+GIB = 1024 ** 3
+
+
+@pytest.fixture
+def recorded_make(tmp_path, monkeypatch):
+    """A `make` on PATH that records its arguments and SPHINXOPTS as JSON, and a docs tree whose
+    Makefile defaults to `-j auto` the way the repos' own do."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "make"
+    fake.write_text("#!%s\nimport json, os, sys\n"
+                    "json.dump({'args': sys.argv[1:], 'sphinxopts': os.environ.get('SPHINXOPTS')},"
+                    " open(os.environ['MAKE_RECORD'], 'w'))\n" % sys.executable)
+    fake.chmod(0o755)
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    record = tmp_path / "record.json"
+    monkeypatch.setenv("MAKE_RECORD", str(record))
+    monkeypatch.delenv("WORKERS", raising=False)
+    monkeypatch.delenv("SPHINXOPTS", raising=False)
+
+    def run(makefile="WORKERS ?= auto\nSPHINXOPTS = -j $(WORKERS)\nhtml:\n\ttrue\n", workers=1):
+        (tree / "Makefile").write_text(makefile)
+        env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ["PATH"])
+        bc.build_one(str(tree), "cand", "en", str(tmp_path / "work"), "content",
+                     ("CURRENT_LANG", "BUILD_DIR"), env, 60, str(tmp_path / "work" / "log.txt"),
+                     workers)
+        return json.loads(record.read_text())
+    return run
+
+
+def _machine(monkeypatch, free_gib, cpus):
+    monkeypatch.setattr(bc, "available_memory_bytes", lambda: int(free_gib * GIB))
+    monkeypatch.setattr(bc, "cpu_count", lambda: cpus)
+
+
+def test_unset_workers_on_a_big_idle_machine_stay_at_the_upper_limit(monkeypatch):
+    monkeypatch.delenv("WORKERS", raising=False)
+    _machine(monkeypatch, 64, 32)
+    assert bc.resolve_workers() == bc.MAX_WORKERS
+
+
+def test_less_available_memory_lowers_the_count_and_never_below_one(monkeypatch):
+    monkeypatch.delenv("WORKERS", raising=False)
+    _machine(monkeypatch, 64, 32)
+    roomy = bc.resolve_workers()
+    _machine(monkeypatch, 3.5, 32)
+    tight = bc.resolve_workers()
+    _machine(monkeypatch, 0.1, 32)
+    starved = bc.resolve_workers()
+    assert roomy > tight >= 1
+    assert starved == 1
+
+
+def test_few_cpus_lower_the_count(monkeypatch):
+    monkeypatch.delenv("WORKERS", raising=False)
+    _machine(monkeypatch, 64, 2)
+    assert bc.resolve_workers() == 2
+
+
+def test_an_unreadable_memory_figure_gives_one_worker(monkeypatch):
+    monkeypatch.delenv("WORKERS", raising=False)
+    monkeypatch.setattr(bc, "available_memory_bytes", lambda: None)
+    assert bc.resolve_workers() == 1
+
+
+def _fake_vm_stat(tmp_path, monkeypatch, body):
+    bin_dir = tmp_path / "vmbin"
+    bin_dir.mkdir()
+    exe = bin_dir / "vm_stat"
+    exe.write_text("#!/bin/sh\ncat <<'EOF'\n" + body + "EOF\n")
+    exe.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ["PATH"])
+    monkeypatch.setattr(bc, "MEMINFO_PATH", str(tmp_path / "no-meminfo"))
+
+
+def test_without_meminfo_the_memory_figure_comes_from_vm_stat_pages(tmp_path, monkeypatch):
+    """A machine with no /proc/meminfo (macOS) still gets a figure: free, inactive and speculative
+    pages times the page size."""
+    _fake_vm_stat(tmp_path, monkeypatch,
+                  "Mach Virtual Memory Statistics: (page size of 16384 bytes)\n"
+                  "Pages free:                               100000.\n"
+                  "Pages active:                             900000.\n"
+                  "Pages inactive:                           200000.\n"
+                  "Pages speculative:                         50000.\n"
+                  "Pages wired down:                         300000.\n")
+    assert bc.available_memory_bytes() == 16384 * (100000 + 200000 + 50000)
+
+
+def test_without_meminfo_and_without_a_readable_vm_stat_the_figure_is_unknown(tmp_path, monkeypatch):
+    _fake_vm_stat(tmp_path, monkeypatch, "nothing a parser knows\n")
+    assert bc.available_memory_bytes() is None
+
+
+def test_an_explicit_value_or_the_workers_variable_passes_through_unchanged(monkeypatch):
+    _machine(monkeypatch, 0.1, 1)
+    monkeypatch.delenv("WORKERS", raising=False)
+    assert bc.resolve_workers("9") == 9
+    assert bc.resolve_workers("auto") == "auto"
+    monkeypatch.setenv("WORKERS", "7")
+    assert bc.resolve_workers() == 7
+    assert bc.resolve_workers("2") == 2  # the option beats the variable
+
+
+def test_a_makefile_defaulting_to_auto_is_handed_a_finite_count_on_the_make_command_line(
+        recorded_make, monkeypatch):
+    _machine(monkeypatch, 64, 32)
+    got = recorded_make(workers=bc.resolve_workers())
+    values = [a.split("=", 1)[1] for a in got["args"] if a.startswith("WORKERS=")]
+    assert values and values[0].isdigit() and 1 <= int(values[0]) <= bc.MAX_WORKERS
+
+
+def test_a_makefile_that_ignores_workers_still_gets_the_count_through_sphinxopts(recorded_make):
+    got = recorded_make(makefile="SPHINXOPTS ?=\nhtml:\n\ttrue\n", workers=3)
+    assert "-j 3" in got["sphinxopts"]
+
+
+def test_an_explicit_auto_reaches_the_build_unchanged(recorded_make):
+    got = recorded_make(workers="auto")
+    assert "WORKERS=auto" in got["args"]
+
+
+def test_the_sphinx_build_fallback_carries_the_worker_count(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(bc.subprocess, "call", lambda cmd, **kw: calls.append(cmd) or 0)
+    tree = tmp_path / "t"
+    (tree / "content").mkdir(parents=True)
+    (tree / "content" / "conf.py").write_text(CONF)
+    bc.build_one(str(tree), "cand", "en", str(tmp_path / "w"), "content", (None, None),
+                 dict(os.environ), 60, str(tmp_path / "w" / "l.txt"), 3)
+    cmd = calls[0]
+    assert cmd[cmd.index("-j") + 1] == "3"
+
+
+@needs_sphinx
+def test_the_result_states_the_worker_count_used(site):
+    (site / "Makefile").write_text(
+        "CURRENT_LANG ?= en\nBUILD_DIR ?= _build\nWORKERS ?= auto\nSPHINXOPTS = -j $(WORKERS)\nhtml:\n"
+        "\tpython -m sphinx -q -b html $(SPHINXOPTS) -D language=$(CURRENT_LANG) content $(BUILD_DIR)/html\n")
+    res, _ = compare(site, "--workers", "2", expect=0)
+    assert res["workers"] == 2

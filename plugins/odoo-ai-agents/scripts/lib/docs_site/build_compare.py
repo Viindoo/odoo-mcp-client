@@ -72,6 +72,11 @@ OUT_VARS = ("BUILD_DIR", "BUILDDIR", "OUTPUT_DIR", "OUT_DIR")
 MANIFEST = "compare.json"
 PIDFILE = "serve.pid"
 MIN_FREE_BYTES = 512 * 1024 * 1024
+# Sphinx worker bound: one worker is budgeted WORKER_BYTES resident, RESERVE_BYTES of the available
+# memory stay free for the rest of the machine, and no run goes above MAX_WORKERS.
+MAX_WORKERS = 4
+WORKER_BYTES = 800 * 1024 * 1024
+RESERVE_BYTES = 2 * 1024 * 1024 * 1024
 
 
 class CompareError(Exception):
@@ -388,6 +393,48 @@ def find_html_root(out_dir):
 # --------------------------------------------------------------------------- #
 # building
 # --------------------------------------------------------------------------- #
+MEMINFO_PATH = "/proc/meminfo"
+
+
+def available_memory_bytes():
+    """The memory this machine can hand out without swapping, in bytes, or None when it cannot be
+    read: MemAvailable where the kernel exposes it (Linux), else the free, inactive and
+    speculative pages `vm_stat` reports (macOS)."""
+    try:
+        with open(MEMINFO_PATH) as fh:
+            for line in fh:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        out = subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    page = re.search(r"page size of (\d+) bytes", out)
+    pages = re.findall(r"^Pages (?:free|inactive|speculative):\s+(\d+)", out, re.M)
+    if not page or not pages:
+        return None
+    return int(page.group(1)) * sum(int(n) for n in pages)
+
+
+def cpu_count():
+    return os.cpu_count() or 1
+
+
+def resolve_workers(explicit=None):
+    """The Sphinx worker setting for a build: an explicit value (the option, else the WORKERS
+    environment variable) unchanged, else min(MAX_WORKERS, CPU count, workers that fit in the
+    available memory beyond RESERVE_BYTES), never below 1. Memory that cannot be read counts as
+    room for one worker."""
+    value = explicit if explicit not in (None, "") else os.environ.get("WORKERS")
+    if value not in (None, ""):
+        return int(value) if str(value).isdigit() else str(value)
+    free = available_memory_bytes()
+    by_memory = 1 if free is None else (free - RESERVE_BYTES) // WORKER_BYTES
+    return max(1, min(MAX_WORKERS, cpu_count(), by_memory))
+
+
 def build_env():
     exe_dir = os.path.dirname(os.path.abspath(sys.executable))
     env = dict(os.environ)
@@ -397,16 +444,26 @@ def build_env():
     return env
 
 
-def build_one(tree_dir, tree, lang, work, content_dir, make_vars, env, timeout, log_path):
-    """Build one tree for one language. Returns a dict (mode, returncode, log, out)."""
+def build_one(tree_dir, tree, lang, work, content_dir, make_vars, env, timeout, log_path,
+              workers=1):
+    """Build one tree for one language with `workers` Sphinx workers (reaching Sphinx as WORKERS
+    on the make command line, and as -j in SPHINXOPTS when the Makefile does not read WORKERS).
+    Returns a dict (mode, returncode, log, out, workers)."""
     out = os.path.join(work, "%s-%s-out" % (tree, lang))
     shutil.rmtree(out, ignore_errors=True)
     lang_var, out_var = make_vars
     if lang_var and shutil.which("make", path=env["PATH"]):
         cmd = ["make", "-C", tree_dir, "html", "%s=%s" % (lang_var, lang), "%s=%s" % (out_var, out)]
+        cmd.append("WORKERS=%s" % workers)
+        makefile = os.path.join(tree_dir, "Makefile")
+        reads_workers = (os.path.isfile(makefile)
+                         and re.search(r"\bWORKERS\b", _po.read_text(makefile)) is not None)
+        if not reads_workers and "-j" not in env.get("SPHINXOPTS", "").split():
+            env = dict(env, SPHINXOPTS=(env.get("SPHINXOPTS", "") + " -j %s" % workers).strip())
         mode = "make"
     else:
-        cmd = ([sys.executable, "-m", "sphinx", "-b", "html", "-D", "language=%s" % lang]
+        cmd = ([sys.executable, "-m", "sphinx", "-b", "html", "-j", str(workers),
+                "-D", "language=%s" % lang]
                + _po.conf_args(tree_dir, content_dir)
                + ["-d", os.path.join(out, ".doctrees"), os.path.join(tree_dir, content_dir), out])
         mode = "sphinx-build"
@@ -420,7 +477,8 @@ def build_one(tree_dir, tree, lang, work, content_dir, make_vars, env, timeout, 
     html_root = find_html_root(out) if rc == 0 else None
     remove_doctrees(out)
     return {"tree": tree, "lang": lang, "mode": mode, "returncode": rc,
-            "build_succeeded": rc == 0, "log": log_path, "out": out, "html_root": html_root}
+            "build_succeeded": rc == 0, "log": log_path, "out": out, "html_root": html_root,
+            "workers": workers}
 
 
 def remove_doctrees(out):
@@ -531,6 +589,8 @@ def _compare(args, worktree, langs, work, result):
     if args.lang_var and args.out_var:
         make_vars = (args.lang_var, args.out_var)
     env = build_env()
+    workers = resolve_workers(args.workers)
+    result["workers"] = workers
     roots = [work, worktree, os.path.expanduser("~"), os.path.realpath(work)]
     builds = {}
     for lang in langs:
@@ -538,7 +598,7 @@ def _compare(args, worktree, langs, work, result):
         for tree in ("base", "cand"):
             log = os.path.join(work, "logs", "%s-%s.log" % (tree, lang))
             rec = build_one(trees[tree], tree, lang, work, args.content_dir, make_vars, env,
-                            args.timeout, log)
+                            args.timeout, log, workers)
             builds[(tree, lang)] = rec
             problems[tree] = extract_problems(_po.read_text(log), roots + [trees[tree], rec["out"]])
             result["builds"].append({k: rec[k] for k in
@@ -726,6 +786,9 @@ def build_parsers():
     cmp_.add_argument("--content-dir", default="content")
     cmp_.add_argument("--lang-var", default=None)
     cmp_.add_argument("--out-var", default=None)
+    cmp_.add_argument("--workers", default=None,
+                      help="Sphinx workers, passed through unchanged (a number or auto); default: "
+                           "WORKERS from the environment, else bounded by free memory and CPUs")
     cmp_.add_argument("--timeout", type=int, default=3600)
     cmp_.add_argument("--json", action="store_true")
 
