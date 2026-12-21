@@ -28,6 +28,21 @@ jobs:
       # a file per worker), then the timing-sensitive set (SERIAL_TESTS in tests/conftest.py) alone.
       - run: make test-run PYTEST="python -m pytest"
 
+  tests-macos:
+    name: tests (macos-latest)
+    # The plugins run on Linux and macOS: the same two passes as the `schema` job, on the shell,
+    # the userland tools and the filesystem a macOS user has.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: make test-run PYTEST="python -m pytest"
+
   deps-check:
     name: Skill ↔ Tool dependency check
     runs-on: ubuntu-latest
