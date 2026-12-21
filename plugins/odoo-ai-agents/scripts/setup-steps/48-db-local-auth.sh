@@ -566,7 +566,7 @@ _apply_one_cluster() {
     fi
     local -a edit=("$HBA_EDIT" apply --file "$cur")
     local u a
-    for u in "${users[@]}"; do edit+=(--user "$u"); done
+    for u in ${users[@]+"${users[@]}"}; do edit+=(--user "$u"); done
     for a in "${addrs[@]}"; do edit+=(--address "$a"); done
     if ! python3 "${edit[@]}" >"$new"; then
         echo "x $container: the rule was REFUSED (see above). NOTHING was changed." >&2
@@ -788,7 +788,7 @@ cmd_apply() {
         users="$(printf '%s' "$groups" | awk -F'\t' -v c="$c" '$1==c {print $2}' | sort -u)"
         local -a ulist=()
         while IFS= read -r u; do [[ -n "$u" ]] && ulist+=("$u"); done <<<"$users"
-        echo "-- cluster $c (role(s): ${ulist[*]}) --"
+        echo "-- cluster $c (role(s): ${ulist[*]:-}) --"
 
         if ! _pg_mode_have docker; then
             echo "x docker is not on PATH, so container $c cannot be reached. Nothing was" >&2
@@ -859,10 +859,10 @@ cmd_apply() {
             "SELECT count(*) FROM pg_hba_file_rules WHERE error IS NOT NULL")" || baseline=""
 
         _APPLY_ADDRS=""
-        if ! _apply_one_cluster "$c" "$hba" "$su" "${ulist[@]}"; then
+        if ! _apply_one_cluster "$c" "$hba" "$su" ${ulist[@]+"${ulist[@]}"}; then
             _bad_cluster "$c"; continue
         fi
-        for u in "${ulist[@]}"; do
+        for u in ${ulist[@]+"${ulist[@]}"}; do
             _verify_cluster_rungs "$c" "$su" "$u" "$_APPLY_ADDRS" "$baseline" || failed=1
         done
         _pgdata_mount_report "$c" "$hba"

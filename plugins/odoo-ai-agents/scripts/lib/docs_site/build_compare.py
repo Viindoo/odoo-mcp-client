@@ -721,6 +721,22 @@ def cmd_serve(args):
     return None, EXIT_OK
 
 
+def _process_state(pid):
+    """The first letter of the process state ("Z" is a zombie), or None when it cannot be read:
+    /proc where the kernel has it (Linux), else `ps` (macOS)."""
+    try:
+        with open("/proc/%d/stat" % pid) as fh:
+            return fh.read().rsplit(")", 1)[1].split()[0][:1]
+    except (OSError, IndexError):
+        pass
+    try:
+        out = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, universal_newlines=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out.strip()[:1] or None
+
+
 def _alive(pid):
     try:
         os.kill(pid, 0)
@@ -728,11 +744,7 @@ def _alive(pid):
         return False
     except PermissionError:
         return True
-    try:  # a zombie is not a server
-        with open("/proc/%d/stat" % pid) as fh:
-            return fh.read().rsplit(")", 1)[1].split()[0] != "Z"
-    except (OSError, IndexError):
-        return True
+    return _process_state(pid) != "Z"  # a zombie is not a server
 
 
 def cmd_stop(args):

@@ -153,11 +153,10 @@ _ensure_gitignore() {
 # _toml_escape <value>
 #
 # Encode <value> for a TOML basic string (the `key = "..."` shape below) -
-# SAME escaping order as 45-venv.sh's toml_escape() (backslash FIRST, then
-# quote); do not invent a second scheme. Unescaped, a `"` closes the string
-# early and the whole catalog stops parsing - every instances_io.load_instances
-# consumer (allocator, every setup step, the teardown hook) then fails until a
-# human repairs the file by hand. An unescaped `\` decodes silently WRONG
+# backslash FIRST, then quote; one scheme for every string this step writes.
+# Unescaped, a `"` closes the string early and the whole catalog stops parsing -
+# every instances_io.load_instances consumer (allocator, every setup step, the
+# teardown hook) then fails until a human repairs the file by hand. An unescaped `\` decodes silently WRONG
 # instead (`\t` becomes a TAB) rather than breaking loudly.
 # ---------------------------------------------------------------------------
 _toml_escape() {
@@ -436,9 +435,9 @@ import json, sys
 data = json.load(open(sys.argv[1]))
 item = data[int(sys.argv[2])]
 paths = item.get("addons_path", [])
-# Same escaping order as 45-venv.sh's toml_escape() (backslash FIRST, then
-# quote) - each item lands inside a TOML basic string, so it needs the same
-# treatment as every other string value this step writes.
+# Same escaping order as _toml_escape() above (backslash FIRST, then quote) -
+# each item lands inside a TOML basic string, so it needs the same treatment
+# as every other string value this step writes.
 def _esc(v):
     return v.replace("\\", "\\\\").replace('"', '\\"')
 print(", ".join('"%s"' % _esc(p) for p in paths))

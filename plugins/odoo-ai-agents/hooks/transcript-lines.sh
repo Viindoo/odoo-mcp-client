@@ -10,15 +10,83 @@
 #   whose name or input holds a key only if its raw line does, so a parser fed these lines sees
 #   every such call and its result. Prints nothing when the transcript is unreadable or no key is
 #   given.
+#
+# _lines_with [-i] <file> <key>...
+#   Prints, in order, every line of <file> that contains one of the fixed-string keys (a key
+#   argument may hold several, one per line; -i matches whatever the case). Returns 0 when a line
+#   matched.
+#
+# _result_lines <file> <ids>
+#   Prints, in order, every line that holds the result of one of the tool_use ids (one per line).
+#
+# _tl_prepare <transcript> (--view <name> <mode> <arg>...)...
+#   Answers several queries with one read of the transcript and keeps the answers until the hook
+#   exits (a mode is one of hooks/transcript_lines.py). _tl_view <name> <transcript> then prints
+#   one, or returns 1 when it was not prepared for that transcript and the caller has to read it. A
+#   hook that asks more than one question of a transcript prepares them: each separate question
+#   costs a process start and a whole read, both slow on some hosts.
+#
+# The file is read by python3 where there is one (hooks/transcript_lines.py): grep implementations
+# differ by orders of magnitude on tens of MB. Without python3 the readers fall back to grep and
+# jq, and _tl_prepare prepares nothing.
+
+_TL_PY="${BASH_SOURCE[0]%/*}/transcript_lines.py"
+_TL_DIR=""
+_TL_OF=""
+
+_tl_python() { command -v python3 >/dev/null 2>&1 && [[ -r "$_TL_PY" ]]; }
+
+_tl_prepare() {
+  local transcript="$1" scratch dir lib="${_TL_PY%/*}/../scripts/lib/state_reclaim.sh"; shift
+  [[ -z "$_TL_DIR" && -n "$transcript" && -r "$transcript" ]] && _tl_python || return 1
+  # shellcheck source=/dev/null
+  scratch="$(. "$lib" 2>/dev/null && odoo_ai_scratch_dir)" && [[ -n "$scratch" ]] || return 1
+  dir="$(mktemp -d "$scratch/hook.XXXXXX" 2>/dev/null)" && [[ -d "$dir" ]] || return 1
+  _TL_DIR="$dir"
+  trap 'rm -rf -- "$_TL_DIR"' EXIT
+  python3 -S -E "$_TL_PY" views "$_TL_DIR" "$transcript" "$@" 2>/dev/null || return 1
+  _TL_OF="$transcript"
+}
+
+_tl_view() {
+  [[ -n "$_TL_OF" && "$_TL_OF" == "$2" && -f "$_TL_DIR/$1" ]] || return 1
+  cat -- "$_TL_DIR/$1"
+}
+
+_lines_with() {
+  local nocase=()
+  [[ "${1:-}" == "-i" ]] && { nocase=(-i); shift; }
+  local file="${1:-}"; shift || true
+  [[ -n "$file" && -r "$file" && $# -gt 0 ]] || return 1
+  if _tl_python; then
+    python3 -S -E "$_TL_PY" lines ${nocase[@]+"${nocase[@]}"} "$file" "$@" 2>/dev/null
+    return $?
+  fi
+  local keys
+  keys="$(printf '%s\n' "$@" | grep -v '^$')"
+  grep ${nocase[@]+"${nocase[@]}"} -F -e "$keys" -- "$file" 2>/dev/null
+}
+
+_result_lines() {
+  if _tl_python; then
+    python3 -S -E "$_TL_PY" results "$1" "$2" 2>/dev/null
+    return $?
+  fi
+  _lines_with "$1" "$2"
+}
 
 _tool_call_lines() {
   local transcript="$1"; shift
   [[ -n "$transcript" && -r "$transcript" && $# -gt 0 ]] || return 0
+  if _tl_python; then
+    python3 -S -E "$_TL_PY" calls "$transcript" "$@" 2>/dev/null || true
+    return 0
+  fi
   local keys ids
   keys="$(printf '%s\n' "$@")"
   ids=""
   if command -v jq >/dev/null 2>&1; then
-    ids="$(grep -F -e "$keys" -- "$transcript" 2>/dev/null | jq -Rr --arg keys "$keys" '
+    ids="$(_lines_with "$transcript" "$keys" | jq -Rr --arg keys "$keys" '
       ($keys | split("\n") | map(select(length > 0))) as $k
       | fromjson? // empty | objects
       | ((.message // .).content // []) | (if type == "array" then .[] else empty end)
@@ -26,5 +94,5 @@ _tool_call_lines() {
       | tojson as $j | select(any($k[]; . as $x | $j | contains($x)))
       | .id | tostring' 2>/dev/null | sort -u)"
   fi
-  grep -F -e "$(printf '%s\n' "$keys" "$ids" | grep -v '^$')" -- "$transcript" 2>/dev/null || true
+  _lines_with "$transcript" "$keys" "$ids" || true
 }

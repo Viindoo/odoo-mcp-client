@@ -766,15 +766,21 @@ def test_repo_facts_makes_several_bounded_git_calls_so_it_runs_on_the_long_lane(
 def test_a_server_started_through_a_wrapper_shell_anchors_on_the_agent_cli_not_the_wrapper(tmp_path):
     """`claude` -> `sh -c` -> server: the anchor is the `claude` process (the session), never the
     short-lived-looking wrapper between them."""
+    sa = _session_anchor()
     fake_cli = tmp_path / "claude"
-    fake_cli.write_text('#!/bin/bash\nsh -c \'"$0" "$1"; exit $?\' "%s" "%s"\n' % (sys.executable, SERVER),
-                        encoding="utf-8")
-    fake_cli.chmod(0o755)
+    try:
+        os.symlink(os.path.realpath("/bin/sh"), fake_cli)
+    except OSError:
+        pytest.skip("cannot stage a process named claude")
     env = hermetic_env(tmp_path / "home")
     env.pop("CLAUDE_PID", None)
-    proc = subprocess.Popen([str(fake_cli)], cwd=str(tmp_path), env=env, stdin=subprocess.PIPE,
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    # `; exit` keeps each shell from exec-ing its command, so three processes stay in the chain.
+    chain = 'sh -c \'"$0" "$1"; exit $?\' "$0" "$1"; exit $?'
+    proc = subprocess.Popen([str(fake_cli), "-c", chain, sys.executable, str(SERVER)], cwd=str(tmp_path),
+                            env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     try:
+        if "claude" not in sa._comm_and_exe(proc.pid):
+            pytest.skip("this host cannot name the staged session process")
         for msg in ({"jsonrpc": "2.0", "id": 1, "method": "initialize",
                      "params": {"protocolVersion": "2025-06-18", "capabilities": {}}},
                     {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "server_info"}}):

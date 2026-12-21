@@ -1172,7 +1172,7 @@ def test_step50_refuses_run_id_and_teaches_where_ownership_is_recorded(tmp_path)
 
 def _make_step50_forking_env(tmp_path: Path):
     """A step-50 source-mode scenario whose 'odoo-bin' launch forks a CHILD (a
-    stand-in worker) in the setsid process group and whose curl NEVER answers 200
+    stand-in worker) in the server's process group and whose curl NEVER answers 200
     (the readiness poll TIMES OUT). BOTH leader and child TRAP SIGTERM (append to a
     marker file and keep running) so only a SIGKILL escalation can reap them.
     Writes '<leader> <child>' to a pidfile. Returns (env, home, pidfile, marker)."""
@@ -1276,6 +1276,36 @@ def test_step50_a_timed_out_exclusive_spinup_binds_its_pid_and_reaps_the_whole_g
                 os.kill(p, signal.SIGKILL)
             except (ProcessLookupError, OSError):
                 pass
+
+
+@requires_bash
+@pytest.mark.skipif(os.name != "posix", reason="POSIX sessions and process groups")
+def test_step50_launches_a_group_leader_server_on_a_host_without_setsid(tmp_path):
+    """Stock macOS ships no `setsid`. The server must still be launched as the leader of its own
+    process group, and the pid the spin-up reports and binds to the lease must be that leader's:
+    the allocator verifies and stops the lease's whole group through it."""
+    env, home, launch_log = _make_step50_spinup_env(
+        tmp_path, curl_mode="up_after_launch", lifetime=120)
+    own_bin = Path(env["PATH"].split(os.pathsep)[0])
+    env["PATH"] = farm_path(_PATH_FARM["get"](drop=("setsid",)), own_bin)
+    assert shutil.which("setsid", path=env["PATH"]) is None, "premise: setsid is not reachable"
+    assert shutil.which("python3", path=env["PATH"]), "premise: python3 stays reachable"
+    try:
+        res = _run_step50(env)
+        out = res.stdout + res.stderr
+        assert res.returncode == 0, out
+        assert _wait_exists(launch_log), f"odoo-bin must have launched\n{out}"
+        shared = [lz for lz in _leases_at(home) if lz.get("mode") == "shared"]
+        assert len(shared) == 1, shared
+        pid = int(shared[0]["owner"]["pid"])
+        assert _alive(pid), "the reported pid must be the live server"
+        assert os.getpgid(pid) == pid, "the server must lead its own process group"
+        assert f"pid: {pid}" in out, f"the reported pid is the one bound to the lease\n{out}"
+        recorded = (tmp_path / "server.pids").read_text(encoding="utf-8").split()
+        assert str(pid) in recorded, "the reported pid must be the server process itself"
+        assert " -c " in launch_log.read_text(encoding="utf-8"), "the server received its arguments"
+    finally:
+        _stop_servers(home)
 
 
 @requires_bash

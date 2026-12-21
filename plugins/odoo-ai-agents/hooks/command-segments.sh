@@ -62,7 +62,9 @@
 
 # Defined with a leading underscore and no side effects: sourcing this file must not alter the
 # caller's `set -uo pipefail`, exit status, or any variable it did not name.
-_CMDSEG_AWK=$(cat <<'AWK'
+# The program is read into the variable, not captured with `$(cat <<...)`: bash 3.2 (macOS) cannot parse
+# a here-document whose body holds an unbalanced quote inside a command substitution.
+IFS= read -r -d '' _CMDSEG_AWK <<'AWK' || true
 function is_interp(s) {
   return (s ~ /(^|[ \t;&|(=])(bash|sh|zsh|ksh|dash|python[0-9.]*|node|ruby|perl|php|env|eval|xargs)([ \t]|$)/)
 }
@@ -133,6 +135,5 @@ END {
   }
 }
 AWK
-)
 
 _logical_segments() { awk "$_CMDSEG_AWK"; }

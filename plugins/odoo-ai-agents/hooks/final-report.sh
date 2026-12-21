@@ -19,6 +19,7 @@
 # shellcheck source=/dev/null
 . "${BASH_SOURCE[0]%/*}/transcript-lines.sh" 2>/dev/null || true
 declare -F _tool_call_lines >/dev/null 2>&1 || _tool_call_lines() { cat -- "$1" 2>/dev/null; }
+declare -F _tl_view >/dev/null 2>&1 || _tl_view() { return 1; }
 
 # The token the resumed-request gate (enforce-resumed-handback.sh) puts at the head of its block
 # reason. The harness records a block reason in the agent's transcript, so the token is how the
@@ -135,10 +136,18 @@ _FR_JQ_DELIVERED='
 # attachment a block leaves). A transcript with no coordinator or peer origin record has had no
 # launcher request, so only the SubagentHandback lines are read: a long first dispatch (tens of
 # MB) is scanned for one key.
+_DISPATCH_QUERY=(--probe '"kind":"coordinator"' --probe '"kind": "coordinator"'
+  --probe '"kind":"peer"' --probe '"kind": "peer"' --else SubagentHandback
+  SubagentHandback SendMessage agentId '"origin"' "$_RESUMED_GATE_MARK")
 _dispatch_lines() {
   local transcript="$1"
-  if grep -qF -e '"kind":"coordinator"' -e '"kind": "coordinator"' -e '"kind":"peer"' -e '"kind": "peer"' \
-       -- "$transcript" 2>/dev/null; then
+  _tl_view dispatch "$transcript" && return 0
+  if _tl_python && [[ -n "$transcript" && -r "$transcript" ]]; then
+    python3 -S -E "$_TL_PY" calls "$transcript" "${_DISPATCH_QUERY[@]}" 2>/dev/null || true
+    return 0
+  fi
+  if _lines_with "$transcript" '"kind":"coordinator"' '"kind": "coordinator"' '"kind":"peer"' '"kind": "peer"' \
+       >/dev/null; then
     _tool_call_lines "$transcript" SubagentHandback SendMessage agentId '"origin"' "$_RESUMED_GATE_MARK"
   else
     _tool_call_lines "$transcript" SubagentHandback

@@ -91,7 +91,13 @@
 # shellcheck source=/dev/null
 . "${BASH_SOURCE[0]%/*}/transcript-lines.sh" 2>/dev/null || true
 declare -F _tool_call_lines >/dev/null 2>&1 || _tool_call_lines() { cat -- "$1" 2>/dev/null; }
+declare -F _tl_view >/dev/null 2>&1 || _tl_view() { return 1; }
 _LEASE_OBTAIN_KEYS=(allocator.py odoo-local__lease_acquire odoo-local__lease_adopt odoo-local__instance_serve)
+_LEASE_HANDED_UP_KEYS=('"Agent"' '"Task"' lease_token)
+_LEASE_TOKEN_KEYS=("${_LEASE_OBTAIN_KEYS[@]}" '"Agent"' '"Task"' odoo-local__lease_find)   # and the token
+# The two queries _lease_held_tokens makes, for a hook that prepares its reads (_tl_prepare).
+_LEASE_VIEWS=(--view lease-obtained calls "${_LEASE_OBTAIN_KEYS[@]}"
+  --view lease-handed-up calls "${_LEASE_HANDED_UP_KEYS[@]}")
 
 # Shared jq prelude for the two functions above: $L = every record, $ids = this agent's own
 # Agent/Task tool_use ids, $kids = the agentIds of the children those calls launched, and
@@ -175,7 +181,7 @@ _lease_owned_tokens() {
          | (.lease_token // empty) ]
        | map(strings | select(test(tok_re))) | unique[])
     else empty end
-  ' < <(_tool_call_lines "$transcript" "${_LEASE_OBTAIN_KEYS[@]}") 2>/dev/null | sort -u || true
+  ' < <(_tl_view lease-obtained "$transcript" || _tool_call_lines "$transcript" "${_LEASE_OBTAIN_KEYS[@]}") 2>/dev/null | sort -u || true
 }
 
 _lease_handed_up_text() {
@@ -252,8 +258,7 @@ _lease_found_text() {
 _lease_token_view() {
   local transcript="$1" tok="$2"
   [[ -n "$transcript" && -r "$transcript" && -n "$tok" ]] || return 0
-  _tool_call_lines "$transcript" "$tok" "${_LEASE_OBTAIN_KEYS[@]}" '"Agent"' '"Task"' \
-    odoo-local__lease_find
+  _tl_view "lease-$tok" "$transcript" || _tool_call_lines "$transcript" "$tok" "${_LEASE_TOKEN_KEYS[@]}"
 }
 
 # The lease tokens a CHILD this agent dispatched handed back UP in a report: every `lease_token`
@@ -263,7 +268,7 @@ _lease_handed_up_tokens() {
   local transcript="$1" view
   command -v jq >/dev/null 2>&1 || return 0
   [[ -n "$transcript" && -r "$transcript" ]] || return 0
-  view="$(_tool_call_lines "$transcript" '"Agent"' '"Task"' 'lease_token')"
+  view="$(_tl_view lease-handed-up "$transcript" || _tool_call_lines "$transcript" "${_LEASE_HANDED_UP_KEYS[@]}")"
   [[ -n "$view" ]] || return 0
   _lease_handed_up_text <(printf '%s\n' "$view") \
     | grep -oE "lease_token[\"']?[[:space:]]*[:=][[:space:]]*[\"']?[A-Za-z0-9_-]{8,}" \

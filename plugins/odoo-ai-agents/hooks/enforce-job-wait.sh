@@ -79,7 +79,7 @@ JOB_COLLECTOR='job_wait'
 
 TRANSCRIPT="$(_hook_transcript "$INPUT")"
 [[ -n "$TRANSCRIPT" ]] || _pass
-grep -qE "odoo-local__($JOB_STARTERS)" -- "$TRANSCRIPT" 2>/dev/null || _pass
+_lines_with "$TRANSCRIPT" "odoo-local__${JOB_STARTERS//|/$'\n'odoo-local__}" >/dev/null || _pass
 
 # Job ids this transcript started and never read to a terminal state, oldest first.
 CANDIDATES="$(jq -rRs "$_FR_JQ_RECORDS"'

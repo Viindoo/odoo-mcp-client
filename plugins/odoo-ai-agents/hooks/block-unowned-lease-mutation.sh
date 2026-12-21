@@ -210,7 +210,10 @@ _a4_reason() {
   fi
   # _lease_owned_tokens reads only the lines of obtaining calls itself; every text question below
   # is about THIS token, so each reads only the transcript lines that can answer it
-  # (lease-correlation.sh _lease_token_view), held in memory - never the whole of a long transcript.
+  # (lease-correlation.sh _lease_token_view) - never the whole of a long transcript. Both sets of
+  # lines come from one read of it.
+  _tl_prepare "$tr" --view lease-obtained calls "${_LEASE_OBTAIN_KEYS[@]}" \
+    --view "lease-$tok" calls "$tok" "${_LEASE_TOKEN_KEYS[@]}" || true
   _lease_owned_tokens "$tr" | grep -qxF -- "$tok" && return 0
   local view
   view="$(_lease_token_view "$tr" "$tok")"

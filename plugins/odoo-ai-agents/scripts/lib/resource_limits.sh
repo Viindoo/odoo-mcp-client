@@ -12,6 +12,8 @@
 # the process). The fix is a version-general, overridable cap: a shell
 # `ulimit -Sv` (KiB) wrapper PLUS `--limit-memory-hard=<bytes>` on the odoo-bin
 # invocation - see snippets/odoo-bin-resource-limits.md for the full policy.
+# The `ulimit -Sv` part bites only where the kernel enforces an address-space
+# limit (Linux); a child on macOS allocates past it (measured).
 #
 # Source-only: defines functions + no top-level side effects. Portable to
 # bash 3.2 (macOS): no mapfile, no ${var,,}, no associative arrays; POSIX

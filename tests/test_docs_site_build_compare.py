@@ -13,6 +13,7 @@ import os
 import socket
 import subprocess
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -252,6 +253,50 @@ def test_serve_exposes_every_language_on_loopback_and_stop_closes_the_port(tmp_p
         proc.wait()
         proc.stdout.close()
         proc.stderr.close()
+
+
+def _without_proc(monkeypatch):
+    """Make /proc unreadable to the module under test, as it is on a host that has none (macOS)."""
+    real_open = open
+
+    def refuse_proc(path, *args, **kwargs):
+        if str(path).startswith("/proc/"):
+            raise FileNotFoundError(path)
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.open", refuse_proc)
+
+
+def test_a_stopped_server_nobody_reaped_is_not_alive_on_a_host_without_proc(monkeypatch):
+    if subprocess.run(["ps", "-o", "stat=", "-p", str(os.getpid())],
+                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).returncode != 0:
+        pytest.skip("this host has no ps to ask for a process state")
+    child = subprocess.Popen([sys.executable, "-c", "pass"])
+    try:
+        deadline = time.time() + 10
+        while time.time() < deadline:  # exited and not waited for: a zombie
+            state = subprocess.run(["ps", "-o", "stat=", "-p", str(child.pid)],
+                                   stdout=subprocess.PIPE, universal_newlines=True).stdout.strip()
+            if state.startswith("Z"):
+                break
+            time.sleep(0.05)
+        assert state.startswith("Z")
+        _without_proc(monkeypatch)
+        assert bc._alive(child.pid) is False
+    finally:
+        monkeypatch.undo()
+        child.wait()
+
+
+def test_a_running_server_is_alive_on_a_host_without_proc(monkeypatch):
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        _without_proc(monkeypatch)
+        assert bc._alive(child.pid) is True
+    finally:
+        monkeypatch.undo()
+        child.kill()
+        child.wait()
 
 
 def test_serve_refuses_a_language_that_was_not_built(tmp_path):

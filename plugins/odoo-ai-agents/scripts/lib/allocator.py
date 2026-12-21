@@ -794,9 +794,9 @@ def _recorded_fingerprint(owner, pid):
 # with no new dependency and no second registry:
 #   - CMDLINE: the process runs an Odoo launcher AND names THIS lease's
 #     database. `50-instance-spinup.sh` launches
-#     `setsid <py> <...>/odoo-bin -c <conf> -d <db_name>`, and its conf file is
-#     itself keyed `<db_name>-<http_port>.conf`, so the database name appears on
-#     the command line twice over. (The lease records no conf PATH of its own -
+#     `<py> <...>/odoo-bin -c <conf> -d <db_name>` as a group leader, and its
+#     conf file is itself keyed `<db_name>-<http_port>.conf`, so the database
+#     name appears on the command line twice over. (The lease records no conf PATH of its own -
 #     hence the conf is corroborated through the same db-name token test, not
 #     through a field that does not exist.)
 #   - PORT: the process, or the process group it leads, is LISTENING on a port
@@ -1258,16 +1258,15 @@ def _stop_group(pid, timeout_s=10):
     """Stop the whole process GROUP led by `pid`: SIGTERM, a bounded wait, then a
     group SIGKILL escalation.
 
-    Under `setsid` at launch the Odoo server is its own session/process-group
-    leader (pgid == pid), so signalling the group reaps the master AND every
-    child it spawned in one shot - HTTP workers, cron, the longpolling/gevent
-    process, and any `--dev=reload` watchdog - which is exactly what release/gc
+    Launched through pg_mode.sh `start_group_leader`, the Odoo server is its own
+    process-group leader (pgid == pid), so signalling the group reaps the master
+    AND every child it spawned in one shot - HTTP workers, cron, the
+    longpolling/gevent process, and any `--dev=reload` watchdog - which is exactly what release/gc
     must do before a `DROP DATABASE` (a still-connected backend blocks the drop).
 
-    If `os.getpgid` raises (a legacy pre-setsid lease whose pid is not a clean
-    group leader, or a pid that already exited) we fall back to single-pid
-    signalling. `ProcessLookupError`/`PermissionError`/`OSError` are swallowed
-    throughout: the process dying out from under us is success, not an error.
+    If `os.getpgid` raises (a lease whose pid is not a clean group leader, or a
+    pid that already exited) we fall back to single-pid signalling.
+    `ProcessLookupError`/`PermissionError`/`OSError` are swallowed throughout: the process dying out from under us is success, not an error.
     Caller MUST apply the same-host guard - a pid integer is meaningless on
     another host (see `_stop_owner_group_if_local`).
     """

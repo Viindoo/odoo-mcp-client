@@ -76,8 +76,24 @@ def test_a_staged_image_without_a_language_suffix_is_refused(tmp_path):
     assert item["reason"].startswith("NO_LANG_SUFFIX")
 
 
+def folds_case(directory):
+    """True when `directory` sits on a filesystem that treats names differing only by case as one
+    file (macOS APFS and Windows by default)."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    probe = directory / "CaseProbe"
+    probe.write_bytes(b"x")
+    try:
+        return (directory / "caseprobe").exists()
+    finally:
+        probe.unlink()
+
+
 def test_two_staged_files_for_one_target_are_both_refused(tmp_path):
     staging, wt = tmp_path / "s", tmp_path / "w"
+    if folds_case(staging):
+        pytest.skip("this filesystem folds case: '01-form.vi.png' and '01-form.vi.PNG' are one "
+                    "file here, so two staged files for one target cannot be created")
     touch(staging, "content/a/01-form.vi.png")
     touch(staging, "content/a/01-form.vi.PNG")
     (wt / "content/a").mkdir(parents=True)

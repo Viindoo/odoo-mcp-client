@@ -64,7 +64,7 @@ _all_paths_exist() {
     local paths_joined="$1"
     local p
     _addons_path_to_array _chk_paths "$paths_joined"
-    for p in "${_chk_paths[@]}"; do
+    for p in ${_chk_paths[@]+"${_chk_paths[@]}"}; do
         [[ -n "$p" ]] || continue
         [[ -d "$p" ]] || return 1
     done

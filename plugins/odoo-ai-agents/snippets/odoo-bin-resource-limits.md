@@ -20,9 +20,9 @@ resolved value in the strongest way the host offers:
 - **A memory-capped scope of its own**, where a systemd user manager enforces one: the process
   tree runs outside the session's own unit with a resident-memory limit and no swap. A tree that
   exceeds it is killed alone - the session, its other agents and the other servers keep running.
-- **Otherwise an address-space limit** on the process (`ulimit -Sv`): it turns an oversized
-  allocation into an error inside that process. It is per process and virtual, so it does not stop
-  the kernel from choosing a victim when many processes together exhaust the machine.
+- **Otherwise an address-space limit** on the process (`ulimit -Sv`), per process and virtual:
+  on Linux an oversized allocation fails inside that process, and many processes together can still
+  exhaust the machine. macOS does not enforce it: a launch there has no cap.
 
 `--limit-memory-hard=<bytes>` is passed as well, with the same value: see the next section.
 

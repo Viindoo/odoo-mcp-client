@@ -171,7 +171,7 @@ _pg_probe_declared() {
     local prc=0
     if [[ "$mode" == "native" || -z "$mode" ]] && _have pg_isready; then
         pg_bounded_run "$PG_MODE_PROBE_TIMEOUT" \
-            pg_isready -h "$host" "${port_args[@]}" -U "$user" -q >/dev/null 2>&1 || prc=$?
+            pg_isready -h "$host" ${port_args[@]+"${port_args[@]}"} -U "$user" -q >/dev/null 2>&1 || prc=$?
         [[ "$prc" -eq 0 ]] && return 0
         [[ "$prc" -eq 124 || "$prc" -eq 125 ]] && return 2
         return 1

@@ -28,6 +28,7 @@ real work, so it prefers a false-negative over a false-positive).
 Run with: python3 -m pytest tests/test_enforce_teardown.py -v
 """
 import json
+import os
 import re
 import shutil
 import socket
@@ -197,13 +198,15 @@ def _advisory(out) -> str:
 
 
 def _run(tmp_path, lines, stop_hook_active=False, event="SubagentStop", leases=None,
-         session_lines=None, home=None, with_agent_path=True, extra_env=None, payload_extra=None):
+         session_lines=None, home=None, with_agent_path=True, extra_env=None, payload_extra=None,
+         timing=None):
     """Invoke enforce-teardown.sh with a crafted transcript + a ledger; return (rc, parsed).
 
     On SubagentStop `lines` is the SUBAGENT's own transcript (`agent_transcript_path`) and
     `session_lines` the whole session's (`transcript_path`, parent + siblings) - the two files the
     real payload carries. On Stop `lines` is the session transcript. `home` reuses a ledger a test
-    built with the real allocator; otherwise `leases` are seeded into a fresh one."""
+    built with the real allocator; otherwise `leases` are seeded into a fresh one. `timing`, a list,
+    receives the seconds the hook itself ran (not the time this helper takes to write the files)."""
     import os
     if home is None:
         home = tmp_path / "home"
@@ -230,9 +233,12 @@ def _run(tmp_path, lines, stop_hook_active=False, event="SubagentStop", leases=N
     # The hook's allocator read must not discover the REAL session running this suite.
     env.setdefault("ODOO_AI_SESSION_ANCHOR", "none")
     env.update(extra_env or {})
+    t0 = time.monotonic()
     proc = subprocess.run(
         ["bash", str(HOOK)], input=stdin, capture_output=True, text=True, timeout=30, env=env
     )
+    if timing is not None:
+        timing.append(time.monotonic() - t0)
     out = proc.stdout.strip()
     parsed = json.loads(out) if out else None
     return proc.returncode, parsed
@@ -1936,11 +1942,23 @@ def _declared_subagentstop_timeout() -> float:
     raise AssertionError("enforce-teardown.sh is not registered under SubagentStop")
 
 
-def test_a_live_lease_on_a_long_transcript_is_blocked_well_inside_the_timeout(tmp_path):
+@pytest.mark.parametrize("grep", ["host", "slow"])
+def test_a_live_lease_on_a_long_transcript_is_blocked_well_inside_the_timeout(tmp_path, grep):
     """A long dispatch (thousands of calls, tens of MB of transcript) that holds a live lease at
     DONE is still blocked - and in a fraction of the timeout hooks.json gives the gate. A gate the
     harness cancels for running too long decides nothing, so the lease leaks unblocked: this gate
-    must never fail toward allow by being slow."""
+    must never fail toward allow by being slow - also on a host whose grep takes seconds per pass
+    over a file of that size."""
+    extra_env = {}
+    if grep == "slow":
+        stubs = tmp_path / "stubs"
+        stubs.mkdir()
+        (stubs / "grep").write_text(
+            '#!/bin/sh\nfor a; do f=$a; done\n'
+            '[ -f "$f" ] && [ "$(wc -c <"$f")" -gt 1000000 ] && sleep 1\n'
+            f'exec {shutil.which("grep")} "$@"\n', encoding="utf-8")
+        (stubs / "grep").chmod(0o755)
+        extra_env["PATH"] = f"{stubs}{os.pathsep}{os.environ['PATH']}"
     filler = []
     for i in range(12000):            # ~75 MB: the size of a real long dispatch's transcript
         use, tid = _tool_use_line("Bash", {"command": f"echo step {i}"})
@@ -1948,11 +1966,31 @@ def test_a_live_lease_on_a_long_transcript_is_blocked_well_inside_the_timeout(tm
     tok = "f1" * 16
     lines = [*filler, *_acquired("run-long", tok), _line(content=[_cont("DONE")])]
     budget = _declared_subagentstop_timeout()
-    t0 = time.monotonic()
-    _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-long", token=tok)])
-    elapsed = time.monotonic() - t0
+    timing = []
+    _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-long", token=tok)], extra_env=extra_env,
+                  timing=timing)
+    elapsed = timing[0]
     assert out is not None and out.get("decision") == "block", out
     assert tok in out.get("reason", "")
     assert elapsed < budget / 4, (
         f"the teardown gate took {elapsed:.1f}s on a long dispatch; hooks.json gives it "
         f"{budget:.0f}s and a cancelled gate never blocks")
+
+
+def test_a_live_lease_is_blocked_in_time_after_hundreds_of_allocator_calls(tmp_path):
+    """The gate's cost must not grow with the number of calls it has to look at: a dispatch that ran
+    the allocator hundreds of times in a long transcript is blocked as fast as one that ran it once."""
+    filler = []
+    for i in range(12000):
+        cmd = "python3 allocator.py list" if i % 10 == 0 else f"echo step {i}"
+        use, tid = _tool_use_line("Bash", {"command": cmd})
+        filler += [use, _tool_result_line(tid, f"step {i} " + "x" * 6000)]
+    tok = "f2" * 16
+    lines = [*filler, *_acquired("run-many", tok), _line(content=[_cont("DONE")])]
+    timing = []
+    _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-many", token=tok)], timing=timing)
+    assert out is not None and out.get("decision") == "block", out
+    assert tok in out.get("reason", "")
+    budget = _declared_subagentstop_timeout()
+    assert timing[0] < budget / 2, (
+        f"the teardown gate took {timing[0]:.1f}s; hooks.json gives it {budget:.0f}s")

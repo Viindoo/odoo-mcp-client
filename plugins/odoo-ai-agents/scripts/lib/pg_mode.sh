@@ -186,9 +186,14 @@ _pg_mode_kill_tree() {
     kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
 }
 
-# _pg_mode_bg <cmd> [args...]
+# start_group_leader <cmd> [args...]
 #   Start <cmd> as the LEADER of its own process group and leave its pid in `$!`
 #   for the caller (a bash function does not fork, so `$!` is the caller's own).
+#   Used by pg_bounded_run below and by 50-instance-spinup.sh for the Odoo server: it
+#   needs no program beyond bash itself (setsid(1) does not exist on macOS), and the
+#   group exists when the call returns - the shell makes the child its group's leader
+#   at the fork, in the parent as well as in the child - so a caller that signals or
+#   verifies `-<pid>` straight away never races the child's own startup.
 #
 #   `set -m` (job control) is what creates the group: without it the child shares
 #   THIS script's group and `kill -- -<pid>` would signal the script itself. It is
@@ -202,7 +207,7 @@ _pg_mode_kill_tree() {
 #   A tty carries nothing a probe could want. A FILE or PIPE on stdin is the
 #   deliberate case (48-db-local-auth.sh pipes the new file contents in) and is
 #   passed through untouched.
-_pg_mode_bg() {
+start_group_leader() {
     local had_monitor=0
     case "$-" in *m*) had_monitor=1 ;; esac
     set -m
@@ -247,7 +252,7 @@ pg_bounded_run() {
         # child. So it runs as a group leader here and the group is swept whenever
         # the bound elapsed - one contract on every host, whichever `timeout` is
         # installed.
-        _pg_mode_bg timeout -k "$PG_MODE_KILL_GRACE" "$secs" "$@"
+        start_group_leader timeout -k "$PG_MODE_KILL_GRACE" "$secs" "$@"
         local tpid=$! trc=0
         wait "$tpid" || trc=$?
         # A child that TRAPS or IGNORES SIGTERM survives the bound's first signal
@@ -263,7 +268,7 @@ pg_bounded_run() {
         fi
         return "$trc"
     fi
-    _pg_mode_bg "$@"
+    start_group_leader "$@"
     local pid=$! rc=0
     # WALL CLOCK, not an iteration count. $SECONDS is a bash builtin, so the
     # bound holds even when the pacing `sleep` below is missing or fails - an

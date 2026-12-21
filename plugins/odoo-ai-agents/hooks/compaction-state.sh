@@ -30,6 +30,9 @@
 # are removed on each write. Everything here needs jq and fails soft: no jq, no state root or an
 # unreadable transcript gives an empty result, never an error.
 
+# shellcheck source=transcript-lines.sh
+. "${BASH_SOURCE[0]%/*}/transcript-lines.sh" 2>/dev/null || true
+
 _CS_HOOK_DIR="${BASH_SOURCE[0]%/*}"
 _CS_MAX_FILES=20
 
@@ -69,7 +72,7 @@ _cs_files() {
     parent="${dir%/*}"; base="${dir##*/}"
     [[ "$base" == "odoo-ai-agents" ]] && plain+=("git-toolkit|$parent/git-toolkit/")
   done
-  { grep -F -e '"Read"' -e '"Bash"' -e 'is_error' -- "$transcript" 2>/dev/null || true; } \
+  { _lines_with "$transcript" '"Read"' '"Bash"' 'is_error' || true; } \
     | jq -nRc --argjson plain "$(printf '%s\n' "${plain[@]:-}" | jq -Rsc 'split("\n") | map(select(length > 0) | split("|") | {n: .[0], p: .[1]}) | unique')" \
               --argjson cap "${_CS_MAX_FILES:-20}" '
         def norm: split("/") | reduce .[] as $s ([];

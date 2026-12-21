@@ -909,7 +909,7 @@ cmd_create_venv() {
                 eval "$kv" 2>/dev/null || true
                 local p
                 _addons_path_to_array _ap "${INST_ADDONS_PATH:-}"
-                for p in "${_ap[@]}"; do
+                for p in ${_ap[@]+"${_ap[@]}"}; do
                     [[ -n "$p" ]] || continue
                     [[ -f "$p/requirements.txt" ]] && reqs_list+=("$p/requirements.txt")
                     local up; up="$(dirname "$p")"
@@ -938,7 +938,7 @@ cmd_create_venv() {
         local _missing_repos=()
         local _rp _rp_up
         _addons_path_to_array _rcheck "${INST_ADDONS_PATH}"
-        for _rp in "${_rcheck[@]}"; do
+        for _rp in ${_rcheck[@]+"${_rcheck[@]}"}; do
             [[ -n "$_rp" ]] || continue
             # Accept either the dir itself or its parent (addons subdir pattern)
             _rp_up="$(dirname "$_rp")"
