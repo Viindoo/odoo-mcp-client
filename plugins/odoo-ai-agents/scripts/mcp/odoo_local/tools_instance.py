@@ -1394,7 +1394,7 @@ def _stop_group(pid):
         deadline = time.monotonic() + wait_s
         while time.monotonic() < deadline:
             try:
-                os.kill(pid, 0)
+                os.killpg(pid, 0)   # the whole group: a child can outlive the leader
             except OSError:
                 return
             time.sleep(0.2)

@@ -1686,7 +1686,7 @@ def _import_allocator():
     return mod
 
 
-def _spawn_orphan_group(pidfile: Path, extra_argv=()):
+def _spawn_orphan_group(pidfile: Path, extra_argv=(), on_child_term="signal.SIG_DFL"):
     """Spawn a REAL process GROUP - a `setsid` session/group leader that forks a
     child, both alive - that is NOT a child of the test process. Because it is
     orphaned (reparented to init), killing the group makes the members disappear
@@ -1700,19 +1700,25 @@ def _spawn_orphan_group(pidfile: Path, extra_argv=()):
     production launch is `setsid <py> <...>/odoo-bin -c <conf> -d <db>` (see
     allocator.py's `_ownership_proof`). A stand-in with no such command line and
     no `pid_started` fingerprint is - correctly - left alone.
+
+    `on_child_term` is the child's SIGTERM handler, as source text.
     """
     launcher = textwrap.dedent(
         f"""\
-        import os, time
+        import os, signal, time
         # Detach: fork + setsid so the leader is reparented to init, not to pytest.
         if os.fork() != 0:
             os._exit(0)                 # intermediary exits immediately
         os.setsid()                     # this process becomes session+group leader
         leader = os.getpid()
+        ready, said = os.pipe()
         child = os.fork()
         if child == 0:                  # grandchild: stays in the leader's group
-            time.sleep(120)
-            os._exit(0)
+            signal.signal(signal.SIGTERM, {on_child_term})
+            os.write(said, b"1")
+            while True:
+                time.sleep(0.05)
+        os.read(ready, 1)               # the child's handler is in place
         with open({str(pidfile)!r}, "w") as fh:
             fh.write(f"{{leader}} {{child}}\\n")
         time.sleep(120)
@@ -1814,6 +1820,37 @@ def test_release_stops_process_group_before_dropping(tmp_path, monkeypatch):
         assert seen["child_alive"] is False, (
             "a child (worker/gevent/watchdog) must also be dead BEFORE the drop"
         )
+    finally:
+        _reap(child, leader)
+
+
+@pytest.mark.parametrize("on_child_term", [
+    "lambda *a: (time.sleep(1), os._exit(0))",      # a worker that finishes its request first
+    "signal.SIG_IGN",                               # a worker that never answers SIGTERM
+], ids=["slow", "deaf"])
+def test_stopping_a_group_waits_for_a_child_that_outlives_the_leader(tmp_path, on_child_term):
+    """The leader of a server's group can be gone while a worker still holds its database session:
+    the stop is over when the whole group is, not when the leader is."""
+    alloc = _import_allocator()
+    leader, child = _spawn_orphan_group(tmp_path / "grp.pids", on_child_term=on_child_term)
+    try:
+        alloc._stop_group(leader, timeout_s=3)
+        assert not alloc._pid_alive(leader)
+        assert not alloc._pid_alive(child), "a child is still running after the group was stopped"
+    finally:
+        _reap(child, leader)
+
+
+def test_a_failed_serve_stops_the_children_that_outlive_the_leader(tmp_path, monkeypatch):
+    """The odoo-local server stops what a failed serve launched: the whole group, as above."""
+    monkeypatch.syspath_prepend(str(ALLOC.parent))
+    monkeypatch.syspath_prepend(str(ALLOC.parents[1] / "mcp"))
+    from odoo_local import tools_instance
+    leader, child = _spawn_orphan_group(
+        tmp_path / "grp.pids", on_child_term="lambda *a: (time.sleep(1), os._exit(0))")
+    try:
+        tools_instance._stop_group(leader)
+        assert not _import_allocator()._pid_alive(child)
     finally:
         _reap(child, leader)
 
