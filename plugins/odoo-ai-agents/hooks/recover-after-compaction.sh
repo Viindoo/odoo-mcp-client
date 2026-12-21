@@ -2,23 +2,24 @@
 # recover-after-compaction.sh - SessionStart hook for the `compact` source only.
 #
 # A compaction replaces the transcript with a summary. The harness attaches the invoked skills
-# again after the summary (a long one cut short there is read in full from its path); files read by
-# path are not restored. This notice says so and names what the session had read and what it was
-# running, so the agent re-reads the file that governs its next step instead of working from the
-# summary of it. It names no skill to invoke again.
+# again after the summary, most recent first and within a budget, so the skill that was invoked
+# first can be the one that is missing; files read by path are not restored. This notice says so,
+# names the subagent-launching plugin skills the session invoked and the run it was running, so the
+# agent invokes the skill that runs its work again when its body is gone and reads the run file
+# instead of working from the summary of it.
 #
 # WHERE THE FACTS COME FROM, in order: the state file steer-compaction.sh (PreCompact) wrote for
 # this session; else the session transcript read here (hooks/compaction-state.sh); else the fixed
 # sentences alone (no jq, an unreadable or empty payload, no usable transcript). The notice is four
-# sentences, two of them fixed: the compaction and what survives it; the plugin instruction files
-# the session had read (omitted when none); the run in progress with its node, approach and
-# autonomy (each part omitted when unknown, the sentence when no run is owned); the holds and
-# limits the summary keeps.
+# sentences, each omitted when its fact is unknown: the compaction and what it does not restore
+# (always); the skills the session invoked, earliest first; the run in progress with its node,
+# approach and autonomy (each part omitted when unknown); the holds and limits the summary keeps
+# (always).
 #
 # Contract: context only, never blocks, always exits 0; silent on any other source (the matcher
 # in hooks.json already limits it to `compact`; the check below keeps it true on a harness that
-# ignores matchers). The notice stays well under the harness cut on any input: the file list is
-# capped and each path and the run's approach are bounded.
+# ignores matchers). The notice stays well under the harness cut on any input: the skill list is
+# capped and each skill name and the run's approach are bounded.
 set -uo pipefail
 
 _input="$(cat 2>/dev/null || true)"
@@ -30,7 +31,7 @@ else
 fi
 [ "${_source}" = "compact" ] || exit 0
 
-_head="[odoo-ai-agents] The context was compacted. Skills invoked before it are attached again after the summary; one cut short there is read in full from its path. Files read by path are not restored."
+_head="[odoo-ai-agents] The context was compacted. Files read by path are not restored, and a skill invoked early may not be attached again."
 _tail="A lease, instance handle, worktree or open page the summary names is still held: release it through the owning skill when the run ends. A limit the human stated applies as the summary quotes it."
 
 _state=""
@@ -52,12 +53,12 @@ fi
 
 _ctx="${_head} ${_tail}"
 if [ -n "${_state}" ]; then
-  _built="$(printf '%s' "${_state}" | jq -r --arg head "${_head}" --arg tail "${_tail}" --argjson cap "${_CS_MAX_FILES:-20}" '
-    (.files // [] | map(select(type == "string" and length > 0 and length <= 300)) | .[-$cap:]) as $files
+  _built="$(printf '%s' "${_state}" | jq -r --arg head "${_head}" --arg tail "${_tail}" --argjson cap "${_CS_MAX_SKILLS:-6}" '
+    (.skills // [] | map(select(type == "string" and test("^[A-Za-z0-9_:-]{1,100}$"))) | .[:$cap]) as $skills
     | (.run | if type == "object" then . else null end) as $run
     | [ $head,
-        (if ($files | length) > 0 then
-           "Plugin instruction files this session had read: \($files | join(", ")). Read one again before the next step it governs."
+        (if ($skills | length) > 0 then
+           "Skills this session invoked, earliest first: \($skills | join(", ")). When the body of the one that runs your work is not in your context, invoke it again with the Skill tool before the next step, then read the file of the phase you resume at."
          else empty end),
         (if $run != null and (($run.id // "") != "") and (($run.path // "") != "") then
            "Run in progress: \($run.id) at \($run.path)"

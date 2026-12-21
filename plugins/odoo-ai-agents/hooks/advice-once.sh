@@ -26,10 +26,11 @@
 # transcript, an unreadable one, an empty text. A Stop / SubagentStop caller therefore needs a second
 # guard for the no-transcript case (stop_hook_active), or a missing transcript becomes a loop.
 #
-# Accepted residual: the harness runs the PreToolUse hooks of several tool calls issued in ONE
-# message before it records any of their output, so each of them can still emit the same advisory
-# once - a few copies once per context window, not one per call. Closing it would need state kept
-# outside the transcript, which compaction does not reset.
+# Concurrent callers: the harness runs the PreToolUse hooks of several tool calls issued in ONE
+# message before it records any of their output, so the transcript alone lets each of them emit the
+# same advisory. A caller that must say a text once even then also claims it (_advice_claim below)
+# in a marker directory keyed by the window; a caller that does not claim accepts a few copies once
+# per context window, not one per call.
 
 # The records of the current context window, in ANY order: from the end of the transcript back to
 # the last compact_boundary record (tac reads backwards and stops there), else - no tac - forward
@@ -84,6 +85,31 @@ _advice_unseen() {
     fi
     printf '%s\n' "$i"
   done
+  return 0
+}
+
+# The number of compactions the transcript $1 has recorded: it changes exactly when the context
+# window does, so it keys a marker directory to one window.
+_advice_window_id() {
+  local n
+  [[ -n "$1" && -r "$1" ]] || { printf '0\n'; return 0; }
+  n="$(grep -c -e "$_ADVICE_BOUNDARY_RE" -- "$1" 2>/dev/null || true)"
+  printf '%s\n' "${n:-0}"
+}
+
+# $1 = marker directory of one context window, $2 = the name of one advice text (letters, digits,
+# `_` and `-`). rc 0 for the first caller to claim the name, rc 1 for every other: the claim is the
+# creation of a marker file under noclobber, which bash performs as one exclusive open, so
+# concurrent hooks of one turn cannot both win (`mkdir` is not used: an implementation that checks
+# before it creates lets two callers succeed). Fails open (rc 0) when the marker cannot be made - the
+# caller then relies on the transcript check alone.
+_advice_claim() {
+  local dir="$1" name="$2"
+  # `mkdir -p` may report failure when a concurrent caller created a missing parent between its
+  # check and its own create: the directory existing is what counts.
+  mkdir -p -- "$dir" 2>/dev/null || [[ -d "$dir" ]] || return 0
+  ( set -o noclobber; : >"$dir/$name" ) 2>/dev/null && return 0
+  [[ -e "$dir/$name" ]] && return 1
   return 0
 }
 

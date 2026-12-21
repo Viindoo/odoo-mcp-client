@@ -2,11 +2,12 @@
 an agent of this plugin, once per context window.
 
 Business rule: the rules for a delegation brief live in one file (snippets/dispatch-brief.md,
-section "What a brief carries"). A file read by path is gone after a compaction, so the hook says
-the section at launch time - the text is read from the file when the hook runs, the hook holds no
-copy - and says it once per context window of the launching agent (the session transcript for the
-main agent, the subagent's own transcript for a subagent). The hook is advisory: context only, no
-permission decision, silent on any uncertainty.
+section "What a brief carries", and the row of the table "Family deltas" that names the launched
+agent). A file read by path is gone after a compaction, so the hook says them at launch time - the
+text is read from the file when the hook runs, the hook holds no copy - and says each once per
+context window of the launching agent (the session transcript for the main agent, the subagent's
+own transcript for a subagent), also when several launches of one turn run their hooks at the same
+time. The hook is advisory: context only, no permission decision, silent on any uncertainty.
 
 Each test drives the real script as the harness would: a PreToolUse payload on stdin, the launching
 agent's transcript as a fixture file, the JSON on stdout inspected.
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -39,6 +41,11 @@ pytestmark = pytest.mark.skipif(
 
 
 # --------------------------------------------------------------------------- fixtures
+
+@pytest.fixture(autouse=True)
+def _own_state_root(tmp_path, monkeypatch):
+    """The hook keeps its once-per-window markers under the state root: keep them out of the real one."""
+    monkeypatch.setenv("ODOO_AI_HOME", str(tmp_path / "state"))
 
 def _dump(rec: dict) -> str:
     return json.dumps(rec, separators=(",", ":"), ensure_ascii=False)
@@ -107,6 +114,20 @@ def _section(text: str) -> str:
     return "\n".join(lines[start:end]).rstrip("\n")
 
 
+def _family_rows(text: str) -> dict[str, str]:
+    """The rows of the table "Family deltas", read independently of the hook: agent name -> row."""
+    lines = text.splitlines()
+    start = lines.index("## Family deltas")
+    rows = {}
+    for line in lines[start + 1:]:
+        if line.startswith("## "):
+            break
+        if line.startswith("|") and not line.startswith("|---"):
+            for agent in re.findall(r"`([a-z0-9-]+)`", line.split("|")[1]):
+                rows[agent] = line
+    return rows
+
+
 def _plugin_copy(tmp_path: Path, snippet_text: str | None) -> Path:
     """A temp copy of the hook and its two helpers beside a snippet of our own text."""
     root = tmp_path / "plugin"
@@ -124,11 +145,13 @@ def _plugin_copy(tmp_path: Path, snippet_text: str | None) -> Path:
 def test_a_plugin_agent_launch_gets_the_section_of_the_file_under_a_one_line_lead(tmp_path):
     t = _write(tmp_path / "t.jsonl", [_user("go")])
     ctx = _ctx(_payload(t))
-    lead, _, body = ctx.partition("\n")
-    assert body == _section(SNIPPET.read_text(encoding="utf-8"))
-    assert body.startswith(HEADING + "\n") and "What a brief carries" in lead
+    lead, _, rest = ctx.partition("\n")
+    section = _section(SNIPPET.read_text(encoding="utf-8"))
+    assert rest.startswith(section) and rest.startswith(HEADING + "\n")
+    assert "What a brief carries" in lead
     assert str(SNIPPET) in lead, "the lead says where the rules come from"
     assert "\n" not in lead and "- " not in lead.replace(" - ", "")
+    assert _family_rows(SNIPPET.read_text(encoding="utf-8"))["odoo-coder"] in rest[len(section):]
 
 
 def test_the_context_is_the_text_of_the_file_at_hook_time_not_a_copy(tmp_path):
@@ -215,6 +238,116 @@ def test_a_subagent_transcript_found_beside_the_session_one_is_read_too(tmp_path
     assert _ctx(_payload(session, **sub)) == ""
 
 
+# --------------------------------------------------------------------------- the family row
+
+ROWS = _family_rows(SNIPPET.read_text(encoding="utf-8"))
+# One agent per distinct row (an agent listed in a row shares it with its family).
+ONE_PER_ROW = sorted({row: agent for agent, row in ROWS.items()}.values())
+
+
+@pytest.mark.parametrize("agent", ONE_PER_ROW)
+def test_the_launched_agent_gets_the_one_family_row_that_names_it_and_no_other(tmp_path, agent):
+    t = _write(tmp_path / "t.jsonl", [_user("go")])
+    ctx = _ctx(_payload(t, subagent_type=f"odoo-ai-agents:{agent}"))
+    assert ROWS[agent] in ctx
+    assert agent in ctx.splitlines()[-2], "a lead naming the agent sits right above its row"
+    for other_row in set(ROWS.values()) - {ROWS[agent]}:
+        assert other_row not in ctx
+
+
+def test_an_agent_the_table_does_not_name_gets_the_section_and_no_row(tmp_path):
+    t = _write(tmp_path / "t.jsonl", [_user("go")])
+    ctx = _ctx(_payload(t, subagent_type="odoo-ai-agents:odoo-agent-the-table-does-not-name"))
+    assert _section(SNIPPET.read_text(encoding="utf-8")) in ctx
+    assert not any(row in ctx for row in ROWS.values()) and "Family deltas" not in ctx
+
+
+def test_a_row_is_added_once_per_agent_type_while_the_section_is_already_in_the_window(tmp_path):
+    t = _write(tmp_path / "t.jsonl", [_user("go")])
+    coder = _ctx(_payload(t, subagent_type="odoo-ai-agents:odoo-coder"))
+    section_part = coder[:coder.index("\n[odoo-ai-agents] The brief for")]
+    _write(t, [_user("go"), _context_attachment(coder)])
+    assert _ctx(_payload(t, subagent_type="odoo-ai-agents:odoo-coder")) == ""
+    reviewer = _ctx(_payload(t, subagent_type="odoo-ai-agents:odoo-code-reviewer"))
+    assert ROWS["odoo-code-reviewer"] in reviewer
+    assert HEADING not in reviewer, "only the row: the section is already in the window"
+    assert section_part not in reviewer and ROWS["odoo-coder"] not in reviewer
+
+
+def test_the_section_said_in_the_window_is_not_repeated_but_a_row_missing_from_it_is_added(tmp_path):
+    unnamed = "odoo-ai-agents:odoo-agent-the-table-does-not-name"
+    ctx = _ctx(_payload(_write(tmp_path / "a.jsonl", [_user("go")]), subagent_type=unnamed))
+    t = _write(tmp_path / "t.jsonl", [_user("go"), _context_attachment(ctx)])
+    out = _ctx(_payload(t, subagent_type="odoo-ai-agents:odoo-coder"))
+    assert ROWS["odoo-coder"] in out and HEADING not in out
+
+
+# --------------------------------------------------------------------------- concurrent launches
+
+def _run_concurrently(payloads, hook: Path = HOOK, env: dict | None = None) -> list[str]:
+    """Start one hook process per payload at the same moment; the additionalContext of each ('' = silent)."""
+    procs = [subprocess.Popen(["bash", str(hook)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True, env=env or dict(os.environ))
+             for _ in payloads]
+    for proc, payload in zip(procs, payloads):
+        proc.stdin.write(json.dumps(payload))
+        proc.stdin.close()
+    out = []
+    for proc in procs:
+        stdout = proc.stdout.read()
+        assert proc.wait(timeout=60) == 0
+        out.append(json.loads(stdout)["hookSpecificOutput"]["additionalContext"] if stdout.strip() else "")
+    return out
+
+
+def test_parallel_launches_of_one_turn_say_the_section_and_a_row_exactly_once_between_them(tmp_path):
+    t = _write(tmp_path / "t.jsonl", [_user("go")])
+    payload = _payload(t, session_id="s-par")
+    said = _run_concurrently([payload] * 8)
+    assert sum(HEADING in c for c in said) == 1
+    assert sum(ROWS["odoo-coder"] in c for c in said) == 1
+
+
+def test_parallel_launches_of_different_agents_get_the_section_once_and_each_its_own_row_once(tmp_path):
+    t = _write(tmp_path / "t.jsonl", [_user("go")])
+    agents = ["odoo-coder", "odoo-code-reviewer", "odoo-qa-tester", "odoo-coder", "odoo-code-reviewer"]
+    said = _run_concurrently([_payload(t, subagent_type=f"odoo-ai-agents:{a}", session_id="s-par2") for a in agents])
+    assert sum(HEADING in c for c in said) == 1
+    for agent in ("odoo-coder", "odoo-code-reviewer", "odoo-qa-tester"):
+        assert sum(ROWS[agent] in c for c in said) == 1, agent
+
+
+def test_the_once_guarantee_covers_a_window_and_a_new_window_after_a_compaction_says_it_again(tmp_path):
+    t = _write(tmp_path / "t.jsonl", [_user("go")])
+    payload = _payload(t, session_id="s-win")
+    first = _ctx(payload)
+    assert first, "the transcript does not yet hold it (the harness records it later), the claim is what stops a repeat"
+    assert _ctx(payload) == ""
+    _write(t, [_user("go"), _context_attachment(first), _compact_boundary(), _user("next")])
+    assert _ctx(payload) == first
+    assert _ctx(payload) == ""
+
+
+def test_the_main_agent_and_a_subagent_claim_separately_and_sessions_do_not_share_claims(tmp_path):
+    session = _write(tmp_path / "session.jsonl", [_user("go")])
+    own = _write(tmp_path / "agent.jsonl", [_user("brief")])
+    sub = {"agent_id": "a1", "agent_type": "odoo-ai-agents:odoo-solution-architect",
+           "agent_transcript_path": str(own)}
+    assert _ctx(_payload(session, session_id="s-a")) != ""
+    assert _ctx(_payload(session, session_id="s-a", **sub)) != "", "the subagent's own context lacks it"
+    assert _ctx(_payload(session, session_id="s-a", **sub)) == ""
+    assert _ctx(_payload(session, session_id="s-b")) != "", "another session claims on its own"
+
+
+@pytest.mark.parametrize("session_id", [None, "../escape", ""])
+def test_without_a_usable_session_id_only_the_transcript_decides(tmp_path, session_id):
+    t = _write(tmp_path / "t.jsonl", [_user("go")])
+    extra = {} if session_id is None else {"session_id": session_id}
+    first = _ctx(_payload(t, **extra))
+    assert first and _ctx(_payload(t, **extra)) == first
+    assert not (tmp_path / "state").exists() and not (tmp_path / "escape").exists()
+
+
 # --------------------------------------------------------------------------- who and what
 
 @pytest.mark.parametrize("subagent_type", [
@@ -291,3 +424,4 @@ def test_the_hook_is_registered_once_on_the_agent_launch_tool_and_is_not_a_deny(
 def test_the_header_states_the_advisory_contract():
     head = HOOK.read_text(encoding="utf-8").split("set -uo pipefail")[0]
     assert "NO permission decision" in head and "advice-once.sh" in head and "_lease_agent_transcript" in head
+    assert "_advice_claim" in head, "the header states how concurrent launches are kept to one copy"
