@@ -186,8 +186,16 @@ jobs:
         # ffmpeg, so install it here - mirroring what a real user does.
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Install ffmpeg on macOS (pagecast recording dep)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && runner.arch != 'X64'
         run: brew list ffmpeg >/dev/null 2>&1 || brew install ffmpeg
+      - name: Install ffmpeg on Intel macOS (pagecast recording dep)
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        # Homebrew has no prebuilt ffmpeg for Intel macOS and builds it and its dependencies
+        # from source, which takes over an hour; the readiness check only needs an `ffmpeg`
+        # on PATH, so this runner takes a prebuilt binary.
+        run: |
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/ffmpeg" ffmpeg-static@5.3.0
+          echo "$RUNNER_TEMP/ffmpeg/node_modules/ffmpeg-static" >> "$GITHUB_PATH"
       - name: Readiness check must pass
         run: bash plugins/odoo-ai-agents/scripts/setup-steps/20-browser-deps.sh check
       - name: Launch headless Chromium (proves the browser actually runs)
