@@ -61,7 +61,7 @@ runs alone after the parallel pass. Distribution is by file, so a module-scoped 
 once per file and a fixed port belongs to one file only. `requirements.txt` is read by `make setup`
 and by CI only; nothing in it is installed on a plugin user's machine.
 
-CI (`.github/workflows/validate.yml`) runs the same two test passes (`make test-run`),
+CI (`.github/workflows/validate.yml`) runs the same two test passes (`make test-run`) on Linux and on macOS,
 `check_deps.py`, the gen-idempotency check, and the orchestration + workflow-schema lints (both
 STRICT/enforced) on every PR. Match these locally with `make validate` before pushing.
 
