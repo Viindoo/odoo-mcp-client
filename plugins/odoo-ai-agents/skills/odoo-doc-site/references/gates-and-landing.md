@@ -11,7 +11,9 @@ rounds, then `BLOCKED` with the findings left.
 
 1. `build_compare.py` - builds the source language and every site language of the worktree and of
    its base commit in the same environment and compares them. The change must add no Sphinx
-   WARNING or ERROR; report the difference against the base, never an absolute count.
+   WARNING or ERROR; report the difference against the base, never an absolute count. It sizes
+   its own worker count to the memory available; start it only when no Odoo build or install you
+   launched is still running.
 2. `po_sync.py verify` - every message of the plan's pages has an entry in every non-source
    catalog, none empty or fuzzy.
 3. `images.py check --source-lang <first site language>` - every image a planned page uses exists
