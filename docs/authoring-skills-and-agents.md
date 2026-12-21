@@ -62,10 +62,11 @@ or in a file read by path, is not.
 | Carrier | Reaches | After a compaction |
 |---|---|---|
 | `ODOO-AI-ETHOS.md` (imported by the user's CLAUDE.md) | the main agent and every subagent | kept |
+| `ODOO-AI-ETHOS.md` § Compact Instructions | the summarizer of every compaction (`hooks/steer-compaction.sh` prints the same section) | read again each time |
 | An agent body (its system prompt) | that agent | kept |
-| An invoked skill body | the invoking context | re-attached up to a per-skill and a total cap; the oldest are dropped |
-| `snippets/dispatch-brief.md` § What a brief carries | an agent launching an `odoo-ai-agents` agent (added by `hooks/remind-brief-rules.sh`, once per context window) | added again at the next launch |
-| A contract read by path | whoever read it | gone; the compaction notice lists the paths the main agent had read |
+| An invoked skill body | the invoking context | re-attached most recent first, up to a per-skill and a total cap: the skill invoked earliest, usually the one orchestrating the work, is the first dropped. The compaction notice names the session's subagent-launching skills so that one is invoked again |
+| `snippets/dispatch-brief.md` § What a brief carries, and the Family deltas row of the agent being launched | an agent launching an `odoo-ai-agents` agent (added by `hooks/remind-brief-rules.sh`, once per context window) | added again at the next launch |
+| A contract read by path | whoever read it | gone, and not read again on a reminder: a skill names a phase's file as the first step of that phase, so a resumed phase reads it |
 
 A behaviour every actor must keep (how to brief, how to report upward, reuse before building,
 current-state writing) is one sentence in the ethos file, paid for by trimming another. A rule of

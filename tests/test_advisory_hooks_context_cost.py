@@ -797,6 +797,27 @@ def test_the_context_window_starts_at_the_last_compaction_with_or_without_tac(tm
     assert out.split() == ["0", "1"], f"only [C] is in the current context window: {out!r}"
 
 
+def test_a_claim_is_won_by_exactly_one_of_many_concurrent_callers_and_the_window_id_counts_compactions(tmp_path):
+    """`_advice_claim` is the one atomic step that keeps an advisory to one copy when the hooks of
+    one turn run at the same time; the marker directory is keyed by the compaction count."""
+    marks = tmp_path / "marks"
+    script = f'. "{ADVICE_LIB}"; _advice_claim "{marks}" same && echo won'
+    procs = [subprocess.Popen(["bash", "-c", script], stdout=subprocess.PIPE, text=True) for _ in range(12)]
+    outs = [p.communicate(timeout=30)[0] for p in procs]
+    assert sum(o.strip() == "won" for o in outs) == 1
+    assert _lib('_advice_claim "$1" other && echo won', str(marks)).strip() == "won", "another name is its own claim"
+    # A directory that cannot be made is not a lost claim: the caller falls back to the transcript.
+    blocker = tmp_path / "file"
+    blocker.write_text("x", encoding="utf-8")
+    assert _lib('_advice_claim "$1" n && echo won', str(blocker / "sub")).strip() == "won"
+
+    t = _write(tmp_path / "t.jsonl", [_context_attachment("PreToolUse", "a")])
+    assert _lib('_advice_window_id "$1"', str(t)).strip() == "0"
+    _write(t, [_context_attachment("PreToolUse", "a"), _compact_boundary(), _compact_boundary()])
+    assert _lib('_advice_window_id "$1"', str(t)).strip() == "2"
+    assert _lib('_advice_window_id "$1"', str(tmp_path / "missing")).strip() == "0"
+
+
 @pytest.mark.parametrize("jq", ["with-jq", "without-jq"])
 def test_advice_text_is_matched_as_the_harness_stores_it_with_or_without_jq(tmp_path, jq,
                                                                              path_farm):

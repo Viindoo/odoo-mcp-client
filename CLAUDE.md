@@ -185,14 +185,16 @@ Bash or a skill, and no tool result carries one (`tests/test_odoo_media_mcp.py`,
 - **The user's language.** `scripts/lib/response_language.py` reads the response language
   configured in Claude Code and `hooks/check-setup-deps.sh` states it in the session-start
   context; `snippets/language-mirroring.md` says what follows it.
-- **Compaction.** `hooks/steer-compaction.sh` (PreCompact) steers the summary and records, in a
-  state file, the plugin instruction files the main agent read and the run in progress with its
-  autonomy; `hooks/recover-after-compaction.sh` (SessionStart, source `compact`) names them back
-  to the agent (the harness re-attaches invoked skills itself). `hooks/remind-brief-rules.sh`
-  (PreToolUse on `Agent`, advisory) adds `snippets/dispatch-brief.md` § What a brief carries at an
-  agent's first launch of a plugin agent in each context window. A rule every step needs does not
-  go in these hooks: it lives in `ODOO-AI-ETHOS.md`, which survives a compaction
-  (`docs/authoring-skills-and-agents.md` § 2.5).
+- **Compaction.** The summarizer reads `ODOO-AI-ETHOS.md` § Compact Instructions (CLAUDE.md
+  content reaches it); `hooks/steer-compaction.sh` (PreCompact) prints that same section and
+  records, in a state file, the subagent-launching skills the main agent invoked and the run in
+  progress with its autonomy. `hooks/recover-after-compaction.sh` (SessionStart, source `compact`)
+  names them back, so the skill running the work is invoked again when the harness did not
+  re-attach it (it re-attaches the most recent skills first). `hooks/remind-brief-rules.sh`
+  (PreToolUse on `Agent`, advisory) adds `snippets/dispatch-brief.md` § What a brief carries and
+  the Family deltas row of the agent being launched, each once per context window. A rule every
+  step needs does not go in these hooks: it lives in `ODOO-AI-ETHOS.md`, which survives a
+  compaction (`docs/authoring-skills-and-agents.md` § 2.5).
 - Agent-facing prose names the tool and states the rule; it never restates a tool's schema, flags
   or error codes. Human reference (tool -> allocator verb index, CLI, error codes, liveness model):
   `plugins/odoo-ai-agents/docs/reference/INSTANCE-ALLOCATION-API.md` and

@@ -1,13 +1,16 @@
 """Behaviour tests for the compaction pair: steer-compaction.sh (PreCompact) records what the
 next window needs, recover-after-compaction.sh (SessionStart, source compact) emits the notice.
 
-The notice is built from facts: the plugin instruction files the session's main agent Read and
-the run it owns (with its autonomy). They come from the per-session state file, else from the
-transcript, else the notice is its two fixed sentences alone. Both hooks exit 0 on any input and
-speak only when they should.
+The notice is built from facts: the subagent-launching plugin skills the session's main agent
+invoked (read from the orchestration registry, never from a list in the hook) and the run it owns
+(with its autonomy). They come from the per-session state file, else from the transcript, else the
+notice is its two fixed sentences alone. The steering text is the `## Compact Instructions` section
+of ODOO-AI-ETHOS.md, read when the hook runs. Both hooks exit 0 on any input and speak only when
+they should.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -25,12 +28,16 @@ HOOKS_JSON = HOOKS / "hooks.json"
 HARNESS_CUT = 10000
 
 # The fixed sentences of the notice (the facts sit between them).
-HEAD = ("[odoo-ai-agents] The context was compacted. Skills invoked before it are attached again after "
-        "the summary; one cut short there is read in full from its path. Files read by path are not "
-        "restored.")
+HEAD = ("[odoo-ai-agents] The context was compacted. Files read by path are not restored, and a skill "
+        "invoked early may not be attached again.")
 TAIL = ("A lease, instance handle, worktree or open page the summary names is still held: release it "
         "through the owning skill when the run ends. A limit the human stated applies as the summary "
         "quotes it.")
+SKILLS_PREFIX = "Skills this session invoked, earliest first: "
+SKILLS_SUFFIX = (" When the body of the one that runs your work is not in your context, invoke it again "
+                 "with the Skill tool before the next step, then read the file of the phase you resume at.")
+ETHOS = PLUGIN / "ODOO-AI-ETHOS.md"
+REGISTRY = PLUGIN / "generator" / "skill_tool_deps.json"
 
 needs_jq = pytest.mark.skipif(shutil.which("jq") is None, reason="the state and the notice facts need jq")
 
@@ -65,17 +72,6 @@ def _read_call(path, tid, error=False):
     return [json.dumps(call), json.dumps(result)]
 
 
-def _bash_call(command, tid, cwd=None, error=False):
-    """The main agent's Bash call running `command` (from `cwd` when given), and its result."""
-    call = {"type": "assistant", "timestamp": _now(), **({"cwd": str(cwd)} if cwd else {}),
-            "message": {"role": "assistant", "content": [
-                {"type": "tool_use", "id": tid, "name": "Bash", "input": {"command": command}}]}}
-    result = {"type": "user", "timestamp": _now(), "message": {"role": "user", "content": [
-        {"type": "tool_result", "tool_use_id": tid, "content": "out",
-         **({"is_error": True} if error else {})}]}}
-    return [json.dumps(call), json.dumps(result)]
-
-
 def _reads(*paths):
     out = []
     for i, p in enumerate(paths):
@@ -83,11 +79,49 @@ def _reads(*paths):
     return out
 
 
-def _skill_call(name, tid):
-    """A Skill invocation: the notice no longer names skills, so these only prove it stays out."""
-    return json.dumps({"type": "assistant", "timestamp": _now(), "message": {
-        "role": "assistant", "content": [
-            {"type": "tool_use", "id": tid, "name": "Skill", "input": {"skill": name}}]}})
+def _skill_call(name, tid, error=False, sidechain=False):
+    """The main agent's Skill invocation of `name`, and (as a second record) its result."""
+    call = {"type": "assistant", "timestamp": _now(), **({"isSidechain": True} if sidechain else {}),
+            "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": tid, "name": "Skill", "input": {"skill": name}}]}}
+    result = {"type": "user", "timestamp": _now(), "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": tid, "content": "no such skill" if error else "ok",
+         **({"is_error": True} if error else {})}]}}
+    return [json.dumps(call), json.dumps(result)]
+
+
+def _registry_split():
+    """(skills that launch subagents, skills that do not), read from the orchestration registry."""
+    orch = json.loads(REGISTRY.read_text(encoding="utf-8"))["orchestration"]
+    names = {k: v for k, v in orch.items() if not k.startswith("_")}
+    return ([k for k, v in names.items() if v.get("spawns")], [k for k, v in names.items() if not v.get("spawns")])
+
+
+def _named_skills(ctx):
+    """The skill names the notice lists, in the order it lists them (empty when it lists none)."""
+    m = re.search(re.escape(SKILLS_PREFIX) + r"(.*?)\. When the body of the one", ctx)
+    return m.group(1).split(", ") if m else []
+
+
+def _ethos_section():
+    """The body of the `## Compact Instructions` section, read independently of the hook."""
+    lines = ETHOS.read_text(encoding="utf-8").splitlines()
+    start = lines.index("## Compact Instructions") + 1
+    end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ") or lines[i].strip() == "---"),
+               len(lines))
+    return "\n".join(lines[start:end]).strip("\n")
+
+
+def _plugin_root_with(tmp_path, ethos_text=None, registry=None):
+    """A plugin root of our own (ethos text and registry as given) over this plugin's scripts."""
+    root = tmp_path / "root"
+    (root / "generator").mkdir(parents=True)
+    (root / "scripts").symlink_to(PLUGIN / "scripts")
+    if ethos_text is not None:
+        (root / "ODOO-AI-ETHOS.md").write_text(ethos_text, encoding="utf-8")
+    if registry is not None:
+        (root / "generator" / "skill_tool_deps.json").write_text(json.dumps(registry), encoding="utf-8")
+    return root
 
 
 def _transcript(tmp_path, lines, name="t.jsonl"):
@@ -163,141 +197,70 @@ def test_empty_or_malformed_input_never_blocks_the_session(stdin_text, tmp_path)
 
 
 @needs_jq
-def test_the_notice_lists_the_plugin_files_the_main_agent_read_each_once_most_recent_last(tmp_path):
-    a, b, c = (PLUGIN / "snippets" / "dispatch-brief.md", PLUGIN / "skills" / "odoo-coding" / "SKILL.md",
-               PLUGIN / "docs" / "authoring-skills-and-agents.md")
-    t = _transcript(tmp_path, _reads(a, b, c, a))
-    ctx = _notice(_run(RECOVER, _payload(session_id="s-files", transcript_path=str(t)), _env(tmp_path)))
-    assert ctx == (f"{HEAD} Plugin instruction files this session had read: {b}, {c}, {a}. "
-                   f"Read one again before the next step it governs. {TAIL}")
-
-
-@needs_jq
-def test_the_notice_never_tells_the_agent_to_invoke_a_skill_again(tmp_path):
-    t = _transcript(tmp_path, [_skill_call("odoo-ai-agents:odoo-coding", "a"),
-                               _skill_call("git-toolkit:git-ops", "b")])
+def test_the_notice_names_the_subagent_launching_skills_invoked_each_once_in_order_of_first_invocation(tmp_path):
+    spawners, _ = _registry_split()
+    a, b, c = (f"odoo-ai-agents:{n}" for n in spawners[:3])
+    t = _transcript(tmp_path, [x for i, n in enumerate([b, a, b, c, a]) for x in _skill_call(n, f"s{i}")])
     ctx = _notice(_run(RECOVER, _payload(session_id="s-sk", transcript_path=str(t)), _env(tmp_path)))
-    assert ctx == f"{HEAD} {TAIL}"
-    assert "odoo-coding" not in ctx and "git-ops" not in ctx
+    assert _named_skills(ctx) == [b, a, c]
+    assert ctx.startswith(HEAD + " " + SKILLS_PREFIX) and ctx.endswith(SKILLS_SUFFIX + " " + TAIL)
 
 
 @needs_jq
-def test_only_plugin_instruction_files_that_were_read_successfully_are_listed(tmp_path):
-    ok = PLUGIN / "agents" / "odoo-coder.md"
-    gone = PLUGIN / "snippets" / "missing.md"
+def test_a_skill_that_does_not_launch_subagents_or_is_not_the_plugins_or_failed_or_is_a_subagents_is_not_named(tmp_path):
+    spawners, leaves = _registry_split()
+    ok = f"odoo-ai-agents:{spawners[0]}"
     lines = [
-        *_read_call(ok, "t-ok"),
-        *_read_call(gone, "t-gone", error=True),                      # the Read failed
-        *_read_call(PLUGIN / "hooks" / "advice-once.sh", "t-hook"),    # not an instruction directory
-        *_read_call(PLUGIN / "scripts" / "lib" / "allocator.py", "t-py"),
-        *_read_call(PLUGIN / "snippets" / ".." / "hooks" / "x.md", "t-dots"),
-        *_read_call(tmp_path / "notes" / "snippets" / "a.md", "t-elsewhere"),
-        *_read_call(PLUGIN.parent / "git-toolkit" / "snippets" / "git-safety-contract.md", "t-git"),
-        *_read_call(PLUGIN.parent / "other-plugin" / "snippets" / "x.md", "t-other"),
-        json.dumps({"type": "assistant", "isSidechain": True, "message": {"role": "assistant", "content": [
-            {"type": "tool_use", "id": "t-side", "name": "Read",
-             "input": {"file_path": str(PLUGIN / "workflows" / "side.workflow.yaml")}}]}}),
+        *_skill_call(f"odoo-ai-agents:{leaves[0]}", "leaf"),           # a skill that launches nothing
+        *_skill_call("git-toolkit:git-ops", "git"),                    # not in the registry
+        *_skill_call(f"other-plugin:{spawners[1]}", "other"),          # another plugin's skill
+        *_skill_call(spawners[2], "bare"),                             # no plugin prefix
+        *_skill_call(f"odoo-ai-agents:{spawners[3]}", "err", error=True),  # the invocation failed
+        *_skill_call(f"odoo-ai-agents:{spawners[4]}", "side", sidechain=True),  # a subagent's own call
+        *_skill_call(ok, "ok"),
+        *_reads(PLUGIN / "snippets" / "dispatch-brief.md"),            # a file read is not a skill
     ]
     t = _transcript(tmp_path, lines)
-    ctx = _notice(_run(RECOVER, _payload(session_id="s-filter", transcript_path=str(t)), _env(tmp_path)))
-    git_file = PLUGIN.parent / "git-toolkit" / "snippets" / "git-safety-contract.md"
-    assert f"had read: {ok}, {git_file}. " in ctx
+    ctx = _notice(_run(RECOVER, _payload(session_id="s-nosk", transcript_path=str(t)), _env(tmp_path)))
+    assert _named_skills(ctx) == [ok]
+    assert "dispatch-brief" not in ctx
 
 
 @needs_jq
-def test_a_plugin_cache_layout_lists_this_plugin_and_the_git_toolkit_of_any_version(tmp_path):
-    cache = tmp_path / "cache" / "market"
-    (cache / "odoo-ai-agents").mkdir(parents=True)
-    root = cache / "odoo-ai-agents" / "9.9.9"
-    root.symlink_to(PLUGIN)
-    mine = root / "commands" / "odoo-run-brl.md"
-    git = cache / "git-toolkit" / "0.4.2" / "skills" / "git-ops" / "SKILL.md"
-    other = cache / "odoo-semantic-mcp" / "1.0.0" / "commands" / "connect.md"
-    t = _transcript(tmp_path, _reads(mine, git, other))
+def test_which_skills_launch_subagents_is_read_from_the_registry_not_kept_in_the_hook(tmp_path):
+    _, leaves = _registry_split()
+    skill = f"odoo-ai-agents:{leaves[0]}"
+    t = _transcript(tmp_path, _skill_call(skill, "k"))
+    payload = _payload(session_id="s-reg", transcript_path=str(t))
+    assert _named_skills(_notice(_run(RECOVER, payload, _env(tmp_path)))) == []
+    root = _plugin_root_with(tmp_path, registry={"orchestration": {leaves[0]: {"spawns": ["x"]}}})
+    env = _env(tmp_path, CLAUDE_PLUGIN_ROOT=str(root), ODOO_AI_HOME=str(tmp_path / "state2"))
+    assert _named_skills(_notice(_run(RECOVER, payload, env))) == [skill]
+
+
+@needs_jq
+@pytest.mark.parametrize("registry", [None, "{broken"])
+def test_an_unreadable_registry_names_no_skill_and_the_notice_is_the_fixed_sentences(tmp_path, registry):
+    spawners, _ = _registry_split()
+    t = _transcript(tmp_path, _skill_call(f"odoo-ai-agents:{spawners[0]}", "k"))
+    root = _plugin_root_with(tmp_path)
+    if registry is not None:
+        (root / "generator" / "skill_tool_deps.json").write_text(registry, encoding="utf-8")
     env = _env(tmp_path, CLAUDE_PLUGIN_ROOT=str(root))
-    ctx = _notice(_run(RECOVER, _payload(session_id="s-cache", transcript_path=str(t)), env))
-    assert f"had read: {mine}, {git}. " in ctx
+    ctx = _notice(_run(RECOVER, _payload(session_id="s-noreg", transcript_path=str(t)), env))
+    assert ctx == f"{HEAD} {TAIL}"
 
 
 @needs_jq
-def test_a_plugin_file_is_listed_wherever_the_plugin_tree_lives(tmp_path):
-    other_version = tmp_path / "cache" / "market" / "odoo-ai-agents" / "1.2.3" / "snippets" / "x.md"
-    checkout = tmp_path / "elsewhere" / "src" / "plugins" / "odoo-ai-agents" / "skills" / "y" / "SKILL.md"
-    git_checkout = tmp_path / "elsewhere" / "src" / "plugins" / "git-toolkit" / "snippets" / "z.md"
-    git_cached = tmp_path / "cache" / "market" / "git-toolkit" / "abc1234" / "agents" / "a.md"
-    not_ours = tmp_path / "elsewhere" / "src" / "plugins" / "odoo-semantic-mcp" / "commands" / "c.md"
-    not_instruction = tmp_path / "elsewhere" / "src" / "plugins" / "odoo-ai-agents" / "hooks" / "h.sh"
-    t = _transcript(tmp_path, _reads(other_version, checkout, git_checkout, git_cached, not_ours, not_instruction))
-    ctx = _notice(_run(RECOVER, _payload(session_id="s-where", transcript_path=str(t)), _env(tmp_path)))
-    assert f"had read: {other_version}, {checkout}, {git_checkout}, {git_cached}. " in ctx
-
-
-@needs_jq
-def test_the_same_instruction_file_read_from_two_locations_is_listed_once_at_its_latest_path(tmp_path):
-    cached = tmp_path / "cache" / "market" / "odoo-ai-agents" / "1.0.0" / "snippets" / "x.md"
-    checkout = tmp_path / "src" / "plugins" / "odoo-ai-agents" / "snippets" / "x.md"
-    running = PLUGIN / "snippets" / "x.md"
-    other = PLUGIN / "docs" / "d.md"
-    t = _transcript(tmp_path, _reads(cached, other, checkout, running, cached))
-    ctx = _notice(_run(RECOVER, _payload(session_id="s-dup", transcript_path=str(t)), _env(tmp_path)))
-    assert f"had read: {other}, {cached}. " in ctx
-    assert str(checkout) not in ctx and str(running) not in ctx
-
-
-@needs_jq
-def test_a_file_printed_through_a_bash_read_command_is_listed_like_a_read(tmp_path):
-    names = ["cat", "head -n 20", "tail -5", "nl -ba", "sed -n 1,40p", "less"]
-    files = [PLUGIN / "snippets" / f"b{i}.md" for i in range(len(names))]
-    lines = []
-    for i, (n, f) in enumerate(zip(names, files)):
-        lines += _bash_call(f"{n} {f}", f"b{i}")
-    lines += _bash_call(f"cat '{PLUGIN / 'docs' / 'quoted.md'}' | head -3", "bq")
-    t = _transcript(tmp_path, lines)
-    ctx = _notice(_run(RECOVER, _payload(session_id="s-bash", transcript_path=str(t)), _env(tmp_path)))
-    for f in [*files, PLUGIN / "docs" / "quoted.md"]:
-        assert str(f) in ctx
-
-
-@needs_jq
-def test_a_relative_path_in_a_bash_read_is_resolved_against_the_working_directory(tmp_path):
-    work = tmp_path / "work"
-    lines = [
-        *_bash_call("cat plugins/odoo-ai-agents/snippets/rel.md", "r1", cwd=work),
-        *_bash_call("cat plugins/odoo-ai-agents/snippets/nocwd.md", "r2"),
-        *_bash_call(f"cd {work}/plugins/git-toolkit && head -5 skills/g/SKILL.md", "r3", cwd=tmp_path),
-        *_bash_call("cd ../other && cat snippets/up.md", "r4"),
-    ]
-    t = _transcript(tmp_path, lines)
-    ctx = _notice(_run(RECOVER, _payload(session_id="s-rel", transcript_path=str(t)), _env(tmp_path)))
-    assert f"had read: {work}/plugins/odoo-ai-agents/snippets/rel.md, {work}/plugins/git-toolkit/skills/g/SKILL.md. " in ctx
-    assert "nocwd.md" not in ctx and "up.md" not in ctx
-
-
-@needs_jq
-def test_a_bash_command_that_only_writes_lists_or_searches_a_file_does_not_list_it(tmp_path):
-    d = PLUGIN / "snippets"
-    lines = [
-        *_bash_call(f"cat {d}/failed.md", "f1", error=True),
-        *_bash_call(f"echo hi > {d}/w1.md", "w1"),
-        *_bash_call(f"cat {d}/src.md > {d}/w2.md", "w2"),
-        *_bash_call(f"cat <<EOF >> {d}/w3.md\ntext\nEOF", "w3"),
-        *_bash_call(f"sed -n -i s/a/b/p {d}/e1.md", "e1"),
-        *_bash_call(f"ls {d}/l1.md; wc -c {d}/l2.md; grep -l x {d}/l3.md; git add {d}/l4.md", "l1"),
-        *_bash_call(f"cat $ROOT/plugins/odoo-ai-agents/snippets/v1.md {d}/g*.md \"{d}/sp ace.md\"", "v1",
-                    cwd=tmp_path),
-        *_bash_call(f"python3 -c 'open(\"{d}/py.md\")'", "py"),
-    ]
-    t = _transcript(tmp_path, lines)
-    ctx = _notice(_run(RECOVER, _payload(session_id="s-nobash", transcript_path=str(t)), _env(tmp_path)))
-    assert ctx == f"{HEAD} Plugin instruction files this session had read: {d}/src.md. Read one again before the next step it governs. {TAIL}"
-
-
-@needs_jq
-def test_the_file_list_is_capped_to_the_most_recent_and_the_notice_stays_under_the_cut(tmp_path):
-    t = _transcript(tmp_path, _reads(*[PLUGIN / "snippets" / f"s{i}.md" for i in range(300)]))
-    ctx = _notice(_run(RECOVER, _payload(session_id="s-big", transcript_path=str(t)), _env(tmp_path)))
-    assert "s299.md" in ctx and "s279.md" not in ctx and "s280.md" in ctx
-    assert ctx.count("snippets/s") == 20
+def test_many_skills_keep_the_earliest_and_the_most_recent_in_order_under_the_cut(tmp_path):
+    spawners, _ = _registry_split()
+    names = [f"odoo-ai-agents:{n}" for n in spawners[:12]]
+    t = _transcript(tmp_path, [x for i, n in enumerate(names) for x in _skill_call(n, f"s{i}")])
+    ctx = _notice(_run(RECOVER, _payload(session_id="s-many", transcript_path=str(t)), _env(tmp_path)))
+    named = _named_skills(ctx)
+    assert 3 <= len(named) < len(names)
+    assert named[0] == names[0] and named[-1] == names[-1], "the first and the latest invocation both survive"
+    assert named == [n for n in names if n in named], "order of first invocation is kept"
 
 
 @needs_jq
@@ -321,22 +284,24 @@ def test_a_run_file_without_autonomy_leaves_that_part_of_the_sentence_out(tmp_pa
 
 
 @needs_jq
-def test_files_and_run_are_both_named_and_the_skill_of_the_node_is_not_asked_for_again(tmp_path):
+def test_skills_then_run_then_the_tail_in_that_order(tmp_path):
     rf, run_lines = _owned_run(tmp_path, cursor="n2", approach="odoo-code-reviewer", kind="agent",
                                autonomy="auto")
-    f = PLUGIN / "snippets" / "planning-gate-contract.md"
-    t = _transcript(tmp_path, [_skill_call("odoo-ai-agents:odoo-coding", "a"), *_reads(f), *run_lines])
+    spawners, _ = _registry_split()
+    skill = f"odoo-ai-agents:{spawners[0]}"
+    t = _transcript(tmp_path, [*_skill_call(skill, "a"), *run_lines])
     env = _env(tmp_path, ODOO_AI_WORKTREE_DIR=str(tmp_path / "isolate"))
     ctx = _notice(_run(RECOVER, _payload(session_id="s-both", transcript_path=str(t), cwd=str(tmp_path)), env))
-    assert ctx == (f"{HEAD} Plugin instruction files this session had read: {f}. Read one again before the "
-                   f"next step it governs. Run in progress: r42 at {rf}, node n2 (odoo-code-reviewer), "
-                   f"autonomy auto - read the run file before the next step. {TAIL}")
+    assert _named_skills(ctx) == [skill]
+    run = f"Run in progress: r42 at {rf}, node n2 (odoo-code-reviewer), autonomy auto - read the run file before the next step."
+    assert ctx.index(SKILLS_PREFIX) < ctx.index(run) < ctx.index(TAIL)
+    assert ctx == f"{HEAD} {SKILLS_PREFIX}{skill}.{SKILLS_SUFFIX} {run} {TAIL}"
 
 
 @needs_jq
 def test_a_run_another_session_wrote_is_not_named(tmp_path):
     _, _ = _owned_run(tmp_path, autonomy="unattended")
-    t = _transcript(tmp_path, [_skill_call("odoo-ai-agents:odoo-coding", "a")])
+    t = _transcript(tmp_path, _skill_call("odoo-ai-agents:odoo-coding", "a"))
     env = _env(tmp_path, ODOO_AI_WORKTREE_DIR=str(tmp_path / "isolate"))
     ctx = _notice(_run(RECOVER, _payload(session_id="s-other", transcript_path=str(t), cwd=str(tmp_path)), env))
     assert "Run in progress" not in ctx and "autonomy" not in ctx
@@ -344,38 +309,64 @@ def test_a_run_another_session_wrote_is_not_named(tmp_path):
 
 # --------------------------------------------------------------------------- steering + state file
 
+def _steer_payload(session, t, cwd):
+    return json.dumps({"hook_event_name": "PreCompact", "trigger": "auto", "custom_instructions": "",
+                       "session_id": session, "transcript_path": str(t), "cwd": str(cwd)})
+
+
 @needs_jq
-def test_steering_prints_the_instruction_and_records_what_recovery_reads(tmp_path):
+def test_steering_prints_the_ethos_section_and_records_what_recovery_reads(tmp_path):
     rf, run_lines = _owned_run(tmp_path, autonomy="unattended")
-    f = PLUGIN / "snippets" / "dispatch-brief.md"
-    t = _transcript(tmp_path, [*_reads(f), *run_lines])
+    spawners, _ = _registry_split()
+    skill = f"odoo-ai-agents:{spawners[0]}"
+    t = _transcript(tmp_path, [*_skill_call(skill, "a"), *run_lines])
     env = _env(tmp_path, ODOO_AI_WORKTREE_DIR=str(tmp_path / "isolate"))
-    pre = json.dumps({"hook_event_name": "PreCompact", "trigger": "auto", "custom_instructions": "",
-                      "session_id": "s-steer", "transcript_path": str(t), "cwd": str(tmp_path)})
-    r = _run(STEER, pre, env)
+    r = _run(STEER, _steer_payload("s-steer", t, tmp_path), env)
     assert r.returncode == 0
-    assert r.stdout.startswith("[odoo-ai-agents] Keep in the summary:")
-    assert len(r.stdout) < HARNESS_CUT
+    assert r.stdout.rstrip("\n") == _ethos_section() and len(r.stdout) < HARNESS_CUT
     state = json.loads((tmp_path / "state" / "compaction" / "s-steer.json").read_text(encoding="utf-8"))
-    assert state["files"] == [str(f)]
+    assert state["skills"] == [skill]
     assert state["run"] == {"id": "r42", "path": str(rf), "cursor": "n2",
                             "approach": "odoo-test-writing", "autonomy": "unattended"}
-    assert "skills" not in state
+    assert "files" not in state
 
     # The transcript is gone by the time recovery runs: the state file alone carries the facts.
     t.unlink()
     ctx = _notice(_run(RECOVER, _payload(session_id="s-steer", transcript_path=str(t), cwd=str(tmp_path)), env))
-    assert f"had read: {f}. " in ctx
+    assert _named_skills(ctx) == [skill]
     assert f"Run in progress: r42 at {rf}, node n2 (odoo-test-writing), autonomy unattended" in ctx
 
 
+def test_the_steering_text_is_read_from_the_ethos_file_when_the_hook_runs(tmp_path):
+    body = "Keep the quoted limits.\nDrop the rest."
+    root = _plugin_root_with(tmp_path, ethos_text=(
+        "# Ethos\n\n## 1. Earlier section\n\ntext\n\n## Compact Instructions\n\n" + body + "\n"))
+    r = _run(STEER, json.dumps({"session_id": "s-ethos"}), _env(tmp_path, CLAUDE_PLUGIN_ROOT=str(root)))
+    assert r.returncode == 0 and r.stdout == body + "\n"
+    # A section followed by another heading or a rule ends there.
+    root2 = _plugin_root_with(tmp_path / "two", ethos_text=(
+        "## Compact Instructions\n\nonly this\n\n---\n\nnot this\n"))
+    r = _run(STEER, json.dumps({}), _env(tmp_path, CLAUDE_PLUGIN_ROOT=str(root2)))
+    assert r.stdout == "only this\n"
+
+
+@pytest.mark.parametrize("ethos_text", [None, "# Ethos\n\n## Another section\n\ntext\n"])
+def test_steering_without_a_section_prints_nothing_and_never_fails(tmp_path, ethos_text):
+    root = _plugin_root_with(tmp_path, ethos_text=ethos_text)
+    r = _run(STEER, json.dumps({"session_id": "s-none"}), _env(tmp_path, CLAUDE_PLUGIN_ROOT=str(root)))
+    assert r.returncode == 0 and r.stdout == ""
+
+
 @needs_jq
-def test_the_recorded_file_list_is_capped_to_the_most_recent(tmp_path):
-    t = _transcript(tmp_path, _reads(*[PLUGIN / "snippets" / f"s{i}.md" for i in range(300)]))
-    pre = json.dumps({"session_id": "s-cap", "transcript_path": str(t), "cwd": str(tmp_path)})
-    assert _run(STEER, pre, _env(tmp_path)).returncode == 0
+def test_the_recorded_skill_list_is_capped_keeping_the_earliest_and_the_most_recent(tmp_path):
+    spawners, _ = _registry_split()
+    names = [f"odoo-ai-agents:{n}" for n in spawners[:12]]
+    t = _transcript(tmp_path, [x for i, n in enumerate(names) for x in _skill_call(n, f"s{i}")])
+    assert _run(STEER, _steer_payload("s-cap", t, tmp_path), _env(tmp_path)).returncode == 0
     state = json.loads((tmp_path / "state" / "compaction" / "s-cap.json").read_text(encoding="utf-8"))
-    assert state["files"] == [str(PLUGIN / "snippets" / f"s{i}.md") for i in range(280, 300)]
+    kept = state["skills"]
+    assert 3 <= len(kept) < len(names) and kept[0] == names[0] and kept[-1] == names[-1]
+    assert kept == [n for n in names if n in kept]
 
 
 @needs_jq
@@ -383,21 +374,34 @@ def test_a_corrupt_state_file_falls_back_to_the_transcript(tmp_path):
     d = tmp_path / "state" / "compaction"
     d.mkdir(parents=True)
     (d / "s-bad.json").write_text("{broken", encoding="utf-8")
-    f = PLUGIN / "docs" / "authoring-skills-and-agents.md"
-    t = _transcript(tmp_path, _reads(f))
+    spawners, _ = _registry_split()
+    skill = f"odoo-ai-agents:{spawners[0]}"
+    t = _transcript(tmp_path, _skill_call(skill, "a"))
     ctx = _notice(_run(RECOVER, _payload(session_id="s-bad", transcript_path=str(t)), _env(tmp_path)))
-    assert f"had read: {f}. " in ctx
+    assert _named_skills(ctx) == [skill]
 
 
 @needs_jq
 def test_a_state_file_from_an_older_plugin_version_still_reads(tmp_path):
     d = tmp_path / "state" / "compaction"
     d.mkdir(parents=True)
-    (d / "s-old.json").write_text(json.dumps({"skills": ["odoo-ai-agents:odoo-coding"], "run": {
+    (d / "s-old.json").write_text(json.dumps({"files": ["/x/snippets/a.md", "/x/docs/b.md"], "run": {
         "id": "r1", "path": "/x/run-r1.json", "cursor": "n1", "approach": "a", "skill": "odoo-ai-agents:a"}}),
         encoding="utf-8")
     ctx = _notice(_run(RECOVER, _payload(session_id="s-old"), _env(tmp_path)))
     assert ctx == f"{HEAD} Run in progress: r1 at /x/run-r1.json, node n1 (a) - read the run file before the next step. {TAIL}"
+    assert "a.md" not in ctx and "b.md" not in ctx
+
+
+@needs_jq
+def test_a_state_file_with_odd_skill_entries_names_only_well_formed_names(tmp_path):
+    d = tmp_path / "state" / "compaction"
+    d.mkdir(parents=True)
+    (d / "s-odd.json").write_text(json.dumps({"skills": [
+        "odoo-ai-agents:odoo-coding", 7, None, "has space", "x" * 300, "git-toolkit:git-ops"], "run": None}),
+        encoding="utf-8")
+    ctx = _notice(_run(RECOVER, _payload(session_id="s-odd"), _env(tmp_path)))
+    assert _named_skills(ctx) == ["odoo-ai-agents:odoo-coding", "git-toolkit:git-ops"]
 
 
 @pytest.mark.parametrize("pre", [
@@ -408,7 +412,7 @@ def test_a_state_file_from_an_older_plugin_version_still_reads(tmp_path):
 def test_steering_never_fails_and_always_prints_the_instruction(pre, tmp_path):
     r = _run(STEER, pre, _env(tmp_path))
     assert r.returncode == 0
-    assert r.stdout.startswith("[odoo-ai-agents] Keep in the summary:")
+    assert r.stdout.rstrip("\n") == _ethos_section()
     assert not (tmp_path / "escape.json").exists()
 
 
@@ -417,7 +421,7 @@ def test_steering_survives_an_unwritable_state_root(tmp_path):
     blocker.write_text("x", encoding="utf-8")
     env = _env(tmp_path, ODOO_AI_HOME=str(blocker / "sub"))
     r = _run(STEER, json.dumps({"session_id": "s-ro"}), env)
-    assert r.returncode == 0 and r.stdout.startswith("[odoo-ai-agents] Keep in the summary:")
+    assert r.returncode == 0 and r.stdout.rstrip("\n") == _ethos_section()
 
 
 # --------------------------------------------------------------------------- without jq
@@ -439,5 +443,5 @@ def test_without_jq_the_notice_is_the_static_text_and_steering_still_prints(tmp_
     assert r.stdout.strip() == f"{HEAD} {TAIL}" and not r.stdout.lstrip().startswith("{")
     assert _run(RECOVER, _payload("startup"), env).stdout == ""
     s = _run(STEER, json.dumps({"session_id": "s1"}), env)
-    assert s.returncode == 0 and s.stdout.startswith("[odoo-ai-agents] Keep in the summary:")
+    assert s.returncode == 0 and s.stdout.rstrip("\n") == _ethos_section()
     assert not (tmp_path / "state").exists()
