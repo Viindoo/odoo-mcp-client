@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [8.18.4] - 2026-12-21
+
+### Fixed
+
+- After a context compaction the notice names the subagent-launching skills the session invoked,
+  earliest first, so the skill running the work is invoked again when Claude Code did not
+  re-attach it; it no longer lists instruction files to read again.
+- The summarizer's instructions are the section "Compact Instructions" of `ODOO-AI-ETHOS.md`,
+  which Claude Code reads from CLAUDE.md content at every compaction; the PreCompact hook prints
+  the same section.
+- The brief reminder adds the "Family deltas" row of the agent being launched, and each text is
+  said once per context window when several agents are launched in one turn.
+
 ## [8.18.3] - 2026-12-21
 
 ### Fixed
