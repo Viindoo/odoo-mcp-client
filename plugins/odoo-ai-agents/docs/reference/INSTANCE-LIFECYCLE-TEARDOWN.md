@@ -37,7 +37,7 @@ restate the contract's ownership matrix or DONE-gate wording.**
   recycling belongs to a bystander and is left alone while the lease is still reclaimed. Verb
   reference: `INSTANCE-ALLOCATION-API.md` §6.
 - **`server_pid` on the handle.** The instance handle a listening instance returns carries
-  `server_pid` - the server's process-group id under `setsid`, bound onto the lease inside
+  `server_pid` - the server's pid, which is also its process-group id, bound onto the lease inside
   `instance_serve` (`50-instance-spinup.sh`); null for a build, which exits on its own and is
   deliberately not bound. Field definition: `snippets/instance-handle-contract.md`.
 

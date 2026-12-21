@@ -64,7 +64,10 @@ _STATIC_PREFIXES=(
 )
 
 PREFIXES=()
-mapfile -t PREFIXES < <(python3 "$SCRIPT_DIR/../lib/browser_prefixes.py" prefixes 2>/dev/null) || true
+# One prefix per line; read in a loop, `mapfile` being bash 4+ (macOS ships bash 3.2).
+while IFS= read -r _prefix_line; do
+    PREFIXES+=("$_prefix_line")
+done < <(python3 "$SCRIPT_DIR/../lib/browser_prefixes.py" prefixes 2>/dev/null || true)
 if [[ "${#PREFIXES[@]}" -eq 0 ]]; then
     PREFIXES=("${_STATIC_PREFIXES[@]}")
 fi

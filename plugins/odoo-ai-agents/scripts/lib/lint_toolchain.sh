@@ -237,8 +237,10 @@ _lt_unique_suffix() {
         _us_clash="$(_lt_split_csv "$_us_others" | while IFS= read -r _us_o; do
             _us_o="${_us_o%/}"
             [ "$_us_o" = "$_us_path" ] && continue
+            # Opening parenthesis on the pattern: bash 3.2 cannot parse a bare `)` of a case
+            # arm inside a command substitution.
             case "$_us_o" in
-                "$_us_suf"|*/"$_us_suf") echo y; break ;;
+                ("$_us_suf"|*/"$_us_suf") echo y; break ;;
             esac
         done)"
         if [ -z "$_us_clash" ]; then printf '%s' "$_us_suf"; return 0; fi

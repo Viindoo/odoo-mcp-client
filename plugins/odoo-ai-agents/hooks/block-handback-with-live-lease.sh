@@ -69,6 +69,7 @@ if [[ -z "$TRANSCRIPT" ]]; then
   _pass
 fi
 
+_tl_prepare "$TRANSCRIPT" "${_LEASE_VIEWS[@]}" || true
 OWN_TOKENS="$(_lease_held_tokens "$TRANSCRIPT")"
 [[ -n "$OWN_TOKENS" ]] || _pass   # holds nothing: a pure consumer, whatever it quotes
 

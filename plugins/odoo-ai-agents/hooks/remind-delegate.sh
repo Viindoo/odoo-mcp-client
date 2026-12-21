@@ -81,7 +81,9 @@ fi
 # interpreter's quoted program: ['git','status'], "git", "status", os.system("git status").
 # Residual: a command built at run time, or run by a program this scan does not know takes a command
 # as its argument, is not seen. This only decides whether to REMIND; it never blocks.
-_GITCMD_AWK=$(cat <<'AWK'
+# The program is read into the variable, not captured with `$(cat <<...)`: bash 3.2 (macOS) cannot parse
+# a here-document whose body holds an unbalanced quote inside a command substitution.
+IFS= read -r -d '' _GITCMD_AWK <<'AWK' || true
 function isw(c) { return c == " " || c == "\t" }
 function unq(w) { gsub(/'/, "", w); gsub(/"/, "", w); gsub(/\\/, "", w); return w }
 function outer(w,   q) {
@@ -165,7 +167,6 @@ function followed(s, i, n,   j) {
   }
 }
 AWK
-)
 
 # _runs_git <command> [depth]: 0 when the command runs git. Strings the awk hands back ("N:...": a
 # substitution, a `sh -c` program) are rescanned as commands of their own, a few levels deep.

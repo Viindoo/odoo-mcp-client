@@ -209,9 +209,11 @@ def _preflight(pkg, tmp_path, *args, env_extra=None, pgpass_lines=None):
 
     PGPASSFILE always points inside tmp_path, so the developer's own ~/.pgpass can
     never decide the verdict, and ODOO_PG_PASSWORD is cleared unless a test sets
-    it deliberately.
+    it deliberately. The locale variables are cleared the same way, so a test that
+    says LC_ALL was not set beforehand runs with it unset whatever the runner exports.
     """
-    env = dict(os.environ)
+    env = {k: v for k, v in os.environ.items()
+           if not (k in ("LANG", "LANGUAGE") or k.startswith("LC_"))}
     env.pop("PYTHONPATH", None)
     env.pop("ODOO_PG_PASSWORD", None)
     env["PYTHONPATH"] = str(pkg)

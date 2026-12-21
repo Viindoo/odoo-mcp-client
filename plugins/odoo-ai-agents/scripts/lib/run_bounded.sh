@@ -28,11 +28,13 @@
 #     assumed), <cmd> runs in its own transient scope: MemoryMax=<cap>, no swap. A memory kill ends
 #     <cmd> with SIGKILL, so the caller sees status 137 and keeps running. <cmd> keeps its process
 #     group and session, so signalling its group still reaches it.
-#   - Elsewhere (macOS, containers, no user manager, cgroup v1) <cmd> gets an address-space limit
-#     (`ulimit -Sv`). That limit is PER PROCESS (a child tree can add up to N times the cap) and
-#     measures address space, not resident memory; hitting it makes an allocation FAIL inside <cmd>
-#     (MemoryError, malloc failure) - an ordinary non-zero exit, not a signal. --scope-only skips
-#     that fallback: with no usable scope <cmd> runs uncapped.
+#   - Elsewhere (containers, no user manager, cgroup v1, macOS) <cmd> is started under an
+#     address-space limit (`ulimit -Sv`, a failure to set it ignored). That limit is PER PROCESS (a
+#     child tree can add up to N times the cap) and measures address space, not resident memory.
+#     Where the kernel enforces it (Linux), hitting it makes an allocation FAIL inside <cmd>
+#     (MemoryError, malloc failure) - an ordinary non-zero exit, not a signal. On macOS a
+#     child allocates past the limit (measured): there <cmd> runs with no cap, and nothing in this
+#     launcher says so. --scope-only skips that fallback: with no usable scope <cmd> runs uncapped.
 # Exit: <cmd>'s own status; 127 when <cmd> cannot be found. stdin, stdout, stderr pass through.
 #
 # From a shell that has not sourced this file (an agent running one heavy command):

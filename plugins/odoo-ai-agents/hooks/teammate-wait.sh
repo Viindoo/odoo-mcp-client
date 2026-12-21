@@ -16,6 +16,8 @@
 # shellcheck source=../scripts/lib/run_bounded.sh
 . "${BASH_SOURCE[0]%/*}/../scripts/lib/run_bounded.sh" 2>/dev/null || true
 declare -F run_bounded >/dev/null 2>&1 || run_bounded() { shift; "$@"; }
+# shellcheck source=transcript-lines.sh
+. "${BASH_SOURCE[0]%/*}/transcript-lines.sh" 2>/dev/null || true
 
 # Returns 0 on an UNATTENDED surface - the one that leaves a stopped subagent unwoken for an agent
 # child: CLAUDE_CODE_SESSION_ATTENDED=0, or that variable unset with CLAUDE_CODE_ENTRYPOINT=sdk-cli
@@ -49,7 +51,7 @@ _tw_live_agent_rows() {
 _tw_async_launched_ids() {
   [[ -n "${1:-}" && -f "$1" ]] || return 0
   # Only a line holding the receipt text can hold a receipt: parse those, not the whole transcript.
-  grep -F 'Async agent launched successfully' -- "$1" 2>/dev/null | run_bounded 5 jq -rR '
+  _lines_with "$1" 'Async agent launched successfully' | run_bounded 5 jq -rR '
     fromjson? | .. | strings
     | select(test("Async agent launched successfully"))
     | scan("agentId: ([A-Za-z0-9_-]+)")[]' 2>/dev/null \

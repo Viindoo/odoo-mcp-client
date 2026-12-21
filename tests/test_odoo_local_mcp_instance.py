@@ -892,14 +892,20 @@ def test_a_two_port_lease_is_served_with_the_series_second_port_key_and_the_loop
 
 
 def _stale_fingerprint(pid):
-    """A well-formed `proc:<boot>:<start>` fingerprint of the SAME scheme and boot as `pid`'s real
+    """A well-formed fingerprint of the SAME scheme (and, on Linux, the same boot) as `pid`'s real
     one, but a start time that provably does not match it - so `fp_verdict` proves a MISMATCH,
     never merely "unknown" (which would prove nothing either way)."""
     real = session_anchor.fingerprint(pid)
-    assert real and real.startswith("proc:"), "test needs the proc: scheme (Linux)"
-    boot, _sep, start = real[len("proc:"):].rpartition(":")
-    assert boot and start
-    return "proc:%s:%s" % (boot, str(int(start) + 1))
+    assert real, "this host cannot fingerprint a process"
+    if real.startswith("ps:"):
+        stale = "ps:Thu Jan  1 00:00:00 1970"
+    else:
+        assert real.startswith("proc:"), real
+        boot, _sep, start = real[len("proc:"):].rpartition(":")
+        assert boot and start
+        stale = "proc:%s:%s" % (boot, str(int(start) + 1))
+    assert session_anchor.fp_verdict(stale, pid) == "mismatch"
+    return stale
 
 
 # --------------------------------------------------------------------------- #

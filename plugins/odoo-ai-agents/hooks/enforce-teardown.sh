@@ -134,12 +134,23 @@ TRANSCRIPT="$(_hook_transcript "$INPUT")"
 # match, and the JSON parse runs over those few lines instead of the whole transcript - on Stop
 # the whole session, tens of MB on a long one, where a full parse outruns the hook's timeout and
 # the harness cancels the hook before its advisory runs. Case-insensitive, as the counts below are.
+BROWSER_KEYS=(__new_page __close_page __navigate_page __browser_ __record_page __stop_recording)
+# A subagent's stop asks the lease and report questions below too: all of them in one read.
+[[ "$EVENT" == "SubagentStop" ]] && _tl_prepare "$TRANSCRIPT" --view browser lines -i "${BROWSER_KEYS[@]}" \
+  "${_LEASE_VIEWS[@]}" --view dispatch calls "${_DISPATCH_QUERY[@]}"
+BROWSER_LINES="$(_tl_view browser "$TRANSCRIPT" || _lines_with -i "$TRANSCRIPT" "${BROWSER_KEYS[@]}" || true)"
 _browser_lines() {
-  grep -i -E '__(new_page|close_page|navigate_page|browser_|record_page|stop_recording)' -- "$TRANSCRIPT" 2>/dev/null || true
+  if [[ -n "$BROWSER_LINES" ]]; then printf '%s\n' "$BROWSER_LINES"; fi
 }
-NORM="$(_assistant_signals <(_browser_lines))"
+NORM=""
+[[ -n "$BROWSER_LINES" ]] && NORM="$(_assistant_signals <(_browser_lines))"
 
-_cnt() { printf '%s\n' "$NORM" | grep -ciE "$1" 2>/dev/null | tr -d '[:space:]' || true; }
+# No browser call at all is the usual case: it is counted without starting a process.
+_cnt() {
+  local n=0
+  [[ -n "$NORM" ]] && n="$(printf '%s\n' "$NORM" | grep -ciE "$1" 2>/dev/null || true)"
+  printf '%s' "${n//[[:space:]]/}"
+}
 
 # --- Browser matcher (SUFFIX-keyed across ALL prefix namespaces) -----------------------------
 # Names look like mcp__chrome-devtools__new_page / mcp__chrome-devtools-headed__new_page /
@@ -157,7 +168,8 @@ NEW_PAGE=$(_cnt $'^CALL\t[^\t]*__new_page\t')
 CLOSE_PAGE=$(_cnt $'^CALL\t[^\t]*__close_page\t')
 CD_NAVIGATE=$(_cnt $'^CALL\t[^\t]*__navigate_page\t')
 CD_DRIVE=$(( NEW_PAGE + CD_NAVIGATE ))
-CD_PAGE_CALLS="$(_chrome_page_calls <(_browser_lines))"
+CD_PAGE_CALLS=""
+[[ "$NEW_PAGE$CLOSE_PAGE$CD_NAVIGATE" == "000" ]] || CD_PAGE_CALLS="$(_chrome_page_calls <(_browser_lines))"
 # The LAST new_page / navigate_page call: "<pageId>\t<url>". When it carries no pageId, its url is
 # the one fallback signal for the page it left behind.
 CD_LAST_DRIVE="$(printf '%s\n' "$CD_PAGE_CALLS" | awk -F'\t' '$1 == "new_page" || $1 == "navigate_page" { last = $2 "\t" $3 } END { printf "%s", last }' 2>/dev/null || true)"

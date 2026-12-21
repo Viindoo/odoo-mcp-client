@@ -1,6 +1,7 @@
 """A `test` run whose odoo-bin lingers after Odoo's shutdown line is ended and judged from the log."""
 
 import os
+import shutil
 import textwrap
 import time
 from pathlib import Path
@@ -21,7 +22,7 @@ def _summary(failed: int) -> str:
     )
 
 
-def _run_test_verb(tmp_path: Path, tail: str, failed: int, grace: str = "1"):
+def _run_test_verb(tmp_path: Path, tail: str, failed: int, grace: str = "1", path_first: Path | None = None):
     pidfile = tmp_path / "odoo.pid"
     out = textwrap.dedent(f"""\
         echo $$ > "{pidfile}"
@@ -37,6 +38,8 @@ def _run_test_verb(tmp_path: Path, tail: str, failed: int, grace: str = "1"):
     env = _base_env(tmp_path)
     env["ODOO_BIN"] = str(fake_bin)
     env["ODOO_AI_TEST_SHUTDOWN_GRACE"] = grace
+    if path_first is not None:
+        env["PATH"] = os.pathsep.join([str(path_first), env["PATH"]])
     started = time.monotonic()
     res = _run("test", "--db", "testdb", "--python", str(fake_py), "--addons", str(addons),
                "--modules", "sale", env=env, timeout=25)
@@ -72,6 +75,21 @@ def test_the_shutdown_line_is_found_when_much_more_log_follows_it_and_a_passing_
     assert took < 15
     assert "TEST_RESULT=passed" in res.stdout, res.stdout
     assert "allocator: FORCED_EXIT_AFTER_SHUTDOWN grace=1s" in _log_text(res)
+    assert not _alive(int(pidfile.read_text()))
+
+
+@requires_bash
+def test_the_shutdown_line_is_found_where_wc_pads_its_count_with_blanks(tmp_path):
+    real_wc = shutil.which("wc")
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    wc = stubs / "wc"
+    wc.write_text(f'#!/bin/sh\nprintf "%8s\\n" "$({real_wc} "$@" | tr -d " ")"\n', encoding="utf-8")
+    wc.chmod(0o755)
+    res, took, pidfile = _run_test_verb(tmp_path, "exec sleep 600", failed=0, path_first=stubs)
+    assert took < 15
+    assert "TEST_RESULT=passed" in res.stdout, res.stdout
+    assert "allocator: FORCED_EXIT_AFTER_SHUTDOWN" in _log_text(res)
     assert not _alive(int(pidfile.read_text()))
 
 

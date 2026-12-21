@@ -425,10 +425,19 @@ def test_a_registry_that_cannot_be_read_does_not_stop_the_tunnel_and_is_left_exa
 def test_the_lease_token_is_never_on_the_command_line_of_the_supervisor_or_of_cloudflared(xclient, machine):
     lease, _pid, (cf_pid, supervisor) = _exposed_server(xclient, machine)
     for pid in (cf_pid, supervisor):
-        cmdline = Path("/proc/%d/cmdline" % pid).read_bytes().decode("utf-8", "replace")
+        cmdline = _command_line(pid)
+        assert cmdline.strip(), "premise: the command line of pid %d is readable" % pid
         assert lease["token"] not in cmdline and lease["token"][:8] not in cmdline
-    assert tunnel.token_hash(lease["token"]) in Path("/proc/%d/cmdline" % supervisor).read_text(), (
+    assert tunnel.token_hash(lease["token"]) in _command_line(supervisor), (
         "the supervisor recognises its row by the hash that names the record file")
+
+
+def _command_line(pid: int) -> str:
+    """The whole command line of `pid`: from /proc where there is one, else from `ps`."""
+    proc = Path("/proc/%d/cmdline" % pid)
+    if proc.exists():
+        return proc.read_bytes().decode("utf-8", "replace")
+    return subprocess.run(["ps", "-ww", "-o", "args=", "-p", str(pid)], capture_output=True, text=True).stdout
 
 
 def test_a_tunnel_that_died_while_its_lease_lives_is_healed_at_the_next_serve(xclient, machine):

@@ -501,8 +501,8 @@ def test_resolve_fails_closed_when_home_and_overrides_unset(tmp_path):
 
 
 # --------------------------------------------------------------------------- #
-# L1.1 - RAM-leak fix: the source-mode launch must run under `setsid` (so the
-# server is its own process-group leader and allocator.py can group-stop it),
+# L1.1 - RAM-leak fix: the source-mode launch must make the server the leader of
+# its own process group (so allocator.py can group-stop it),
 # and an --exclusive spin-up must BIND the launched pid onto the caller's lease
 # (today only shared leases recorded a pid, so an exclusive lease leaked the
 # listening server on release). Static string guards - the behavioral proof of

@@ -8,7 +8,10 @@ command and nothing else: in a transient systemd user scope (MemoryMax, no swap)
 manager can enforce one, under an address-space limit elsewhere.
 
 Real processes throughout. A test that needs a systemd user manager that enforces MemoryMax skips
-with the reason where the host has none; the fallback tests hide systemd with PATH or a stub.
+with the reason where the host has none; the fallback tests hide systemd with PATH or a stub. A
+test that needs the kernel to refuse an allocation past an address-space limit skips with the
+reason where the host accepts such a limit and ignores it (macOS); the parts of the fallback
+tests that only concern which path a launch takes run everywhere.
 """
 from __future__ import annotations
 
@@ -78,6 +81,31 @@ def _scope_enforces_memory():
 
 _SCOPE_OK, _SCOPE_WHY = _scope_enforces_memory()
 needs_scope = pytest.mark.skipif(not _SCOPE_OK, reason=_SCOPE_WHY or "systemd user scope available")
+
+
+def _address_space_limit_is_enforced():
+    """(enforced, reason): does THIS host's kernel refuse an allocation past RLIMIT_AS? Asked of a
+    child that sets the limit itself, independent of the launcher under test. macOS accepts the limit
+    and never enforces it."""
+    child = ("import resource, sys\n"
+             "try:\n"
+             "    resource.setrlimit(resource.RLIMIT_AS, (%d, %d))\n"
+             "except (AttributeError, ValueError, OSError):\n"
+             "    sys.exit(3)\n" % (CAP, CAP)) + ALLOCATE
+    try:
+        done = subprocess.run([PY, "-c", child], capture_output=True, text=True, timeout=60,
+                              stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, "the address-space probe failed to run: %s" % exc
+    if done.returncode == 0:
+        return False, "this host accepts an address-space limit and does not enforce it (a child past it was not stopped)"
+    if done.returncode == 3:
+        return False, "this host refuses to set an address-space limit"
+    return True, ""
+
+
+_AS_OK, _AS_WHY = _address_space_limit_is_enforced()
+needs_address_space_limit = pytest.mark.skipif(not _AS_OK, reason=_AS_WHY or "address-space limit enforced")
 
 
 @pytest.fixture(scope="session")
@@ -251,41 +279,67 @@ def test_without_systemd_a_child_within_the_cap_runs_and_its_exit_code_passes_th
 
 
 @posix_only
+@needs_address_space_limit
 def test_without_systemd_a_child_past_the_cap_fails_inside_itself_and_the_launcher_survives(no_systemd_path):
     done = _sourced([PY, "-c", ALLOCATE], env=_env(path=no_systemd_path))
     assert _alive_rc(done) != 0, done
     assert "allocated" not in done.stdout
 
 
-@posix_only
-def test_a_systemd_that_cannot_start_a_scope_falls_back_instead_of_failing_the_launch(tmp_path, no_systemd_path):
+def _systemd_that_fails(tmp_path, no_systemd_path):
     stub = tmp_path / "bin"
     stub.mkdir()
     (stub / "systemd-run").write_text("#!/bin/sh\necho 'Failed to connect to bus' >&2\nexit 1\n")
     (stub / "systemd-run").chmod(0o755)
-    path = os.pathsep.join([str(stub), no_systemd_path])
-    ok = _sourced(["sh", "-c", "exit 5"], env=_env(path=path))
-    assert _alive_rc(ok) == 5, ok
-    over = _sourced([PY, "-c", ALLOCATE], env=_env(path=path))
-    assert _alive_rc(over) != 0 and "allocated" not in over.stdout, over
+    return os.pathsep.join([str(stub), no_systemd_path])
 
 
 @posix_only
-def test_a_systemd_that_accepts_the_scope_but_cannot_enforce_the_cap_is_not_trusted(tmp_path, no_systemd_path):
-    """A user manager without the memory controller starts the scope and ignores MemoryMax: the
-    child would run uncapped. It must get the address-space limit instead."""
+def test_a_systemd_that_cannot_start_a_scope_still_launches_the_command(tmp_path, no_systemd_path):
+    ok = _sourced(["sh", "-c", "exit 5"], env=_env(path=_systemd_that_fails(tmp_path, no_systemd_path)))
+    assert _alive_rc(ok) == 5, ok
+
+
+@posix_only
+@needs_address_space_limit
+def test_a_systemd_that_cannot_start_a_scope_falls_back_to_the_address_space_limit(tmp_path, no_systemd_path):
+    over = _sourced([PY, "-c", ALLOCATE], env=_env(path=_systemd_that_fails(tmp_path, no_systemd_path)))
+    assert _alive_rc(over) != 0 and "allocated" not in over.stdout, over
+
+
+def _systemd_that_ignores_the_cap(tmp_path, no_systemd_path):
+    """A user manager without the memory controller: it starts the scope and drops MemoryMax. Every
+    command it is asked to run is logged."""
     stub = tmp_path / "bin"
     stub.mkdir()
+    ran = tmp_path / "systemd-run.log"
     (stub / "systemd-run").write_text(textwrap.dedent("""\
         #!/bin/bash
         while [[ "${1:-}" == -* ]]; do
             case "$1" in -p) shift 2 ;; --) shift; break ;; *) shift ;; esac
         done
+        echo "$*" >> "%s"
         exec "$@"
-        """))
+        """ % ran))
     (stub / "systemd-run").chmod(0o755)
-    env = _env(path=os.pathsep.join([str(stub), no_systemd_path]))
-    over = _sourced([PY, "-c", ALLOCATE], env=env)
+    return os.pathsep.join([str(stub), no_systemd_path]), ran
+
+
+@posix_only
+def test_a_systemd_that_accepts_the_scope_but_cannot_enforce_the_cap_is_not_trusted(tmp_path, no_systemd_path):
+    """A user manager without the memory controller starts the scope and ignores MemoryMax: the
+    command must not be handed to it, or it would run uncapped."""
+    path, ran = _systemd_that_ignores_the_cap(tmp_path, no_systemd_path)
+    done = _sourced(["sh", "-c", "exit 5"], env=_env(path=path))
+    assert _alive_rc(done) == 5, done
+    assert "exit 5" not in (ran.read_text() if ran.exists() else ""), "the command ran in the unenforcing scope"
+
+
+@posix_only
+@needs_address_space_limit
+def test_a_systemd_that_cannot_enforce_the_cap_leaves_the_child_the_address_space_limit(tmp_path, no_systemd_path):
+    path, _ran = _systemd_that_ignores_the_cap(tmp_path, no_systemd_path)
+    over = _sourced([PY, "-c", ALLOCATE], env=_env(path=path))
     assert _alive_rc(over) != 0 and "allocated" not in over.stdout, over
 
 
@@ -421,6 +475,7 @@ def test_a_build_past_the_cap_ends_with_odoo_bin_killed_alone_and_the_session_al
 
 
 @posix_only
+@needs_address_space_limit
 def test_a_build_past_the_cap_fails_without_systemd_too(world, tmp_path, no_systemd_path):
     mark = tmp_path / "allocate"
     _allocate_when_marked(world, mark)

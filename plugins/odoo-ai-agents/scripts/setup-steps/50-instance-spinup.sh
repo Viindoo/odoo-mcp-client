@@ -612,7 +612,7 @@ _identity_token_legacy() {
     # re-spun-up (same self-healing shape as the rest of this guard).
     local _idtok_paths legacy
     _addons_path_to_array _idtok_paths "$1"
-    legacy="$(IFS=':'; echo "${_idtok_paths[*]}")"
+    legacy="$(IFS=':'; echo "${_idtok_paths[*]:-}")"
     python3 -c '
 import hashlib, sys
 print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:16])
@@ -1020,7 +1020,7 @@ cmd_apply() {
     }
 
     _stop_group_local() {
-        # $1 = the setsid-launched leader pid (pgid == pid). Tear down the WHOLE
+        # $1 = the group-leader pid (pgid == pid). Tear down the WHOLE
         # process group of a FAILED spin-up - master + HTTP workers + cron +
         # gevent/longpolling + any --dev watchdog - not just the leader. Mirrors
         # allocator.py _stop_group's pattern: SIGTERM the group, wait a bounded
@@ -1409,7 +1409,7 @@ cmd_apply() {
                     && command -v pg_isready >/dev/null 2>&1; then
                 _pg_probe="pg_isready -h $db_host -U $db_user -d $db_name"
                 pg_bounded_run "$PG_MODE_PROBE_TIMEOUT" \
-                    pg_isready -h "$db_host" "${_pgr_port_args[@]}" -U "$db_user" \
+                    pg_isready -h "$db_host" ${_pgr_port_args[@]+"${_pgr_port_args[@]}"} -U "$db_user" \
                     -d "$db_name" -q 2>/dev/null || _pg_rc=$?
             elif [[ "${INST_DB_RUN_MODE:-}" == "docker" && -n "${INST_DB_CONTAINER:-}" ]] \
                     && command -v docker >/dev/null 2>&1; then
@@ -1586,7 +1586,7 @@ cmd_apply() {
                 # cleanup. Odoo omits the password from its connection entirely
                 # when db_password is unset, which is exactly what lets libpq
                 # resolve PGPASSWORD from the launch environment instead (exported
-                # immediately before setsid below). Nothing is written, so there is
+                # immediately before the launch below). Nothing is written, so there is
                 # nothing to clean up.
             } >"$conf"
             echo "  Generated conf: $conf"
@@ -1621,12 +1621,14 @@ cmd_apply() {
             if ! [[ "$_ver_major" =~ ^[0-9]+$ ]] || (( _ver_major >= 12 )); then
                 _cap_flag="--scope-only"
             fi
-            # setsid: the server becomes its OWN session/process-group leader
-            # (pgid == its own pid), so allocator.py can later stop the whole
-            # group (master + HTTP workers + cron + gevent/longpolling + any
-            # --dev=reload watchdog) in one os.killpg before dropping the DB.
+            # start_group_leader (pg_mode.sh): the server becomes the leader of its
+            # OWN process group (pgid == its own pid), so allocator.py can later
+            # stop the whole group (master + HTTP workers + cron + gevent/longpolling
+            # + any --dev=reload watchdog) in one os.killpg before dropping the DB.
             # A bare `&` would leave the server in the launching shell's group,
-            # which has no clean target to kill. `$!` is still the leader's pid.
+            # which has no clean target to kill. `$!` is the leader's pid. Its
+            # stdin is /dev/null: a background group that read the terminal would
+            # be stopped by SIGTTIN.
             # A credential in the launch environment is handed to libpq under its OWN
             # variable, for this launch only: Odoo passes no password to psycopg2
             # when db_password is unset, so libpq resolves it itself.
@@ -1639,8 +1641,11 @@ cmd_apply() {
             # builds of 55-instance-ops.sh run under, so both use one filestore).
             odoo_isolated_rc_env "$conf"
             # shellcheck disable=SC2086
-            # `capped` execs, so the pid below is the server's own and still its group's leader.
-            setsid bash "$_RUN_BOUNDED_SH" capped ${_cap_flag:+"$_cap_flag"} "$py" "$bin" -c "$conf" -d "$db_name" ${_dev_flag} >"$logf" 2>&1 &
+            # The redirections are made by the leader itself (a log that cannot be opened ends
+            # the leader alone, never this script), then `exec` hands the pid on to `capped`,
+            # which execs again: the pid below is the server's own and still its group's leader.
+            start_group_leader bash -c 'exec </dev/null >"$1" 2>&1 || exit 1; shift; exec "$@"' bash "$logf" \
+                bash "$_RUN_BOUNDED_SH" capped ${_cap_flag:+"$_cap_flag"} "$py" "$bin" -c "$conf" -d "$db_name" ${_dev_flag}
             odoo_pid=$!
             echo "  Odoo starting (pid: $odoo_pid, log: $logf)"
             # Bind the pid onto the caller's exclusive lease IMMEDIATELY - BEFORE
@@ -1679,7 +1684,7 @@ cmd_apply() {
     fi
 
     # Poll timed out - tear down what we started so we leave no orphan. The
-    # server ran under setsid (its own process group), so stop the WHOLE group
+    # server ran as the leader of its own process group, so stop the WHOLE group
     # (master + workers + gevent/cron + --dev watchdog) with SIGTERM -> bounded
     # wait -> group SIGKILL - not the old bare `kill <pid>` that left children
     # running. For an exclusive lease the pid is already bound (above), so even

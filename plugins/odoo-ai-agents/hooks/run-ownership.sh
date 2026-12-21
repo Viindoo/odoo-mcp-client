@@ -27,6 +27,9 @@
 # behaviour it had before ownership existed for "cannot tell", and never blocks on any answer.
 
 # Seconds of slack around a call's run window: timestamps are compared in whole seconds.
+# shellcheck source=transcript-lines.sh
+. "${BASH_SOURCE[0]%/*}/transcript-lines.sh" 2>/dev/null || true
+
 _RUN_OWNER_SLACK=2
 
 _run_file_mtime() {
@@ -74,7 +77,7 @@ _session_owned_runs() {
   needles="$(printf '%s\n' "$list" | tr '\t' '\n' | grep -v '^$')"
   # Only the lines naming a record can hold a call that wrote it; their tool_use ids then find the
   # result lines (which need not name the record). One "<name>\t<id>\t<call time>" row per call.
-  calls="$({ grep -F -e "$needles" -- "$transcript" 2>/dev/null || true; } \
+  calls="$({ _lines_with "$transcript" "$needles" || true; } \
     | jq -Rr --arg names "$list" '
         def ts: (.timestamp // "") | tostring | sub("\\.[0-9]+"; "") | (fromdateiso8601? // 0);
         ($names | split("\n") | map(select(length > 0) | split("\t"))) as $ns
@@ -91,7 +94,7 @@ _session_owned_runs() {
   results=""
   ids="$(printf '%s\n' "$calls" | cut -f2 | grep -v '^$' | sort -u)"
   if [[ -n "$ids" ]]; then
-    results="$({ grep -F -e "$ids" -- "$transcript" 2>/dev/null || true; } \
+    results="$({ _result_lines "$transcript" "$ids" || true; } \
       | jq -Rr '
           def ts: (.timestamp // "") | tostring | sub("\\.[0-9]+"; "") | (fromdateiso8601? // 0);
           fromjson? // empty | objects

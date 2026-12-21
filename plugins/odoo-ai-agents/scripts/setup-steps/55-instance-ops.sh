@@ -458,7 +458,7 @@ _find_odoo_bin() {
 _addons_csv_from() {
     local -a _acf_arr
     _addons_path_to_array _acf_arr "$1"
-    (IFS="$ADDONS_PATH_SEP"; echo "${_acf_arr[*]}")
+    (IFS="$ADDONS_PATH_SEP"; echo "${_acf_arr[*]:-}")
 }
 
 # ---------------------------------------------------------------------------
@@ -2419,10 +2419,10 @@ cmd_init() {
             -d "$arg_db" \
             -i "$arg_modules" \
             --addons-path "$addons_csv" \
-            "${DB_CONN_ARGS[@]}" \
-            "${HTTP_PORT_ARGS[@]}" \
+            ${DB_CONN_ARGS[@]+"${DB_CONN_ARGS[@]}"} \
+            ${HTTP_PORT_ARGS[@]+"${HTTP_PORT_ARGS[@]}"} \
             --unaccent \
-            "${BUILD_FACT_ARGS[@]}" \
+            ${BUILD_FACT_ARGS[@]+"${BUILD_FACT_ARGS[@]}"} \
             --stop-after-init \
             --log-level="$_DEFAULT_LOG_LEVEL" \
             --log-handler="${log_ns}.modules.loading:INFO" \
@@ -2539,10 +2539,10 @@ cmd_update() {
             -d "$arg_db" \
             -u "$arg_modules" \
             --addons-path "$addons_csv" \
-            "${DB_CONN_ARGS[@]}" \
-            "${HTTP_PORT_ARGS[@]}" \
+            ${DB_CONN_ARGS[@]+"${DB_CONN_ARGS[@]}"} \
+            ${HTTP_PORT_ARGS[@]+"${HTTP_PORT_ARGS[@]}"} \
             --unaccent \
-            "${BUILD_FACT_ARGS[@]}" \
+            ${BUILD_FACT_ARGS[@]+"${BUILD_FACT_ARGS[@]}"} \
             --stop-after-init \
             --log-level="$_DEFAULT_LOG_LEVEL" \
             --log-handler="${log_ns}.modules.loading:INFO" \
@@ -2662,6 +2662,7 @@ cmd_test() {
     [[ "$_grace" =~ ^[0-9]+$ ]] || _grace=60
     local _log_start
     _log_start="$(wc -c <"$logf" 2>/dev/null || true)"
+    _log_start="${_log_start//[[:space:]]/}"  # BSD wc pads the count with blanks
     [[ "$_log_start" =~ ^[0-9]+$ ]] || _log_start=0
     local _odoo_pid _shutdown_at="" _forced=0 _i _scan_from="$_log_start" _size
     # shellcheck disable=SC2086
@@ -2705,12 +2706,12 @@ cmd_test() {
             -d "$arg_db" \
             "$mode_flag" "$arg_modules" \
             --addons-path "$addons_csv" \
-            "${DB_CONN_ARGS[@]}" \
-            "${HTTP_PORT_ARGS[@]}" \
+            ${DB_CONN_ARGS[@]+"${DB_CONN_ARGS[@]}"} \
+            ${HTTP_PORT_ARGS[@]+"${HTTP_PORT_ARGS[@]}"} \
             --unaccent \
-            "${BUILD_FACT_ARGS[@]}" \
+            ${BUILD_FACT_ARGS[@]+"${BUILD_FACT_ARGS[@]}"} \
             --test-enable \
-            "${test_tags_args[@]}" \
+            ${test_tags_args[@]+"${test_tags_args[@]}"} \
             --stop-after-init \
             "${log_flag_args[@]}" \
             --limit-memory-hard="$_lim_bytes" \
@@ -2728,6 +2729,7 @@ cmd_test() {
             # pipefail is off inside the subshell: grep -q stops reading at the
             # first match, and the SIGPIPE that leaves upstream is not a miss.
             _size="$(wc -c <"$logf" 2>/dev/null || true)"
+            _size="${_size//[[:space:]]/}"
             [[ "$_size" =~ ^[0-9]+$ ]] || _size="$_scan_from"
             if (( _size > _scan_from )) \
                 && ( set +o pipefail; tail -c "+$((_scan_from + 1))" "$logf" 2>/dev/null \
@@ -2854,7 +2856,7 @@ _i18n_cleanup() {
 
 _i18n_target_for() {
     local module="$1" entry
-    for entry in "${arg_targets[@]}"; do
+    for entry in ${arg_targets[@]+"${arg_targets[@]}"}; do
         if [[ "${entry%%=*}" == "$module" ]]; then
             printf '%s\n' "${entry#*=}"
             return 0
@@ -2906,7 +2908,7 @@ _i18n_export_one() {
     local -a argv
     if [[ "$ODOO_I18N_FORM" == "server" ]]; then
         argv=("$arg_python" "$odoo_bin" -c "$i18n_conf" -d "$arg_db" --addons-path "$addons_csv"
-              "${DB_CONN_ARGS[@]}" --log-level=info)
+              ${DB_CONN_ARGS[@]+"${DB_CONN_ARGS[@]}"} --log-level=info)
         [[ -n "$arg_load" ]] && argv+=("--load=${arg_load}")
         argv+=("${ODOO_I18N_MODULES_FLAG}=${module}")
         [[ -n "$code" ]] && argv+=("${ODOO_I18N_LANGUAGE_FLAG}=${code}")
@@ -3042,7 +3044,7 @@ cmd_i18n_export() {
     fi
     local -a isos=()
     local code line iso
-    for code in "${languages[@]}"; do
+    for code in ${languages[@]+"${languages[@]}"}; do
         line="$(grep -F "LANG=${code} " <<<"$state_out" | head -n 1 || true)"
         if [[ -z "$line" || "$line" != *" ACTIVE=1" ]]; then
             missing+=("$code")
