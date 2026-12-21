@@ -10,7 +10,7 @@ AFTER the adapt code exists.
 
 Invoke adapt mode (not `change` mode) when:
 - The input is an existing test file path or diff from a source version
-- The brief carries `MODE: adapt` with `SOURCE TESTS` (a forward-port or rebase node, reached
+- The brief carries `MODE: adapt` with `SOURCE TESTS` (a forward-port, rebase or series-upgrade node, reached
   through `odoo-coding` -> `odoo-coder` -> `odoo-test-writer`)
 - The user explicitly requests "translate tests from vX to vY" or "forward tests for this commit"
 
@@ -61,7 +61,10 @@ different internal mechanism, should this assertion still pass?" - YES = INTENT,
 Applies to a module that is installable on the target before the merge - its manifest there has
 `installable` true or no `installable` key (`installable_false: no`,
 `${CLAUDE_PLUGIN_ROOT}/snippets/fp-installable-false.md`). A module that is not installable there
-keeps the forwarded tests as they are.
+keeps the forwarded tests as they are. In a series upgrade the module's own tests are the source
+tests: each is compared the same way with the tests of the modules it depends on at the target,
+then rewritten to its business rule or deleted
+(`${CLAUDE_PLUGIN_ROOT}/snippets/upg-conventions.md` § Convention 0).
 
 For each INTENT test, Python, JS or tour, look for tests the target held before the merge that
 guard the same business rule: the module's own tests and the tests of the modules it depends on

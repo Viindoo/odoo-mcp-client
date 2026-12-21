@@ -33,7 +33,8 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/_shared/debug-method.md` (the loop), `${CLAUD
 OSM unreachable: `${CLAUDE_PLUGIN_ROOT}/snippets/disk-fallback-protocol.md`.
 
 1. **Reproduce.** The smallest input or state that triggers the symptom every time; record the
-   recipe.
+   recipe. A wrong result with no error: name the configurations that can produce it and class
+   the cause (`${CLAUDE_PLUGIN_ROOT}/snippets/configuration-before-code.md` § 2).
 2. **Observe.** Read the full traceback from the bottom: the last line is the exception. Make a
    value observable instead of assuming it, and ground every claim about a model, field, method,
    override chain, domain or core symbol at the series (OSM outside `W`, disk inside). A WARNING
@@ -90,8 +91,8 @@ Observation: <the traceback's bottom line, the record state - the raw evidence>
 Hypothesis (falsifiable): <specific refutable cause>
 Evidence + bisect: <how the search space was halved; what localizes the cause>
 Confirm-by-toggle: <how toggling the cause makes the bug appear and disappear - or NOT YET CONFIRMED>
-Root cause: <the single proven cause, not a symptom>
-Fix location: <file · method · the coding skill for your caller to route to>
+Root cause: <the single proven cause, not a symptom> · class=<configuration|code|both|unclassified>
+Fix location: <file · method · the coding skill for your caller to route to; for a configuration cause, the setting and where it is set>
 Regression test: <the test that fails with the fix reverted: its base class and cursor contract at the series, the covering test to extend when one exists, and the real workflow that reproduced the bug (the action method, Form() for an onchange, with_user() for access) - never a seeded end state>
 Confidence: <HIGH only when the toggle was executed and observed; MEDIUM for a described toggle or an inferred location; LOW if unproven>
 grounded: <osm | hybrid | local-source | ungrounded>

@@ -43,6 +43,10 @@ not touch goes to your caller with the line quoted.
 
 A test that leaves an expected WARNING or ERROR unwrapped is a HIGH review finding.
 
+A CI that grades a build by the highest level in the database log table is not reproduced from an
+empty table: that table fills only when the server logs to the database. Measure a local run
+from its log file, or run it with that option.
+
 ## Per layer
 
 | Layer | Trigger | Wrap with | Assert |

@@ -40,7 +40,9 @@ frontend era of the series and its pitfalls) and the worklog. Read the JavaScrip
 lint or code-quality cause from a runtime state bug. `set_active_version`; OSM unreachable:
 `${CLAUDE_PLUGIN_ROOT}/snippets/disk-fallback-protocol.md`.
 
-1. **Reproduce in the browser.** Open the failing screen and trigger the symptom; record the URL,
+1. **Reproduce in the browser.** For a behaviour question (which page, which language, what the
+   editor saves), first watch how core behaves in the same flow on the same pages, then the
+   module: the code explains a cause, it does not decide what is right. Open the failing screen and trigger the symptom; record the URL,
    the user's role, the clicks and the data state. Capture, each to an absolute path under the
    evidence directory (`${CLAUDE_PLUGIN_ROOT}/snippets/state-root-resolution.md` § Where a captured artifact goes):
    the console errors and warnings (written verbatim to `console.log`), a DOM snapshot, a
@@ -101,8 +103,8 @@ Observation: <console errors, network entries, snapshot node presence, computed 
 Hypothesis (falsifiable): <specific refutable cause>
 Evidence + bisect: <how the search space was halved; which probe or lookup localized the cause>
 Confirm-by-toggle: <how toggling the cause made the bug appear and disappear - or NOT YET CONFIRMED>
-Root cause: <the single proven cause, not a symptom>
-Fix location: <file · method or selector · the coding skill for your caller to route to>
+Root cause: <the single proven cause, not a symptom> · class=<configuration|code|both|unclassified>
+Fix location: <file · method or selector · the coding skill for your caller to route to; for a configuration cause, the setting and where it is set>
 Regression test: <the test that fails with the fix reverted>
 Confidence: <HIGH only when the toggle was executed and observed; MEDIUM for a described toggle or an inferred JS/OWL location; LOW if unproven>
 grounded: <osm | hybrid | local-source | ungrounded>

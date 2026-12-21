@@ -85,7 +85,9 @@ First copy the exported `<lang>.po` next to the glossary file as `<module>-<lang
 Then, for every empty `msgstr`, apply `po-entry-semantics.md` § An empty `msgstr`: translate it,
 or leave it empty when the correct translation equals the `msgid` - decided by translating it,
 not by how technical it looks; the `msgid` is never written into a `msgstr`. Words come from the
-Round 1 policy. Only `msgstr` content changes, in Odoo's layout for that entry. Check the fuzzy
+Round 1 policy; the form comes from where the string appears (the source reference of the entry):
+a button is a verb, a field label a noun, a message a sentence, and a value the code compares is
+left as it is. Only `msgstr` content changes, in Odoo's layout for that entry. Check the fuzzy
 flag and the placeholders of each entry as you write it (§ Fuzzy and placeholders).
 
 ## Round 4 - Validate

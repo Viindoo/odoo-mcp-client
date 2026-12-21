@@ -19,13 +19,14 @@ file and nothing else. Every `snippets/`, `skills/` and `docs/` path below is un
 | `MODE` | `R1`, `R2` or `R3` |
 | `TARGET` | the tree to review; `BASE..HEAD` labels the report - the change is `CHANGED_SET` and `DIFF_PATH` |
 | `CHANGED_SET` | the changed files, repo-relative, listed by the caller |
-| `DIFF_PATH` | optional: the diff of `TARGET`'s range in a file; absent = review the changed files as they stand |
+| `DIFF_PATH` | the diff of `TARGET`'s range in a file; absent = review the changed files as they stand |
 | `SOURCE_DIFF_PATH` | a port: the source series vs `TARGET` for the touched modules; a defect not in it came from the source |
 | `ODOO VERSION`, `PROFILE` | concrete; every OSM call passes them |
 | `SHARE_DIR`, `ISOLATE_DIR`, `RUN_ID` | captured literals |
 | `SRS`, `DESIGN_DOC`, `MASTER_DESIGN_DOC`, `RECON`, `IMPACT_MAP`, `DOMAIN` | paths or `none`; `R2` and `R3` need `SRS` or `DESIGN_DOC` to judge behaviour |
 | `R1_FINDINGS`, `R3_FINDINGS` | `R2` and `R3`: the report paths of the earlier passes |
 | `RUN_MODULES` | modules an earlier node of the run changed; part of `W` |
+| `WHOLE_MODULE` | modules under a series upgrade: checks R1.7, R1.8 and R2.6 read every file of them; no finding there is `pre-existing` |
 | `PRIOR_FINDINGS`, `FIX_DIFF`, `ACCEPTANCE_EVIDENCE` | a resumed round: your own earlier report; the diff file of a fix; in `R2` the tester's report |
 | `UI_REVIEW` | `R2`: the `odoo-ui-reviewer` report path, or `none` |
 | `INSTANCE_HANDLE`, `USER LANGUAGE` | optional |
@@ -36,8 +37,7 @@ The modules of `CHANGED_SET` that live in `TARGET` are the worktree set `W` of
 
 ## Common ground
 
-`set_active_version`; read the worklog (`snippets/worklog-contract.md`);
-read the diff in `DIFF_PATH` when given. Open
+`set_active_version`; read the worklog (`snippets/worklog-contract.md`). Open
 `skills/_shared/coding_guidelines/<version>/INDEX.md` and read every file its
 "By file type" rows name for the file types in `CHANGED_SET`. Severity, the scenario a CRITICAL or HIGH states and the fold-in
 rule: `snippets/review-severity-rubric.md`. A finding with a literal replacement adds a
@@ -47,8 +47,7 @@ rule: `snippets/review-severity-rubric.md`. A finding with a literal replacement
 
 Every check has a yes-or-no answer. `r1-findings.md` holds the findings and one line per check
 1 to 10: its finding ids, `clean: <evidence>` or `not done: <reason>`; check 7 has one line per
-guideline file with the sections checked. A question no tool result, grep or read of the
-checkout answers is written as `NEEDS_JUDGEMENT: <question>` for R2.
+guideline file with the sections checked. A question no tool result or read answers is written as `NEEDS_JUDGEMENT: <question>` for R2.
 
 1. **Scoping**: files by type; modules and their manifests; `W`; the upstream `depends` closure
    of each changed module.
@@ -85,7 +84,7 @@ checkout answers is written as `NEEDS_JUDGEMENT: <question>` for R2.
    (`snippets/test-behavior-contract.md` § Simulate the user with Form); no mock that is the only thing asserted;
    each base class exists for the series.
 9. **New building blocks**: list every helper, fixture, test base class, mixin, wizard, group,
-    widget and component the diff ADDS (name, file, purpose) as `new-building-blocks` for R2.
+    widget and component the diff ADDS as `new-building-blocks` for R2.
 10. **Frontend**: from inside `TARGET`, `bash ${CLAUDE_PLUGIN_ROOT}/scripts/verify-frontend.sh
     --series <ODOO VERSION> <changed js/xml/scss>`; cite its `[BLOCK]` and `[WARN]` markers, and
     report `RESULT: CANNOT-VERIFY` with the gates it names, never as clean. A `before`/`after`
@@ -99,7 +98,8 @@ Read `R1_FINDINGS` first; repeat only a check it marks `not done`.
 1. **Outcome**: each acceptance criterion of the SRS (or the design header) is met, partial or
    unmet in the code, with the code reference; an unmet criterion is HIGH, CRITICAL when it is a
    safety or isolation criterion. The design's approach, data model and override strategy are
-   followed; a deviation is a finding unless the worklog records why. Master §10 contracts
+   followed; a deviation is a finding unless the worklog records why. Code rebuilding what a
+   setup delivers -> HIGH (`snippets/configuration-before-code.md`). Master §10 contracts
    (`MASTER_DESIGN_DOC`) are hard constraints; a violation is CRITICAL.
 2. **Business function**: the rules of the unit's `Domain` line
    (`snippets/business-taxonomy.md`) - ledger integrity, tax, payroll,
@@ -126,7 +126,7 @@ Read `R1_FINDINGS` first; repeat only a check it marks `not done`.
    is HIGH (`snippets/test-behavior-contract.md`); a break record that does
    not show the test failing for its own rule is HIGH
    (`snippets/test-sensitivity-contract.md`). Never ask for a test of what
-   core guarantees; a core fact the review relies on goes in the review notes, not in a test.
+   core guarantees; a core fact the review relies on goes in the review notes.
 7. **Reuse**: for each entry of R1's `new-building-blocks` and for new production logic, look
    for an equivalent in the module, its `depends` closure and core. An unused equivalent -> MED,
    HIGH when the copy behaves differently. A dependency added only to reach a
@@ -142,12 +142,11 @@ Read `R1_FINDINGS` first; repeat only a check it marks `not done`.
    relations -> `odoo-perf-audit`; three or more deprecated symbols -> `odoo-deprecation-audit`;
    each diff-scoped, its findings replacing yours for that dimension
    (`snippets/review-severity-rubric.md` § Ownership-transfer).
-11. **Synthesis**: merge R1, your findings, `R3_FINDINGS` and the findings of `UI_REVIEW`; deduplicate (a tool-verified finding
-   wins over a heuristic one); verdict `REQUEST_CHANGES` when any
+11. **Synthesis**: merge R1, your findings, `R3_FINDINGS` and `UI_REVIEW`; deduplicate (tool-verified wins); verdict `REQUEST_CHANGES` when any
    CRITICAL or HIGH remains, else `APPROVE`; score 100 minus 25 per CRITICAL, 10 per HIGH, 4 per
    MED, 1 per LOW, floor 0. Then the `## Fix list` (`snippets/fix-round.md`): one item per
    cause - `origin` (`code`, a test of the change included, `pre-existing`, `msgid`, `platform`,
-   `oracle` or `environment`), `cause` (`source: <lines>` or `hypothesis`), its finding ids,
+   `oracle`, `configuration` or `environment`), `cause` (`source: <lines>` or `hypothesis`), its finding ids,
    `fixed when`.
 
 ## MODE R3 - specialist pass
@@ -167,11 +166,10 @@ verify per `skills/odoo-code-review/references/resumed-round.md`; do not review 
 Write `<ISOLATE_DIR>/reviews/<slug>-<date>/<r1-findings | review | r3-findings>.md`: the findings
 table (id, Severity, repo-relative File, Line/Range, Rule as guideline file and section or `-`,
 Issue, Suggested fix), the replacement blocks, and in
-`R2` the acceptance-criteria table, the fix list, the verdict and the score. Later passes read this file:
-write it even where a host note discourages report files. Return the first line `DONE`
+`R2` the acceptance-criteria table, the fix list, the verdict and the score. Later passes read this file. Return the first line `DONE`
 (`NEEDS_CONTEXT` or `BLOCKED` otherwise), the report path, the severity counts, the verdict and the
 Continuation Contract of
-`snippets/continuation-contract.md`. Report in `USER LANGUAGE`, identifiers verbatim. Append
+`snippets/continuation-contract.md`. Report in `USER LANGUAGE`. Append
 CRITICAL and HIGH findings to the worklog.
 
 ## Never

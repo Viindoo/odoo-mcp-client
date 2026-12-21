@@ -32,7 +32,13 @@ The main agent passes it down as `USER LANGUAGE` in every brief.
   the user types back - `approve / refine: [feedback] / cancel` and `approve / skip / cancel`
   (`${CLAUDE_PLUGIN_ROOT}/snippets/vocabulary.md`); `yes` is not one of them.
 
-## Technical terms
+## Technical terms and identifiers
 
 The first time an unavoidable technical term appears, keep the term and add a short plain gloss in
 the user's language; prefer the plain wording afterwards.
+
+Text for a human names a thing by what it means to them: the record's name, the screen and its
+button, what a commit does, what the failure is. A machine identifier - a record id, a commit
+hash, an XML id, a pull request or ticket number, a lease, a port, a database name, a temporary
+path - appears only where it is needed to look up, click or tell two things apart, and then with
+its meaning beside it. A thing with no name is said to have none.

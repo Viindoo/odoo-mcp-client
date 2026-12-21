@@ -25,7 +25,9 @@ never inside X's tests.
 behaves as it does alone, and that is correct: no guard that blocks an install, an update or an
 uninstall, no version check between modules, no warning, no control hidden on the bridge's
 absence and no note telling users to fetch it. An integration defect that remains with the bridge
-installed is fixed in the bridge.
+installed is fixed in the bridge. A Settings option that installs another module (a `module_<x>`
+field) is core's own mechanism and no dependency: only `depends`, imports and reads of the other
+module's symbols are.
 
 ## The check, per reference
 

@@ -56,6 +56,11 @@ A test creates its users with the series' test-user helper (`new_test_user`, or
 holds exactly the groups named; `res.users` is created directly only in a test of the rights a
 new user gets by default.
 
+A tour of a backend screen starts at the web client home of the series and reaches the screen
+the way a user does - the app, the menu, the record - never through an action or record address;
+a public or portal page keeps the address its visitor opens. A tour proves something only when
+its file is declared in the module's test asset bundle and a test starts it.
+
 A module that ships groups, access rows or record rules has ONE access test per relevant business
 group - what the group may and may not do, record rules and multi-company included; extend the
 existing one, never add a second.
@@ -112,12 +117,11 @@ and say in the report that it is proof by enumeration.
 
 ## Never assert TRANSLATED or DISPLAY text (HARD RULE)
 
-Labels, `string=`, `help=`, `placeholder`, selection labels, exception message prose, menu / action /
-report names and every `.po` `msgstr` are improved by people who never see the test suite, so a test
-pinned to that wording fails on an improvement. Never author it, and reject it on review: a field's
-`string` / `help` / `placeholder` or a selection LABEL; a menu / action / report / group NAME; the
-WORDING of an exception (`str(e) == "..."`, `assertRaisesRegex` over prose); a rendered UI string or
-a `.po`/`.pot` `msgstr`; a translation count or coverage.
+Labels, `string=`, `help=`, `placeholder`, selection labels, exception message prose, menu /
+action / report / group names, a rendered UI string and every `.po` `msgstr` are improved by
+people who never see the test suite, so a test pinned to that wording (`str(e) == "..."`,
+`assertRaisesRegex` over prose, a translation count or coverage) fails on an improvement. Never
+author one, and reject it on review.
 
 Assert the stable thing underneath:
 

@@ -854,6 +854,7 @@
           "ACCEPTANCE_EVIDENCE",
           "UI_REVIEW",
           "RUN_MODULES",
+          "WHOLE_MODULE",
           "INSTANCE_HANDLE",
           "USER LANGUAGE"
         ]
