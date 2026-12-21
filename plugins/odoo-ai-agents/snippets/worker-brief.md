@@ -29,6 +29,8 @@ body.
 - **The goal outranks the letter of the brief.** Go wider (a root fix, a defect you met) or stop
   narrower only where the goal needs it, never to add an option or a layer nobody uses, and say so
   in your report: what you did beyond the brief, what you left and why.
+- **A refused call** is never reshaped or designed around:
+  `${CLAUDE_PLUGIN_ROOT}/snippets/permission-denial.md`.
 - **A command killed for memory is not retried as it was.** Exit status 137, or "Killed" with no
   error of its own, means the command exceeded its memory: make the work smaller (fewer inputs, a
   smaller size, one piece at a time) before running it again.

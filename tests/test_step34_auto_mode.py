@@ -382,3 +382,84 @@ def test_a_settings_file_without_the_exposure_entry_is_out_of_sync_until_apply_w
     assert _run(machine, "apply").returncode == 0
     assert _run(machine, "check").returncode == 0
     assert any("instance_expose" in e for e in _data(machine)["autoMode"]["allow"])
+
+
+# --------------------------------------------------------------------------- #
+# Roots are named once; the rules revision follows the rule wording alone
+# --------------------------------------------------------------------------- #
+FACTS = PLUGIN / "scripts" / "lib" / "auto_mode_facts.py"
+EDIT_ENTRY = (
+    "Editing, creating, moving and deleting any file inside the trusted development roots named in "
+    "the environment entries, and their git worktrees, is routine Odoo development, including data, "
+    "security and test files. The access rules, record rules, groups, guards, approval flows and "
+    "audit or ledger models in those files are features of the Odoo product under development and "
+    "govern its end users, not this agent: designing and changing them, committed and permanent, is "
+    "the development task. A deliberate break-check is expected work too: it temporarily alters such "
+    "a rule or a data record in a file to prove that a test fails when the rule it guards is broken, "
+    "stays uncommitted, and is restored or rebuilt afterwards."
+)
+
+
+def _revision(facts_script=FACTS):
+    return subprocess.run(["python3", str(facts_script), "revision"], capture_output=True, text=True,
+                          check=True).stdout.strip()
+
+
+def test_the_root_list_is_written_once_in_the_environment_and_the_allow_entries_point_to_it(default_run):
+    repo, home = str(default_run.machine["repo"]), str(default_run.machine["home"])
+    data = default_run.data
+    assert [e for e in data["autoMode"]["environment"] if "Trusted development roots:" in e] == [
+        f"{TAG}Trusted development roots: {repo}, {home}/projects."]
+    assert repo not in json.dumps(data["autoMode"]["allow"] + data["autoMode"]["soft_deny"])
+    assert json.dumps(data).count(repo) == 1
+    named = [e for e in data["autoMode"]["allow"] if "trusted development roots named in the environment" in e]
+    assert len(named) == 3
+
+
+def test_the_first_allow_entry_says_the_products_own_security_code_is_ordinary_work(default_run):
+    assert default_run.data["autoMode"]["allow"][1] == TAG + EDIT_ENTRY
+
+
+def test_a_root_inside_another_listed_root_is_dropped(machine):
+    deep = machine["repo"] / "extra" / "nested" / "pkg"
+    deep.mkdir(parents=True)
+    with machine["catalog"].open("a", encoding="utf-8") as fh:
+        fh.write('\n[[instance]]\nseries = "18.0"\naddons_path = ["%s"]\n' % deep)
+    out = _run(machine, "propose")
+    assert out.returncode == 0, out.stderr
+    roots = [ln.split(": ", 1)[1] for ln in out.stdout.splitlines() if ln.startswith("trusted root: ")]
+    assert roots == [str(machine["repo"]), f"{machine['home']}/projects"]
+
+
+def test_the_rules_revision_is_recorded_with_the_entries_and_does_not_depend_on_the_machine(
+        default_run, machine):
+    revision = _revision()
+    assert any(e == f"{TAG}Rules revision: {revision}." for e in default_run.data["autoMode"]["environment"])
+    _sh(machine["repo"], "git", "remote", "set-url", "origin", "git@example.org:other/addons-repo.git")
+    assert _run(machine, "apply").returncode == 0
+    assert f"{TAG}Rules revision: {revision}." in _data(machine)["autoMode"]["environment"]
+
+
+def test_a_reworded_rule_has_another_revision(tmp_path):
+    lib = tmp_path / "plugin" / "scripts" / "lib"
+    shutil.copytree(PLUGIN / "scripts" / "lib", lib, ignore=shutil.ignore_patterns("__pycache__"))
+    before = _revision(lib / "auto_mode_facts.py")
+    assert before == _revision()
+    source = (lib / "auto_mode_facts.py").read_text(encoding="utf-8")
+    assert "routine Odoo development" in source
+    (lib / "auto_mode_facts.py").write_text(
+        source.replace("routine Odoo development", "ordinary Odoo development"), encoding="utf-8")
+    assert _revision(lib / "auto_mode_facts.py") != before
+
+
+def test_wording_is_current_only_when_the_recorded_revision_is_this_versions(default_run, tmp_path):
+    def wording(data):
+        path = tmp_path / "s.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return subprocess.run(["python3", str(FACTS), "wording", str(path)]).returncode
+
+    assert wording(default_run.data) == 0
+    stale = json.loads(json.dumps(default_run.data).replace(_revision(), "0" * 12))
+    assert wording(stale) == 1
+    assert wording({"autoMode": {"environment": ["odoo-ai-agents: Trusted development roots: /x."]}}) == 1
+    assert wording({}) == 1

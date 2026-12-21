@@ -13,10 +13,16 @@
 #   autoMode.allow        what is routine development inside the trusted roots
 #   autoMode.soft_deny    pushing straight to / deleting a protected branch, merging a PR
 #                         without the user's confirmation
-#   autoMode.environment  organization, fork owner, trusted roots, purpose, protected branches
+#   autoMode.environment  organization, fork owner, trusted roots (named here once; the allow
+#                         entries refer to them), purpose, protected branches, and the rules
+#                         revision of the approved wording
 #   permissions.ask       `git push` rules naming each protected branch (always prompt)
 # Each autoMode array keeps "$defaults" as its first element, so the built-in defaults stay.
 # It NEVER writes hard_deny, permissions.allow or a bypass mode.
+#
+# This step is where the owner reviews the wording: `propose` prints every entry and `apply` records
+# the rules revision with them. The SessionStart hook (hooks/ensure-auto-mode.sh) re-runs `apply`
+# by itself only while the recorded revision equals this plugin version's.
 #
 # Several plugin versions can run on one machine and each converges the same file at its start.
 # A version writes an array only when no entry of a NEWER version is in it (scripts/lib/
