@@ -1255,8 +1255,8 @@ def _backfill_pid_fingerprint(lease):
 
 
 def _stop_group(pid, timeout_s=10):
-    """Stop the whole process GROUP led by `pid`: SIGTERM, a bounded wait, then a
-    group SIGKILL escalation.
+    """Stop the whole process GROUP led by `pid`: SIGTERM, a bounded wait for
+    every member to end, then a group SIGKILL escalation.
 
     Launched through pg_mode.sh `start_group_leader`, the Odoo server is its own
     process-group leader (pgid == pid), so signalling the group reaps the master
@@ -1285,15 +1285,18 @@ def _stop_group(pid, timeout_s=10):
         def _signal(sig):
             os.kill(pid, sig)
 
-    with contextlib.suppress(OSError):
-        _signal(signal.SIGTERM)
-    deadline = time.time() + timeout_s
-    while time.time() < deadline:
-        if not _pid_alive(pid):
-            return
-        time.sleep(0.1)
-    with contextlib.suppress(OSError):
-        _signal(signal.SIGKILL)
+    # The leader can end before its children do, so the wait is for every process
+    # signalled: signal 0 raises once none is left that could be.
+    for sig, wait_s in ((signal.SIGTERM, timeout_s), (signal.SIGKILL, 2)):
+        with contextlib.suppress(OSError):
+            _signal(sig)
+        deadline = time.time() + wait_s
+        while time.time() < deadline:
+            try:
+                _signal(0)
+            except OSError:
+                return
+            time.sleep(0.1)
 
 
 def _stop_owner_group_if_local(lease, timeout_s=10):
