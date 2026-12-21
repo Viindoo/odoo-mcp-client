@@ -172,7 +172,12 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Install ffmpeg on macOS (pagecast recording dep)
         if: runner.os == 'macOS'
-        run: brew list ffmpeg >/dev/null 2>&1 || brew install ffmpeg
+        # Judged by the result: `brew install` also exits non-zero when it cannot link an
+        # unrelated dependency over a file the runner image already holds, with ffmpeg itself
+        # installed and usable.
+        run: |
+          brew list ffmpeg >/dev/null 2>&1 || brew install ffmpeg || true
+          ffmpeg -version
       - name: Readiness check must pass
         run: bash plugins/odoo-ai-agents/scripts/setup-steps/20-browser-deps.sh check
       - name: Launch headless Chromium (proves the browser actually runs)
