@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [8.18.3] - 2026-12-21
+
+### Fixed
+
+- The frontend gate (`verify-frontend.sh`) runs its Python checks with the interpreter of the
+  series it checks: `--python` or `VERIFY_FRONTEND_PYTHON`, else the `python` of that series' row
+  in the instance catalog. A reference check the interpreter cannot run for want of a library, and
+  an eslint run that linted no file, end `CANNOT-VERIFY`, never `PASS`; files under a
+  dot-directory are linted.
+- `snippets/venv-resolution.md` states one rule for every Python run over a series' code, plugin
+  checks and agent-written scripts included, and forbids removing a shared interpreter.
+- The docs-site build (`build_compare.py`) bounds its Sphinx workers by the memory available (at
+  most 4, never below 1) whatever the documentation Makefile defaults to; `--workers` or `WORKERS`
+  passes an explicit value through, and the result states the count used.
+
 ## [8.18.2] - 2026-12-10
 
 ### Fixed
