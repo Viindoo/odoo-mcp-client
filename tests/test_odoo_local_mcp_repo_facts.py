@@ -45,6 +45,11 @@ def repo(tmp_path):
     r = tmp_path / "repo"
     r.mkdir()
     git(r, "init", "-q", "-b", "17.0")
+    # A commit starts git's background maintenance, whose lock file under `.git/objects` is still
+    # there when the command returns and gone a moment later: a test that compares `.git` before
+    # and after a read needs a repository whose own setup leaves nothing running.
+    git(r, "config", "maintenance.auto", "false")
+    git(r, "config", "gc.auto", "0")
     commit_file(r, "a.txt", "one\n")
     return r
 
