@@ -2,13 +2,17 @@
 
 The hook keeps the auto-mode entries written by setup step 34 current across plugin versions,
 but only after the owner approved the step once on this machine (a tagged autoMode.environment
-entry is the marker). Before that it writes nothing and gives one line of advice.
+entry is the marker). Before that it writes nothing and gives one line of advice. It converges
+by itself only a drift of the plugin version tag or of machine facts; when the rule wording of the
+installed version differs from the wording the owner approved (the rules revision recorded with the
+entries), it writes nothing and advises the setup step.
 
 Drives throwaway settings (CLAUDE_SETTINGS), state root and catalog; real settings are never
 touched.
 """
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -39,7 +43,7 @@ def _build_machine(base):
                        encoding="utf-8")
     settings = base / "settings.json"
     settings.write_text("{}", encoding="utf-8")
-    return {"home": home, "catalog": catalog, "settings": settings}
+    return {"home": home, "catalog": catalog, "settings": settings, "repo": repo}
 
 
 @pytest.fixture(scope="module")
@@ -108,18 +112,85 @@ def test_a_current_approved_setup_is_silent_and_untouched(approved):
     assert approved["settings"].read_text() == before
 
 
-def test_drift_after_approval_is_converged_and_reported_without_touching_user_entries(approved):
-    data = _data(approved)
-    data["autoMode"]["allow"] = [TAG + "wording of an older plugin version" if e.startswith(TAG) else e
-                                 for e in data["autoMode"]["allow"]]
+def _retag(data, tag):
+    """The settings with every entry of this plugin version carrying `tag` instead."""
+    for group in ("allow", "soft_deny", "environment"):
+        data["autoMode"][group] = [tag + e[len(TAG):] if e.startswith(TAG) else e
+                                   for e in data["autoMode"][group]]
+    return data
+
+
+def test_a_version_only_drift_is_converged_and_reported_without_touching_user_entries(approved):
+    data = _retag(_data(approved), "odoo-ai-agents@0.0.1: ")
     data["autoMode"]["allow"].append("user wrote this")
     approved["settings"].write_text(json.dumps(data))
     out = _hook(approved)
     assert out.returncode == 0
     assert "updated" in out.stderr
     fixed = _data(approved)
-    assert TAG + "wording of an older plugin version" not in fixed["autoMode"]["allow"]
+    assert not any(e.startswith("odoo-ai-agents@0.0.1: ") for g in fixed["autoMode"].values() for e in g)
+    assert any(e.startswith(TAG) for e in fixed["autoMode"]["allow"])
     assert "user wrote this" in fixed["autoMode"]["allow"]
+    assert _hook(approved).stderr == ""
+
+
+def test_a_drift_of_machine_facts_is_converged(approved):
+    def set_origin(url):
+        subprocess.run(["git", "remote", "set-url", "origin", url], cwd=approved["repo"],
+                       check=True, capture_output=True)
+
+    set_origin("git@example.org:otherorg/addons-repo.git")
+    try:
+        out = _hook(approved)
+        assert out.returncode == 0 and "updated" in out.stderr
+        text = json.dumps(_data(approved))
+        assert "otherorg/*" in text and "acme/*" not in text
+        assert _hook(approved).stderr == ""
+    finally:
+        set_origin("git@example.org:acme/addons-repo.git")
+
+
+def _with_revision(data, revision):
+    env = data["autoMode"]["environment"]
+    data["autoMode"]["environment"] = [
+        re.sub(r"Rules revision: [0-9a-f]+", "Rules revision: " + revision, e) for e in env]
+    return data
+
+
+def test_a_changed_rule_wording_is_never_written_by_the_hook_and_is_advised_once(approved):
+    data = _with_revision(_data(approved), "0" * 12)
+    data["autoMode"]["allow"] = [e + " (older wording)" if e.startswith(TAG) else e
+                                 for e in data["autoMode"]["allow"]]
+    approved["settings"].write_text(json.dumps(data))
+    before = approved["settings"].read_text()
+    out = _hook(approved)
+    assert out.returncode == 0
+    assert approved["settings"].read_text() == before
+    assert not list(approved["settings"].parent.glob("settings.json.bak.*"))
+    assert "/odoo-ai-agents:odoo-setup auto-mode" in out.stderr
+    assert len([line for line in out.stderr.splitlines() if line.strip()]) == 1
+
+
+def test_entries_without_a_recorded_revision_count_as_an_older_wording(approved):
+    data = _data(approved)
+    data["autoMode"]["environment"] = [e for e in data["autoMode"]["environment"]
+                                       if "Rules revision" not in e]
+    data["autoMode"]["allow"][1] = "odoo-ai-agents: an entry of a release from before versions"
+    approved["settings"].write_text(json.dumps(data))
+    before = approved["settings"].read_text()
+    out = _hook(approved)
+    assert approved["settings"].read_text() == before
+    assert "/odoo-ai-agents:odoo-setup auto-mode" in out.stderr
+
+
+def test_the_setup_step_applies_a_changed_wording_and_records_it_so_the_hook_converges_after(approved):
+    data = _with_revision(_data(approved), "0" * 12)
+    approved["settings"].write_text(json.dumps(data))
+    assert "setup" in _hook(approved).stderr
+    _approve(approved)
+    revision = subprocess.run(["python3", str(PLUGIN / "scripts" / "lib" / "auto_mode_facts.py"), "revision"],
+                              capture_output=True, text=True, check=True).stdout.strip()
+    assert any(revision in e for e in _data(approved)["autoMode"]["environment"])
     assert _hook(approved).stderr == ""
 
 

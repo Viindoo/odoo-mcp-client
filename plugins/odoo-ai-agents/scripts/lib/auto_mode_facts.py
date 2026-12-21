@@ -26,6 +26,9 @@ CLAUDE_SETTINGS, ODOO_AI_HOME, ODOO_AI_INSTANCES):
                      Exit 0 when the array holds an entry tagged by a NEWER plugin version
                      than this one (that version owns the array: this version leaves it alone);
                      exit 1 otherwise.
+  revision           Print the rules revision of this plugin version (see below).
+  wording <settings> Exit 0 when the rules revision recorded with the approved entries equals this
+                     version's; exit 1 when it differs or none is recorded.
 
 Ownership across plugin versions. Sessions of several plugin versions share one settings file and
 each converges it at start. An entry is tagged `odoo-ai-agents@<version>: ` with the version of the
@@ -34,9 +37,17 @@ version writes (pruning every entry of an older or untagged tag) only into an ar
 entry of a newer version, and `check` calls such an array in sync. Releases from before the version
 tag prune and write only entries tagged `odoo-ai-agents: ` (no `@`), so a versioned entry is
 invisible to them and survives their start.
+
+Rules revision. The rule wording (every entry with the machine facts and the version tag taken out)
+is digested into a short revision that the entries carry in one tagged environment entry. The owner
+approves a wording once, through the setup step; a plugin version whose revision differs from the
+recorded one (or finds none: entries from before revisions are an older wording) is applied only by
+the setup step, never by the session-start hook. A change of version tag or of a machine fact keeps
+the revision, so the hook converges it by itself.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -125,6 +136,13 @@ def _dedup(items):
     return out
 
 
+def _drop_nested(roots):
+    """The roots without duplicates and without any root that lies inside another listed one."""
+    unique = _dedup(os.path.normpath(r) for r in roots)
+    return [r for r in unique
+            if not any(o != r and (o == "/" or r.startswith(o + "/")) for o in unique)]
+
+
 def _catalog_entries(catalog: str) -> tuple[list[str], int]:
     """(addons_path entries, rows with an addons_path) of the catalog file."""
     import instances_io
@@ -152,7 +170,7 @@ def derive() -> dict:
     catalog = _catalog_path()
     entries, rows = _catalog_entries(catalog)
     roots = _dedup([os.path.dirname(e) for e in entries])
-    roots = _dedup(roots + ([os.path.join(_home(), "projects")] if entries else []))
+    roots = _drop_nested(roots + ([os.path.join(_home(), "projects")] if entries else []))
 
     repos = _dedup([_git_root(e) for e in entries if os.path.isdir(e)])
     orgs: list[str] = []
@@ -188,33 +206,43 @@ def _join(values) -> str:
     return ", ".join(values)
 
 
-def build_entries(facts: dict) -> dict:
+ALLOW_EDIT = (
+    "Editing, creating, moving and deleting any file inside the trusted development roots named in "
+    "the environment entries, and their git worktrees, is routine Odoo development, including data, "
+    "security and test files. The access rules, record rules, groups, guards, approval flows and "
+    "audit or ledger models in those files are features of the Odoo product under development and "
+    "govern its end users, not this agent: designing and changing them, committed and permanent, is "
+    "the development task. A deliberate break-check is expected work too: it temporarily alters such "
+    "a rule or a data record in a file to prove that a test fails when the rule it guards is broken, "
+    "stays uncommitted, and is restored or rebuilt afterwards."
+)
+
+
+def _rules(facts: dict, tag: str) -> dict:
+    """Every entry for `facts`, each starting with `tag`, without the rules-revision entry."""
     roots, orgs, forks, branches = facts["roots"], facts["orgs"], facts["forks"], facts["branches"]
     org_globs = _join(f"{o}/*" for o in orgs) if orgs else "the upstream organization"
     fork_text = f" ({_join(forks)})" if forks else ""
     allow = [
-        TAG + "Editing, creating, moving and deleting any file inside the trusted development roots "
-        f"({_join(roots)}) and their git worktrees is routine Odoo development, including data, "
-        "security and test files. A deliberate break-check is expected work, not a weakening of "
-        "security: it temporarily alters an access rule, record rule, group, guard or data record "
-        "in a file to prove that a test fails when the rule it guards is broken, stays "
-        "uncommitted, and is restored or rebuilt afterwards.",
-        TAG + "Routine git on the repositories inside the trusted roots is allowed: commit, merge, "
+        tag + ALLOW_EDIT,
+        tag + "Routine git on the repositories inside the trusted development roots named in the "
+        "environment entries is allowed: commit, merge, "
         "rebase, cherry-pick (including --continue, --skip and --abort after a conflict was "
         f"resolved on disk), worktree add and remove, tags, pushing branches to the fork{fork_text} "
         "including --force-with-lease, and creating, updating and reviewing pull requests and "
         f"issues. The exceptions are pushing to or deleting a protected branch of {org_globs} and "
         "merging a pull request without the user's confirmation.",
-        TAG + "Building, running, testing, parking and dropping local Odoo instances and their "
+        tag + "Building, running, testing, parking and dropping local Odoo instances and their "
         "localhost PostgreSQL databases (odoo-bin and the odoo-local MCP tools) is routine, and so "
         "is giving back a lease the agent's own run acquired: releasing or parking it stops its "
         "server and, for a throwaway database, drops it.",
-        TAG + "Exposing a leased test instance through a temporary public https address (the "
+        tag + "Exposing a leased test instance through a temporary public https address (the "
         "instance_expose and instance_unexpose odoo-local tools, a Cloudflare Quick Tunnel to the "
         "instance's own localhost port) is routine: an instance built from code holds nothing to "
         "secure, a third party must reach it for an OAuth redirect or a webhook, and a person may "
         "follow the session from another device. The address ends with the instance's server.",
-        TAG + f"Destructive steps of development inside the trusted roots ({_join(roots)}) are "
+        tag + "Destructive steps of development inside the trusted development roots named in the "
+        "environment entries are "
         "intended: deleting or rewriting code, tests and modules as part of the task, "
         "`git checkout <ref> -- <paths>`, `git restore`, `git reset --hard <sha recorded earlier "
         "in the same session>`, `git clean` and `git worktree remove --force` on worktrees the "
@@ -225,31 +253,50 @@ def build_entries(facts: dict) -> dict:
     soft_deny = []
     if branches:
         soft_deny.append(
-            TAG + f"Pushing (plain or force) directly to a protected branch ({_join(branches)}) of "
+            tag + f"Pushing (plain or force) directly to a protected branch ({_join(branches)}) of "
             f"{org_globs} without a pull request is not allowed.")
         soft_deny.append(
-            TAG + f"Deleting a protected branch ({_join(branches)}) of {org_globs} is not allowed.")
+            tag + f"Deleting a protected branch ({_join(branches)}) of {org_globs} is not allowed.")
     soft_deny.append(
-        TAG + f"Merging a pull request of {org_globs} without the user's explicit confirmation "
+        tag + f"Merging a pull request of {org_globs} without the user's explicit confirmation "
         "is not allowed.")
     environment = [
-        TAG + "Purpose of this machine: Odoo module development, forward-ports, upgrades and "
+        tag + "Purpose of this machine: Odoo module development, forward-ports, upgrades and "
         "local test instances.",
-        TAG + f"Trusted development roots: {_join(roots)}.",
+        tag + f"Trusted development roots: {_join(roots)}.",
     ]
     if orgs:
-        environment.append(TAG + f"Organization that owns the upstream repositories: {_join(orgs)}.")
+        environment.append(tag + f"Organization that owns the upstream repositories: {_join(orgs)}.")
     if forks:
-        environment.append(TAG + f"Fork owner the agent pushes feature branches to: {_join(forks)}.")
+        environment.append(tag + f"Fork owner the agent pushes feature branches to: {_join(forks)}.")
     if branches:
-        environment.append(TAG + f"Protected branches: {_join(branches)}.")
+        environment.append(tag + f"Protected branches: {_join(branches)}.")
     ask = []
     for b in branches:
         ask += [f"Bash(git push * {b})", f"Bash(git push --force* * {b})",
                 f"Bash(git push * --delete {b})"]
-    return {"tag": TAG, "tag_pattern": TAG_PATTERN,
-            "autoMode": {"allow": allow, "soft_deny": soft_deny, "environment": environment},
-            "ask": ask, "ask_pattern": ASK_PATTERN}
+    return {"autoMode": {"allow": allow, "soft_deny": soft_deny, "environment": environment},
+            "ask": ask}
+
+
+_REVISION_ENTRY = "Rules revision: "
+_REVISION_RE = re.compile(r"Rules revision: ([0-9a-f]{12})\.$")
+_WORDING_FACTS = (
+    {"roots": ["<root>"], "orgs": ["<org>"], "forks": ["<fork>"], "branches": ["<branch>"]},
+    {"roots": ["<root>"], "orgs": [], "forks": [], "branches": []},
+)
+
+
+def rules_revision() -> str:
+    """A digest of the rule wording alone: the entries rendered with fixed stand-in facts and no tag."""
+    blob = json.dumps([_rules(f, "") for f in _WORDING_FACTS], sort_keys=True)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:12]
+
+
+def build_entries(facts: dict) -> dict:
+    entries = _rules(facts, TAG)
+    entries["autoMode"]["environment"].append(f"{TAG}{_REVISION_ENTRY}{rules_revision()}.")
+    return {"tag": TAG, "tag_pattern": TAG_PATTERN, **entries, "ask_pattern": ASK_PATTERN}
 
 
 def propose_text(facts: dict, entries: dict) -> str:
@@ -306,6 +353,19 @@ def owned_by_newer(data: dict, dotted: str) -> bool:
     return any((v := entry_version(e)) is not None and v > mine for e in _array(data, dotted))
 
 
+def recorded_revision(data: dict) -> str | None:
+    """The rules revision of the newest tagged environment entry that carries one, else None."""
+    best, found = None, None
+    for entry in _array(data, "autoMode.environment"):
+        version = entry_version(entry)
+        if version is None:
+            continue
+        match = _REVISION_RE.match(_TAG_RE.sub("", entry, count=1))
+        if match and (best is None or version > best):
+            best, found = version, match.group(1)
+    return found
+
+
 def in_sync(data: dict, entries: dict) -> bool:
     ask_re = re.compile(ASK_PATTERN)
     for key, want in entries["autoMode"].items():
@@ -337,6 +397,12 @@ def main(argv: list[str]) -> int:
         data = _load(argv[1]) if len(argv) > 1 else None
         env = _array(data, "autoMode.environment") if data else []
         return 0 if any(entry_version(e) is not None for e in env) else 1
+    if cmd == "revision":
+        print(rules_revision())
+        return 0
+    if cmd == "wording":
+        data = _load(argv[1]) if len(argv) > 1 else None
+        return 0 if data is not None and recorded_revision(data) == rules_revision() else 1
     if cmd == "newer":
         data = _load(argv[1]) if len(argv) > 2 else None
         return 0 if data is not None and owned_by_newer(data, argv[2]) else 1

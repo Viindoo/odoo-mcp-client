@@ -315,13 +315,19 @@ def _versioned(w, version):
 
 
 @pytest.mark.parametrize("release", ["8.12.2", "8.13.0"])
-def test_entries_this_version_wrote_survive_a_shipped_releases_start_untouched(machine, release):
-    """An approval given on a shipped release is migrated by this version to its own tag; the
-    shipped release then finds no entry it recognises, so it neither prunes nor rewrites."""
+def test_entries_of_a_shipped_release_are_an_older_wording_only_the_setup_step_replaces(machine, release):
+    """An approval given on a shipped release records no rules revision: this version's start
+    writes nothing and advises the setup step; the owner's approval through this version's step
+    migrates the plain tag to its own, after which the shipped release finds no entry it
+    recognises, so it neither prunes nor rewrites."""
     world = machine(THIS, "8.12.2", "8.13.0")
     _approve_with(world, release)
     assert any(_plugin_entries(world, LEGACY_TAG).values()), "the shipped release writes the plain tag"
-    world.start(THIS, "ensure-auto-mode.sh")
+    written = world.snapshot()
+    out = world.start(THIS, "ensure-auto-mode.sh")
+    assert world.snapshot() == written, "this version's start never rewrites an older wording by itself"
+    assert "/odoo-ai-agents:odoo-setup auto-mode" in out.stderr
+    _approve_with(world, THIS)
     assert not any(_plugin_entries(world, LEGACY_TAG).values()), "the earlier tag is migrated away"
     mine = _versioned(world, THIS)
     assert all(mine[g] for g in AUTO_GROUPS)

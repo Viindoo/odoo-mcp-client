@@ -401,10 +401,13 @@ can be blocked and, after repeated blocks, auto mode pauses to ask you.
   each protected branch so those always prompt. Each `autoMode` array keeps `"$defaults"` first.
   Never `hard_deny`, never `permissions.allow`, never a bypass mode. This is the one human gate:
   pushing straight to a protected branch and merging a pull request.
-- **Keeping it current:** after you approved once, a SessionStart hook compares the entries with
-  the installed plugin version and rewrites only this plugin's tagged entries when they differ,
-  telling you in one line. Before the first approval it only reminds you. Re-run the command any
-  time to review or after the catalog or remotes change.
+- **Keeping it current:** after you approved once, a SessionStart hook rewrites this plugin's
+  tagged entries by itself only when the plugin version or the machine facts (roots,
+  organization, fork owner, protected branches) changed, telling you in one line. When a plugin
+  version changes the wording of a rule, the hook writes nothing and asks you to run the command
+  again: the new wording reaches your settings only after you reviewed it. Before the first
+  approval it only reminds you. Re-run the command any time to review or after the catalog or
+  remotes change.
 - **Opt out:** `export ODOO_AI_NO_AUTO_PERMS=1` (the same switch as the other permission steps)
   stops the step and the hook from writing; delete the tagged entries to remove what was written.
 

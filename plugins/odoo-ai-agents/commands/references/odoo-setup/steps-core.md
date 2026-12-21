@@ -96,7 +96,10 @@ session holds (`lease_list` scope `all`, `age_s`) with the `lease_gc` remedy. Th
   (each array keeps `"$defaults"` first) and `permissions.ask` push rules for the protected
   branches, in `$CLAUDE_SETTINGS`; never `hard_deny`, never `permissions.allow`. The newest
   version that wrote an array owns it: an `apply` replaces this plugin's entries of an older
-  version, leaves an array a newer version wrote as it is, and never touches yours.
+  version, leaves an array a newer version wrote as it is, and never touches yours. The roots are
+  listed once, in the environment entries, with the revision of the rule wording the owner
+  approved: at session start the plugin updates the entries by itself only for a new plugin
+  version or changed machine facts; a changed rule wording waits for this step.
   Honours `ODOO_AI_NO_AUTO_PERMS=1`.
 - **35-skill-listing-budget** - measures the session's skill listing (installed plugins enabled
   in the settings files, the user's and the project's skills, `skillOverrides`; Claude Code's
