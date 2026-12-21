@@ -6,6 +6,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [8.18.3] - 2026-12-21
+
+### Fixed
+
+- The frontend gate (`verify-frontend.sh`) runs its Python checks with the interpreter of the
+  series it checks: `--python` or `VERIFY_FRONTEND_PYTHON`, else the `python` of that series' row
+  in the instance catalog. A reference check the interpreter cannot run for want of a library, and
+  an eslint run that linted no file, end `CANNOT-VERIFY`, never `PASS`; files under a
+  dot-directory are linted.
+- `snippets/venv-resolution.md` states one rule for every Python run over a series' code, plugin
+  checks and agent-written scripts included, and forbids removing a shared interpreter.
+- The docs-site build (`build_compare.py`) bounds its Sphinx workers by the memory available (at
+  most 4, never below 1) whatever the documentation Makefile defaults to; `--workers` or `WORKERS`
+  passes an explicit value through, and the result states the count used.
+- The hooks and setup steps run on the macOS system shell (bash 3.2): the two source-write and
+  lease gates and the delegation reminder no longer fail to parse there, the instance profile,
+  spin-up, prerequisite, permission and operation steps no longer stop on an empty list, and a
+  build's lint scope is computed there as on Linux.
+- `build_compare.py stop` recognises a stopped docs server on a host with no `/proc` (macOS).
+- A served instance starts on a host with no `setsid` program (macOS): the spin-up itself makes
+  the server the leader of its own process group.
+- The `test` operation finds Odoo's shutdown line where `wc` pads its count with blanks (macOS),
+  so a server that lingers after its tests is ended there as on Linux.
+- The hooks that read a transcript filter its lines in Python, and the teardown and hand-back gates
+  ask all their questions in one read, so they stay inside their timeout on a long session with many
+  tool calls, on a slow host and whatever `grep` it ships.
+- Stopping an instance waits for every process of the server's group, and kills the ones that do not
+  answer: a worker that outlived the main process could still hold the database when it was dropped.
+- `snippets/odoo-bin-resource-limits.md` states that macOS does not enforce the address-space
+  limit, so a launch there runs with no cap.
+- After a context compaction the notice names the subagent-launching skills the session invoked,
+  earliest first, so the skill running the work is invoked again when Claude Code did not
+  re-attach it; it no longer lists instruction files to read again.
+- The summarizer's instructions are the section "Compact Instructions" of `ODOO-AI-ETHOS.md`,
+  which Claude Code reads from CLAUDE.md content at every compaction; the PreCompact hook prints
+  the same section.
+- The brief reminder adds the "Family deltas" row of the agent being launched, and each text is
+  said once per context window when several agents are launched in one turn.
+
 ## [8.18.2] - 2026-12-10
 
 ### Fixed
