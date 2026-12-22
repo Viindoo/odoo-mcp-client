@@ -6,6 +6,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [8.20.1] - 2026-12-22
+
+### Changed
+
+- Writing tests (`snippets/test-behavior-contract.md`, `odoo-test-writing`): before a test is
+  written the classes that cover the touched models are read, a new test joins the class that
+  already arranges its data, and a test there that cannot fail for a rule of the module (no
+  assertion on what the module decides, a repeated scenario, a frozen snapshot) is removed or
+  merged in the same change and named in the report; a test that guards a rule of its own stays.
+  A new section, What a test costs: shared records are built once per class, `setUp` holds only
+  what a rollback does not restore, only the records the rule needs, the lightest test class.
+- `odoo-instance-ops` no longer owes a worklog entry (its decisions are the `notes` line of its
+  block) and the dispatch brief drops the `WORKLOG` field.
+- git-toolkit 0.11.5 -> 0.11.6: `git-operator` states its launch rule, the worktree lock and the
+  positional self-check once each.
+
+### Fixed
+
+- `odoo-gap-analysis`: a row the orchestrator's check disproves goes back to its worker; a worker
+  that covers several functions is labelled by the most demanding; the report is written in the
+  user's language; a total whose minimum is 0 reads `up to <max> days`; the next step carries
+  `odoo_version` and the workspace name.
+- `project_dir`: the refusal's message names the `workspace` route, not only its remedy.
+- `ODOO-AI-ETHOS.md` no longer announces a range of principle numbers it does not hold.
+
 ## [8.20.0] - 2026-12-22
 
 ### Added
