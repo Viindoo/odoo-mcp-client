@@ -24,6 +24,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 LIB = ROOT / "plugins" / "odoo-ai-agents" / "scripts" / "lib" / "resource_limits.sh"
+RUN_BOUNDED = LIB.parent / "run_bounded.sh"
 
 requires_bash = pytest.mark.skipif(
     shutil.which("bash") is None, reason="bash not available"
@@ -41,6 +42,7 @@ def _clean_env(overrides: dict | None = None) -> dict:
     for var in (
         "ODOO_AI_LIMIT_MEMORY_HARD",
         "ODOO_AI_LIMIT_MEMORY_SOFT",
+        "ODOO_AI_CALL_MEMORY_HARD",
         "ODOO_AI_LIMIT_TIME_REAL",
         "_RESOURCE_LIMIT_MEMINFO_PATH",
     ):
@@ -103,7 +105,7 @@ def test_env_override_wins_for_soft_and_time_real():
 
 
 # ---------------------------------------------------------------------------
-# default formula: floor(MemTotal * 0.5), floored at 4 GiB
+# default formula: max(MemTotal / 4, 8 GiB), at most MemTotal / 2, floored at 4 GiB
 # ---------------------------------------------------------------------------
 
 @requires_bash
@@ -119,8 +121,8 @@ def test_default_floors_at_4gib_when_memtotal_small(tmp_path):
 
 @requires_bash
 def test_default_uses_half_memtotal_when_above_floor(tmp_path):
-    """Above the floor, the default is exactly half of MemTotal (in bytes)."""
-    memtotal_kib = 20 * 1024 * 1024  # 20 GiB
+    """Where half of MemTotal is under 8 GiB, the default is exactly that half (in bytes)."""
+    memtotal_kib = 12 * 1024 * 1024  # 12 GiB
     meminfo = _write_meminfo(tmp_path, memtotal_kib=memtotal_kib)
     env = _clean_env({"_RESOURCE_LIMIT_MEMINFO_PATH": str(meminfo)})
     res = _call("resource_limit_hard_bytes", env)
@@ -152,6 +154,42 @@ def test_hard_kib_is_hard_bytes_divided_by_1024(tmp_path):
     assert bytes_res.returncode == 0 and kib_res.returncode == 0
     expected_kib = int(bytes_res.stdout.strip()) // 1024
     assert kib_res.stdout.strip() == str(expected_kib)
+
+
+GIB = 1024 ** 3
+
+
+def _cap(env: dict) -> int:
+    res = _call("resource_limit_hard_bytes", env)
+    assert res.returncode == 0, res.stderr
+    return int(res.stdout.strip())
+
+
+def _on_host(tmp_path, gib, **env) -> dict:
+    meminfo = _write_meminfo(tmp_path, memtotal_kib=gib * 1024 * 1024)
+    return _clean_env(dict({"_RESOURCE_LIMIT_MEMINFO_PATH": str(meminfo)}, **env))
+
+
+@requires_bash
+@pytest.mark.parametrize("host_gib,cap_gib", [
+    (4, 4), (12, 6), (16, 8), (31, 8), (64, 16), (256, 64),
+])
+def test_one_launch_may_take_a_quarter_of_the_host_at_least_8gib_never_more_than_half(
+        tmp_path, host_gib, cap_gib):
+    """Real Odoo work is large, so the backstop is generous; it stays well short of the host so one
+    runaway process cannot take it."""
+    assert _cap(_on_host(tmp_path, host_gib)) == cap_gib * GIB
+
+
+@requires_bash
+@pytest.mark.parametrize("operator", [None, str(2 * GIB), "0"])
+def test_the_cap_a_call_asks_for_wins_over_the_default_and_the_operator(tmp_path, operator):
+    extra = {} if operator is None else {"ODOO_AI_LIMIT_MEMORY_HARD": operator}
+    asked = _on_host(tmp_path, 32, ODOO_AI_CALL_MEMORY_HARD=str(40 * GIB),
+                     ODOO_AI_LIMIT_MEMORY_SOFT=str(1 * GIB), **extra)
+    assert _cap(asked) == 40 * GIB
+    soft = _call("resource_limit_soft_bytes", asked)
+    assert soft.stdout.strip() == str(30 * GIB), "the soft limit follows the cap the call asked for"
 
 
 # ---------------------------------------------------------------------------
@@ -234,3 +272,30 @@ def test_time_real_default_is_14000():
     res = _call("resource_limit_time_real", env)
     assert res.returncode == 0, res.stderr
     assert res.stdout.strip() == "14000"
+
+
+@pytest.mark.skipif(not Path("/proc/self/oom_score_adj").exists(), reason="no oom_score_adj on this host")
+@pytest.mark.parametrize("uncapped", [False, True])
+@pytest.mark.parametrize("launcher", [None, 500, 950, 1000])
+def test_a_capped_command_is_preferred_by_the_kernel_over_its_launcher(uncapped, launcher):
+    """When the host runs out of memory the kernel must take the launched command before the
+    session that launched it: the command runs with a higher oom_score_adj than its launcher,
+    whatever the launcher's own value is (1000 is the kernel's ceiling), and the launcher's value
+    is unchanged."""
+    env = dict(os.environ)
+    if uncapped:
+        env["ODOO_AI_LIMIT_MEMORY_HARD"] = "0"
+    raise_first = "" if launcher is None else f"echo {launcher} > /proc/$$/oom_score_adj; "
+    script = (
+        f'{raise_first}. "{RUN_BOUNDED}"; before=$(cat /proc/$$/oom_score_adj); '
+        'child=$(run_memory_capped cat /proc/self/oom_score_adj); '
+        f'direct=$(bash "{RUN_BOUNDED}" capped cat /proc/self/oom_score_adj); '
+        'echo "$before $child $direct $(cat /proc/$$/oom_score_adj)"'
+    )
+    out = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, timeout=60)
+    before, child, direct, after = (int(v) for v in out.stdout.split())
+    if launcher is not None and before != launcher:
+        pytest.skip("this host does not let a process raise its oom_score_adj")
+    assert after == before
+    for value in (child, direct):
+        assert value == 1000 if before == 1000 else before < value <= 1000

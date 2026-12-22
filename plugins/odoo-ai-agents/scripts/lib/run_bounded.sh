@@ -21,9 +21,9 @@
 # Runs <cmd> so that exceeding the plugin's memory limit kills <cmd> ALONE. Every process the
 # plugin starts otherwise shares the terminal's systemd scope with `claude`, and systemd's default
 # policy stops the whole unit when the kernel OOM-kills any member - Claude, its subagents and
-# every Odoo server die with the one heavy child. The cap is the value resource_limits.sh already
-# resolves (ODOO_AI_LIMIT_MEMORY_HARD; "0" or empty = uncapped, <cmd> then runs as it is). There is
-# no other knob.
+# every Odoo server die with the one heavy child. The cap is the value resource_limits.sh resolves
+# (resource_limit_hard_bytes; "0" or empty = uncapped, <cmd> then runs as it is). It bounds
+# this one launch and no total.
 #   - Where the systemd USER manager can enforce a memory cap (probed on every launch, never
 #     assumed), <cmd> runs in its own transient scope: MemoryMax=<cap>, no swap. A memory kill ends
 #     <cmd> with SIGKILL, so the caller sees status 137 and keeps running. <cmd> keeps its process
@@ -111,11 +111,33 @@ _run_capped_scope_usable() {
 }
 
 # Run "$@" (foreground), or replace this process with it when _RUN_CAPPED_EXEC is set.
+# A capped command is what the kernel takes first when the whole host runs out of memory, before
+# the session that launched it: Linux reads the preference from oom_score_adj, and the command gets
+# a value above its launcher's (raising it needs no privilege; 1000 is the kernel's ceiling;
+# elsewhere there is no such file and nothing is written).
+_RUN_CAPPED_OOM_SCORE_ADJ=500
+_RUN_CAPPED_OOM_SCORE_STEP=100
+
+_run_capped_prefer_as_victim() {
+    local cur="" want
+    [ -r /proc/self/oom_score_adj ] || return 0
+    read -r cur </proc/self/oom_score_adj 2>/dev/null || return 0
+    case "$cur" in '' | *[!0-9-]*) return 0 ;; esac
+    want=$(( cur + _RUN_CAPPED_OOM_SCORE_STEP ))
+    [ "$want" -lt "$_RUN_CAPPED_OOM_SCORE_ADJ" ] && want="$_RUN_CAPPED_OOM_SCORE_ADJ"
+    [ "$want" -gt 1000 ] && want=1000
+    echo "$want" 2>/dev/null >/proc/self/oom_score_adj || true
+}
+
 _run_capped_go() {
     if [ -n "${_RUN_CAPPED_EXEC:-}" ]; then
+        _run_capped_prefer_as_victim
         exec "$@"
     fi
-    "$@"
+    (
+        _run_capped_prefer_as_victim
+        "$@"
+    )
 }
 
 run_memory_capped() {

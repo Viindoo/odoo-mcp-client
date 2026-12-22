@@ -24,7 +24,9 @@ PACKAGE = MCP_DIR / "odoo_local"
 LIB_DIR = PLUGIN / "scripts" / "lib"
 
 # Variables the production code reads by name as an override of what it would work out itself.
-_OVERRIDES = ("ODOO_AI_INSTANCES", "ODOO_AI_PROJECT_DIR", "ODOO_AI_WORKTREE_DIR", "ODOO_AI_VIA", "ODOO_PG_PASSWORD")
+_OVERRIDES = ("ODOO_AI_INSTANCES", "ODOO_AI_PROJECT_DIR", "ODOO_AI_WORKTREE_DIR", "ODOO_AI_VIA", "ODOO_PG_PASSWORD",
+              "ODOO_AI_CALL_MEMORY_HARD", "ODOO_AI_MEMORY_WAIT_MAX_S",
+              "ODOO_AI_MEMORY_WAIT_CANCEL_FILE")
 _SCRUB = _OVERRIDES + ("ODOO_AI_SESSION_ANCHOR",)
 
 

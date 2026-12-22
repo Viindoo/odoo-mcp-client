@@ -201,7 +201,8 @@ session holds (`lease_list` scope `all`, `age_s`) with the `lease_gc` remedy. Th
   refused with both named (declare `db_container` to resolve it); a native SERVER (no container
   publishes that port) gets printed instructions instead; a `tcp-only`, managed or remote cluster
   is refused - AI-5 owns how that refusal is reported.
-- **50-instance-spinup** - before launching anything, runs a **fail-loud
+- **50-instance-spinup** - run it with a timeout of at least 420 s: on a host short of memory
+  the launch waits its turn before it starts. Before launching anything, it runs a **fail-loud
   preflight**: (a) `odoo-bin --version` runs under the instance's Python, then
   (b) Odoo's OWN connection through the instance's `python`; `pg_isready` is only a note and never
   makes the launch green. On a refused connection it prints the refusal and

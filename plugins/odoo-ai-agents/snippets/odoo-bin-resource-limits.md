@@ -1,30 +1,35 @@
 # odoo-bin resource limits
 
-`instance_build`, `instance_serve` and `instance_i18n_export` apply this policy for you. To change
-the cap for one build pass `--limit-memory-hard=<bytes>` in `extra_args` (§ Override precedence).
+`instance_build`, `instance_serve` and `instance_i18n_export` apply this policy for you. A call
+that may run away passes `memory_cap_mb` to lower its own cap; a build that needs more passes a
+higher one. `extra_args` refuses `--limit-memory-hard`.
 
-## The one canonical default
+## One cap, one wait
 
-`ODOO_AI_LIMIT_MEMORY_HARD` (bytes), when unset, resolves to half of the machine's memory with a
-floor of `4294967296` (4 GiB). Set it to override; set it to `""` or `"0"` for no cap at all. The
-resolution lives only in `scripts/lib/resource_limits.sh` (`resource_limit_hard_bytes`,
-`resource_limit_hard_kib`, `resource_limit_is_uncapped`): never re-derive it. Odoo's own default
-for `--limit-memory-hard` (2.5 GiB) is too tight for a large install, which is why the tools pass
-a generous value instead of leaving it.
+Resolved only in `scripts/lib/resource_limits.sh`; never re-derive it.
+
+- **The cap of one launch** (a build, a test run, an export, a served instance, a `capped`
+  command): a quarter of the machine's memory, at least 8 GiB and never more than half.
+  `ODOO_AI_LIMIT_MEMORY_HARD` (bytes; `""` or `0` = no cap) overrides it, `memory_cap_mb`
+  outranks both for its one call. It stops one process that runs away; nothing else is killed.
+- **The wait.** A build, test, export or server launch on a host short of free memory waits its
+  turn, then starts: it is never refused or killed for it (`ODOO_AI_MEMORY_RESERVE`,
+  `ODOO_AI_MEMORY_WAIT_MAX_S`). `job_wait` and `instance_serve` report `memory_waited_s`; a job
+  with no progress while it waits is not hung.
 
 ## What caps a launch
 
 Every `odoo-bin` the plugin starts goes through `scripts/lib/run_bounded.sh`, which applies the
-resolved value in the strongest way the host offers:
+cap in the strongest way the host offers:
 
-- **A memory-capped scope of its own**, where a systemd user manager enforces one: the process
-  tree runs outside the session's own unit with a resident-memory limit and no swap. A tree that
-  exceeds it is killed alone - the session, its other agents and the other servers keep running.
-- **Otherwise an address-space limit** on the process (`ulimit -Sv`), per process and virtual:
-  on Linux an oversized allocation fails inside that process, and many processes together can still
-  exhaust the machine. macOS does not enforce it: a launch there has no cap.
+- **A memory-capped scope of its own**, where a systemd user manager enforces one, outside the
+  session's own unit, no swap. A tree that exceeds its cap is killed alone.
+- **Otherwise an address-space limit** on the process (`ulimit -Sv`), per process and virtual.
+  macOS does not enforce it: a launch there has no cap from the launcher.
 
-`--limit-memory-hard=<bytes>` is passed as well, with the same value: see the next section.
+A launched command is also what the kernel takes first, before the session, when the whole host
+runs out. Odoo's own option carries the same value: see the next section. An export run applies
+no limit of Odoo's own; only the launcher's acts.
 
 ## The v12.0 enforcement boundary
 
@@ -38,14 +43,13 @@ Applying both, from the same value, is correct on every series.
 
 ## Uncapped
 
-With the cap resolved to `0` or empty the launcher adds no limit and `--limit-memory-hard=0` is
-still passed: Odoo skips its own limit for `0`, so the process runs under whatever the host
-enforces.
+With the per-launch cap resolved to `0` or empty the launcher adds no limit and
+`--limit-memory-hard=0` is still passed: Odoo skips its own limit for `0`. The wait still applies.
 
 ## A heavy command of your own
 
 A command you start yourself that can grow without bound (a batch over many images, a
-documentation build, a data crunch) runs under the same cap:
+documentation build, a data crunch) runs under the same cap, without the wait:
 
 ```bash
 bash ${CLAUDE_PLUGIN_ROOT}/scripts/lib/run_bounded.sh capped <command> [args...]
@@ -77,8 +81,3 @@ the CPU-time limit only in prefork workers. Do not pass those on a build. The ge
 configuration of a served instance carries `limit_memory_hard`, `limit_memory_soft` and
 `limit_time_real`, which all apply there; `limit_time_cpu` is added only together with prefork
 workers.
-
-## Override precedence
-
-The resolved `--limit-memory-hard=<value>` is placed before the caller's `extra_args`: Odoo keeps
-the last occurrence of a repeated option, so a caller's own value wins in either direction.

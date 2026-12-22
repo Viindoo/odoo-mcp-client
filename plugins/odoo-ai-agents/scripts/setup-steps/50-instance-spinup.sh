@@ -94,6 +94,12 @@
 #              conf that launch wrote; empty = no key, Odoo's own default>,
 #              printed only when that conf exists, so a caller can tell
 #              whether the set it asked for is the one serving.
+#              RUNNING_LIMIT_MEMORY_HARD=<bytes> says the same of the memory
+#              cap. A cap asked for this call (ODOO_AI_CALL_MEMORY_HARD) is
+#              refused for run_mode=docker (SERVE_REFUSED=MEMORY_CAP_UNSUPPORTED).
+#              A launch first waits for free memory (lib/memory_admission.py),
+#              printing MEMORY_WAITED_S and MEMORY_WAIT_BOUND_REACHED; a wait
+#              cancelled by the caller launches nothing (SERVE_REFUSED=CANCELLED).
 #              apply prints the resolution as machine-readable stdout facts -
 #              SERVED_ADDONS_PATH / SERVED_ADDONS_SOURCE /
 #              SERVED_SERVER_WIDE_MODULES - so a caller can verify the served
@@ -1246,6 +1252,14 @@ cmd_apply() {
         return 1
     fi
 
+    # A call's own memory cap reaches only a server this script launches itself: compose owns the
+    # command line and the limits of a docker one.
+    if [[ "${INST_RUN_MODE:-source}" == "docker" && -n "${ODOO_AI_CALL_MEMORY_HARD:-}" ]]; then
+        echo "SERVE_REFUSED=MEMORY_CAP_UNSUPPORTED"
+        echo "x BLOCKED: run_mode=docker cannot apply a per-call memory cap; set the limit in the compose file." >&2
+        return 1
+    fi
+
     # Make the served tree OBSERVABLE. Same stdout KEY=value channel this
     # command already uses for LOG_PATH, so a caller verifies what was served
     # without parsing Odoo's own `addons paths: [...]` startup log line.
@@ -1264,13 +1278,35 @@ cmd_apply() {
     # marker write after a fresh launch succeeds.
     local _id_expected
     _id_expected="$(_identity_token "${INST_ADDONS_PATH:-}")"
-    if _probe_ready "$port"; then
+    local _up=""
+    _probe_ready "$port" && _up=1
+    if [[ -z "$_up" ]]; then
+        # About to launch: wait until the host has memory for one more server
+        # (lib/memory_admission.py). A host that cannot run the waiter launches at once.
+        local _wait_out="" _wait_rc=0
+        _wait_out="$(python3 "$SCRIPT_DIR/../lib/memory_admission.py" wait --kind serve --holder-pid "$$")" \
+            || _wait_rc=$?
+        if [[ "$_wait_rc" -eq 3 ]]; then
+            echo "SERVE_REFUSED=CANCELLED"
+            echo "x cancelled while waiting for memory; nothing was launched." >&2
+            return 1
+        fi
+        if [[ -n "$_wait_out" ]]; then
+            printf '%s\n' "$_wait_out"
+            # Another caller may have started this very instance while this one waited.
+            if [[ "$_wait_out" != *"MEMORY_WAITED_S=0"* ]] && _probe_ready "$port"; then
+                _up=1
+            fi
+        fi
+    fi
+    if [[ -n "$_up" ]]; then
         if _identity_ok "$port" "$_id_expected" "${INST_ADDONS_PATH:-}"; then
             [[ "$ARG_EXCLUSIVE" != "1" ]] && _register_shared
             local _running_conf
             _running_conf="$(_served_conf_path "$db_name" "$port")"
             if [[ -f "$_running_conf" ]]; then
                 echo "RUNNING_SERVER_WIDE_MODULES=$(sed -n 's/^server_wide_modules = //p' "$_running_conf" | tail -n 1)"
+                echo "RUNNING_LIMIT_MEMORY_HARD=$(sed -n 's/^limit_memory_hard = //p' "$_running_conf" | tail -n 1)"
             fi
             _emit_serve_facts attached ""
             echo "ok Instance ${INST_SERIES} already up at http://localhost:$port$_last_ready_path"

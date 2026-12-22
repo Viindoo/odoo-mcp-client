@@ -852,12 +852,12 @@ def test_a_long_flag_the_checkout_declares_reaches_odoo_bin_by_name_or_accepted_
 
 def test_a_flag_the_checkout_declares_through_a_wrapper_call_reaches_odoo_bin(client, world):
     """19.0 declares the multiprocessing options as add_option(PosixOnlyOption("--workers", ...)):
-    the server accepts them, so the build must too (a prefork build, the memory cap)."""
+    the server accepts them, so the build must too (a prefork build)."""
     _declare_series(world, "19.0")
     config = _config_py(world)
     assert "PosixOnlyOption(" in config.read_text(encoding="utf-8"), "the fixture declares them wrapped"
     lease = _lease(client, world, series="19.0")
-    extra = ["--workers=2", "--limit-memory-hard=1000000", "--wor=3"]
+    extra = ["--workers=2", "--wor=3"]
     job = _ok(_build(client, world, lease["token"], extra_args=extra))
     assert _wait(client, job["job_id"])["result"] == "success"
     (argv,) = _odoo_calls(world)
