@@ -470,3 +470,208 @@ def test_dev_root_malformed_block_keeps_valid_existing_target(tmp_path):
     text = _read_md(cfg)
     _assert_exactly_one_block(text)
     assert f"@{market_ethos}" in text and "plugin_root" not in text
+
+
+# ---------------------------------------------------------------------------
+# Many sessions starting at the same moment
+# ---------------------------------------------------------------------------
+
+_SESSIONS = 8
+_TRIALS = 30
+
+# Two user lines around which a session start must not move, drop or add a byte.
+_ABOVE = "# my own note\n@/home/me/vault/SHARED.md\n\n"
+_BELOW = "\n## Rules of mine\nkeep this line\n"
+
+
+def _plugin_version(cfg: Path, version: str) -> Path:
+    """An installed (marketplace) copy of the plugin at `version`; returns its hook."""
+    root = cfg / "plugins" / "cache" / "m" / "odoo-ai-agents" / version
+    (root / "hooks").mkdir(parents=True)
+    (root / "ODOO-AI-ETHOS.md").write_text(f"# ETHOS {version}\n", encoding="utf-8")
+    shutil.copy2(str(HOOK), str(root / "hooks" / HOOK.name))
+    return root / "hooks" / HOOK.name
+
+
+def _block(hook: Path) -> str:
+    return f"{_BEGIN}\n@{hook.parent.parent.resolve()}/ODOO-AI-ETHOS.md\n{_END}\n"
+
+
+def _start_together(hook: Path, cfg: Path, sessions: int = _SESSIONS) -> None:
+    env = dict(os.environ, CLAUDE_CONFIG_DIR=str(cfg))
+    env.pop("ODOO_AI_NO_ETHOS_IMPORT", None)
+    procs = [
+        subprocess.Popen(["bash", str(hook)], env=env, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(sessions)
+    ]
+    assert [p.wait(timeout=60) for p in procs] == [0] * sessions
+
+
+def _bad_trials(hook: Path, md: Path, cfg: Path, seed: str, expected: str) -> list[str]:
+    """Run the concurrent start `_TRIALS` times from `seed`; return the differing outcomes."""
+    bad = []
+    for _ in range(_TRIALS):
+        md.write_text(seed, encoding="utf-8")
+        _start_together(hook, cfg)
+        got = md.read_text(encoding="utf-8")
+        if got != expected:
+            bad.append(got)
+    return bad
+
+
+def _assert_no_leftovers(directory: Path) -> None:
+    assert sorted(p.name for p in directory.iterdir() if p.name.startswith("CLAUDE.md")) == ["CLAUDE.md"]
+
+
+def test_concurrent_starts_on_a_stale_import_keep_every_user_line(tmp_path):
+    cfg = tmp_path / "cfg"
+    old = _plugin_version(cfg, "8.19.1")
+    new = _plugin_version(cfg, "8.20.1")
+    md = cfg / "CLAUDE.md"
+
+    bad = _bad_trials(new, md, cfg, _ABOVE + _block(old) + _BELOW, _ABOVE + _block(new) + _BELOW)
+
+    assert not bad, f"{len(bad)}/{_TRIALS} trials damaged CLAUDE.md, first:\n{bad[0]!r}"
+    _assert_no_leftovers(cfg)
+
+
+def test_concurrent_first_installs_add_one_block(tmp_path):
+    cfg = tmp_path / "cfg"
+    new = _plugin_version(cfg, "8.20.1")
+    md = cfg / "CLAUDE.md"
+
+    bad = _bad_trials(new, md, cfg, _ABOVE, _ABOVE + "\n" + _block(new))
+
+    assert not bad, f"{len(bad)}/{_TRIALS} trials damaged CLAUDE.md, first:\n{bad[0]!r}"
+    _assert_no_leftovers(cfg)
+
+
+def test_concurrent_starts_repair_a_malformed_block_once(tmp_path):
+    cfg = tmp_path / "cfg"
+    new = _plugin_version(cfg, "8.20.1")
+    md = cfg / "CLAUDE.md"
+
+    bad = _bad_trials(new, md, cfg, f"{_ABOVE}{_BEGIN}\nmine too\n", f"{_ABOVE}mine too\n\n{_block(new)}")
+
+    assert not bad, f"{len(bad)}/{_TRIALS} trials damaged CLAUDE.md, first:\n{bad[0]!r}"
+    _assert_no_leftovers(cfg)
+
+
+def test_concurrent_starts_write_through_a_symlinked_claude_md(tmp_path):
+    cfg = tmp_path / "cfg"
+    old = _plugin_version(cfg, "8.19.1")
+    new = _plugin_version(cfg, "8.20.1")
+    real_dir = tmp_path / "dotfiles"
+    real_dir.mkdir()
+    real = real_dir / "CLAUDE.md"
+    real.write_text("", encoding="utf-8")
+    real.chmod(0o640)
+    md = cfg / "CLAUDE.md"
+    (cfg / "link").symlink_to(os.path.join("..", "dotfiles", "CLAUDE.md"))  # relative hop
+    md.symlink_to("link")
+
+    bad = _bad_trials(new, md, cfg, _ABOVE + _block(old), _ABOVE + _block(new))
+
+    assert not bad, f"{len(bad)}/{_TRIALS} trials damaged CLAUDE.md, first:\n{bad[0]!r}"
+    assert md.is_symlink() and (cfg / "link").is_symlink(), "the symlink chain was replaced"
+    assert real.stat().st_mode & 0o777 == 0o640, "the file mode changed"
+    _assert_no_leftovers(real_dir)
+
+
+# ---------------------------------------------------------------------------
+# A rewrite keeps the file byte for byte, and survives failure and interruption
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("seed_below", ["\nlast line without newline", "\ncaf\udce9 latin-1\r\n"])
+def test_update_changes_only_the_managed_block(tmp_path, seed_below):
+    cfg = tmp_path / "cfg"
+    old = _plugin_version(cfg, "8.19.1")
+    new = _plugin_version(cfg, "8.20.1")
+    md = cfg / "CLAUDE.md"
+    encode = lambda text: text.encode("utf-8", "surrogateescape")  # noqa: E731
+    md.write_bytes(encode(_ABOVE + _block(old) + seed_below))
+
+    assert _run(new, cfg).returncode == 0
+    assert md.read_bytes() == encode(_ABOVE + _block(new) + seed_below)
+
+
+@pytest.mark.parametrize("seed", [
+    "caf\udce9 latin-1\n" + _BEGIN + "\nkept\n",
+    "I quote `" + _END + "` in a note\n",
+])
+def test_repair_and_quoted_markers_keep_user_bytes(tmp_path, seed):
+    cfg = tmp_path / "cfg"
+    new = _plugin_version(cfg, "8.20.1")
+    md = cfg / "CLAUDE.md"
+    md.write_bytes(seed.encode("utf-8", "surrogateescape"))
+
+    assert _run(new, cfg, {"LC_ALL": "C.UTF-8"}).returncode == 0
+    once = md.read_bytes()
+    assert _run(new, cfg, {"LC_ALL": "C.UTF-8"}).returncode == 0
+
+    user = [ln for ln in seed.encode("utf-8", "surrogateescape").split(b"\n") if ln != _BEGIN.encode()]
+    assert once.split(b"\n")[:len(user) - 1] == user[:-1]
+    assert once.count(f"\n{_block(new)}".encode()) == 1
+    assert md.read_bytes() == once, "a second start rewrote the file"
+
+
+def _stub(directory: Path, name: str, body: str) -> str:
+    """Shadow the command `name` for the hook; returns the PATH value to run it with."""
+    directory.mkdir(exist_ok=True)
+    stub = directory / name
+    stub.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
+    stub.chmod(0o755)
+    return f"{directory}{os.pathsep}{os.environ['PATH']}"
+
+
+@pytest.mark.parametrize("command", ["mv", "head", "cp"])
+def test_a_failing_step_leaves_the_file_untouched(tmp_path, command):
+    cfg = tmp_path / "cfg"
+    old = _plugin_version(cfg, "8.19.1")
+    new = _plugin_version(cfg, "8.20.1")
+    md = cfg / "CLAUDE.md"
+    seed = _ABOVE + _block(old) + _BELOW
+    md.write_text(seed, encoding="utf-8")
+
+    r = _run(new, cfg, {"PATH": _stub(tmp_path / "bin", command, "exit 1")})
+
+    assert r.returncode == 0, r.stderr
+    assert md.read_text(encoding="utf-8") == seed
+    _assert_no_leftovers(cfg)
+
+
+def test_a_killed_run_is_cleaned_up_by_the_next_one(tmp_path):
+    cfg = tmp_path / "cfg"
+    old = _plugin_version(cfg, "8.19.1")
+    new = _plugin_version(cfg, "8.20.1")
+    md = cfg / "CLAUDE.md"
+    seed = _ABOVE + _block(old) + _BELOW
+    md.write_text(seed, encoding="utf-8")
+
+    # SIGKILL the hook at the moment it publishes: no trap can run.
+    killed = _run(new, cfg, {"PATH": _stub(tmp_path / "bin", "mv", "kill -9 $PPID")})
+    assert killed.returncode == -9, killed.stderr
+    assert md.read_text(encoding="utf-8") == seed
+
+    assert _run(new, cfg).returncode == 0
+    assert md.read_text(encoding="utf-8") == _ABOVE + _block(new) + _BELOW
+    _assert_no_leftovers(cfg)
+
+
+def test_an_edit_made_while_the_hook_works_is_kept(tmp_path):
+    cfg = tmp_path / "cfg"
+    old = _plugin_version(cfg, "8.19.1")
+    new = _plugin_version(cfg, "8.20.1")
+    md = cfg / "CLAUDE.md"
+    md.write_text(_ABOVE + _block(old), encoding="utf-8")
+    flag = tmp_path / "edited"
+    # The hook compares the file with what it read just before publishing: edit it there, once.
+    path = _stub(tmp_path / "bin", "cmp",
+                 f'[ -e "{flag}" ] || {{ : > "{flag}"; echo "added meanwhile" >> "{md}"; }}\n'
+                 f'exec {shutil.which("cmp")} "$@"')
+
+    assert _run(new, cfg, {"PATH": path}).returncode == 0
+    assert flag.exists(), "the simulated edit never happened"
+    assert md.read_text(encoding="utf-8") == _ABOVE + _block(new) + "added meanwhile\n"

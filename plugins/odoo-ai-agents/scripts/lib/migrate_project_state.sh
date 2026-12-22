@@ -114,19 +114,34 @@ _tier2_classify_top() {
 # fallback) - this is the ONLY guard against re-migrating/overwriting.
 #
 # Atomic + resumable: the copy never writes directly to $dest. It stages into
-# a sibling temp dir in the SAME parent as $dest (guaranteed same filesystem,
-# so the final step is one atomic `mv`/rename) and only `mv`s it into place
-# on full success. This makes `[ -e "$dest" ]` a genuine "fully migrated"
+# a sibling `<dest>.migrating.<pid>` in the SAME parent as $dest (guaranteed
+# same filesystem, so the final step is one `mv`/rename) and only `mv`s it into
+# place on full success. This makes `[ -e "$dest" ]` a genuine "fully migrated"
 # signal: an interruption (SessionStart's 8s timeout on a large legacy tree,
-# a concurrent same-worktree session, OOM-kill, a plain crash) can only ever
-# leave behind the *staging* temp, never a half-written $dest. Any staging
-# temp found left over from a prior attempt is therefore NOT "already done" -
-# it is retry-able: removed, then the copy is redone from scratch.
+# OOM-kill, a plain crash) only ever leaves a staging copy behind, never a
+# half-written $dest.
+#
+# Sessions of one worktree start at the same moment and each stages its own
+# copy. A staging copy is a leftover only once the process that owns it is gone:
+# removing a live one would let its owner publish a partial tree. The first `mv`
+# wins; a later one never overwrites (`-n`), and what it moved INTO an already
+# published directory is removed.
 #   $1 = source absolute path   $2 = destination absolute path
 #   $3 = relative subpath (for the log line, e.g. "visual/baselines")
 #   $4 = tier label for the log line ("SHARE" | "ISOLATE")
 _tier2_copy_one() {
     local src="$1" dest="$2" rel="$3" label="$4"
+    local stale
+    # A killed run's staging copy goes, whether or not another run published
+    # since. With no match the glob stays literal and `[ -e ]` is false
+    # (bash 3.2 safe).
+    for stale in "$dest".migrating.*; do
+        [ -e "$stale" ] || continue
+        kill -0 "${stale##*.}" 2>/dev/null && continue
+        printf '  .odoo-ai/%s: found a partial/interrupted copy at %s from a previous run - removing it.\n' \
+            "$rel" "$stale" >&2
+        rm -rf "$stale" 2>/dev/null
+    done
     if [ -e "$dest" ]; then
         printf '  .odoo-ai/%s: %s target already exists at %s - skip (legacy copy at %s kept as inert fallback).\n' \
             "$rel" "$label" "$dest" "$src"
@@ -136,16 +151,6 @@ _tier2_copy_one() {
         printf '  .odoo-ai/%s: could not create the parent dir for %s - skip.\n' "$rel" "$dest" >&2
         return 1
     }
-    # Clean up any staging leftover from an interrupted PRIOR attempt (glob,
-    # not just our own $$ - a bash-3.2-safe pattern: with no match the glob
-    # stays literal and `[ -e ]` on it is false, so the loop body no-ops).
-    local stale
-    for stale in "$dest".migrating.*; do
-        [ -e "$stale" ] || continue
-        printf '  .odoo-ai/%s: found a partial/interrupted copy at %s from a previous run - removing and retrying.\n' \
-            "$rel" "$stale" >&2
-        rm -rf "$stale" 2>/dev/null
-    done
     local tmp="$dest.migrating.$$"
     rm -rf "$tmp" 2>/dev/null
     if [ -d "$src" ]; then
@@ -161,9 +166,12 @@ _tier2_copy_one() {
             return 1
         }
     fi
-    mv -f "$tmp" "$dest" 2>/dev/null || {
+    mv -n "$tmp" "$dest" 2>/dev/null || true
+    # Another session published first: `mv -n` kept this copy, or moved a
+    # directory copy inside the published one.
+    rm -rf "$tmp" "$dest/${tmp##*/}" 2>/dev/null || true
+    [ -e "$dest" ] || {
         printf '  .odoo-ai/%s: atomic move of the staged copy into %s failed - skip.\n' "$rel" "$dest" >&2
-        rm -rf "$tmp" 2>/dev/null
         return 1
     }
     printf '  Migrated .odoo-ai/%s -> %s (%s)\n' "$rel" "$dest" "$label"

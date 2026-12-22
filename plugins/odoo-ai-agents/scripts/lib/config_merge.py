@@ -29,13 +29,16 @@ Subcommands:
       Mirrors the exact logic from odoo-semantic-mcp/commands/connect.md
       step 5: setdefault, backup, refuse invalid JSON (exit 2), idempotent.
 
-  json-prune-tagged <settings.json> <dotted.array.path> <prefix> [--regex]
+  json-prune-tagged <settings.json> <dotted.array.path> <prefix> [--regex] [--add]
       Remove every STRING entry of the array at <dotted.array.path> (for example
       autoMode.allow or permissions.ask) that starts with <prefix> (with --regex:
       that matches the regular expression <prefix> from its start). Never removes
       the literal "$defaults" and never a non-string entry. Prune-only: adds
-      nothing; a missing path or an array with nothing to prune is a no-op
-      (exit 0, no backup). Backup before write, refuse invalid JSON (exit 2).
+      nothing without --add; a missing path or an array with nothing to prune is a
+      no-op (exit 0, no backup). Backup before write, refuse invalid JSON (exit 2).
+      With --add, a JSON array on stdin is added in the SAME write: its entries the
+      pruned array does not hold are appended, and "$defaults" among them goes
+      first. The file never holds the pruned array without them.
 
   json-ensure-first <settings.json> <dotted.array.path> <value>
       Make <value> the FIRST element of the array at <dotted.array.path>,
@@ -904,20 +907,23 @@ def _array_parent(data: dict, dotted: str, create: bool):
 
 
 def cmd_json_prune_tagged(args: list[str]) -> int:
-    """json-prune-tagged <settings.json> <dotted.array.path> <prefix> [--regex]
+    """json-prune-tagged <settings.json> <dotted.array.path> <prefix> [--regex] [--add]
 
     Remove every string entry of the array that starts with <prefix> (or matches it as a
     regular expression from the start of the entry with --regex). The literal "$defaults"
-    and non-string entries are never removed. Prune-only; no-op (no backup) when nothing
-    matches or the path is absent; refuses invalid JSON (exit 2)."""
+    and non-string entries are never removed. With --add, the entries of the JSON array on
+    stdin are added in the same write ("$defaults" among them goes first; the path is
+    created). No-op (no backup) when the array would not change; refuses invalid JSON
+    (exit 2)."""
     if not args or args[0] in ("-h", "--help"):
         print(cmd_json_prune_tagged.__doc__)
         return 0
     use_regex = "--regex" in args
-    rest = [a for a in args if a != "--regex"]
+    use_add = "--add" in args
+    rest = [a for a in args if a not in ("--regex", "--add")]
     if len(rest) != 3 or not rest[2]:
-        print("Usage: config_merge.py json-prune-tagged <settings.json> <dotted.array.path> <prefix> [--regex]",
-              file=sys.stderr)
+        print("Usage: config_merge.py json-prune-tagged <settings.json> <dotted.array.path> <prefix> "
+              "[--regex] [--add]", file=sys.stderr)
         return 1
     settings_path, dotted, prefix = rest
     matcher = None
@@ -928,13 +934,29 @@ def cmd_json_prune_tagged(args: list[str]) -> int:
             print(f"x invalid regex: {exc}", file=sys.stderr)
             return 1
 
+    added = []
+    if use_add:
+        try:
+            added = json.loads(sys.stdin.read())
+        except json.JSONDecodeError as exc:
+            print(f"x stdin is not valid JSON: {exc}", file=sys.stderr)
+            return 1
+        if not isinstance(added, list):
+            print("x --add expects a JSON array on stdin.", file=sys.stderr)
+            return 1
+
     data = _load_json_target(settings_path)
     if not isinstance(data, dict):
         print(f"x {settings_path} is not a JSON object.", file=sys.stderr)
         return 2
-    parent, key = _array_parent(data, dotted, create=False)
+    parent, key = _array_parent(data, dotted, create=bool(added))
     arr = parent.get(key) if parent is not None else None
+    if added and arr is None and parent is not None:
+        arr = []
     if not isinstance(arr, list):
+        if added:
+            print(f"x {dotted} is not an array in {settings_path}.", file=sys.stderr)
+            return 2
         print("ok nothing to prune - no change.")
         return 0
 
@@ -944,15 +966,20 @@ def cmd_json_prune_tagged(args: list[str]) -> int:
         return bool(matcher.match(entry)) if matcher is not None else entry.startswith(prefix)
 
     kept = [e for e in arr if not _tagged(e)]
-    if kept == arr:
-        print("ok nothing to prune - no change.")
+    removed = len(arr) - len(kept)
+    for entry in added:
+        if entry not in kept:
+            kept.append(entry)
+    if "$defaults" in added:
+        kept = ["$defaults"] + [e for e in kept if e != "$defaults"]
+    if kept == parent.get(key):
+        print("ok nothing to prune or add - no change.")
         return 0
-    removed = [e for e in arr if _tagged(e)]
     if os.path.exists(settings_path):
         print(f"backup -> {_backup(settings_path)}")
     parent[key] = kept
     _write_json(settings_path, data)
-    print(f"ok pruned {len(removed)} entr{'y' if len(removed) == 1 else 'ies'} from {dotted} in {settings_path}.")
+    print(f"ok pruned {removed} entr{'y' if removed == 1 else 'ies'} from {dotted} in {settings_path}.")
     return 0
 
 
@@ -1281,6 +1308,8 @@ def cmd_mcp_server_set(args: list[str]) -> int:
 LOCKED_TARGET_ARG = {
     "json-merge": 0,
     "json-ensure-allow": 0,
+    "json-prune-tagged": 0,
+    "json-ensure-first": 0,
     "mcp-server-set": 1,
     "toml-upsert-instance-keys": 0,
 }

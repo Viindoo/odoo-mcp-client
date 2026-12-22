@@ -463,3 +463,27 @@ def test_wording_is_current_only_when_the_recorded_revision_is_this_versions(def
     assert wording(stale) == 1
     assert wording({"autoMode": {"environment": ["odoo-ai-agents: Trusted development roots: /x."]}}) == 1
     assert wording({}) == 1
+
+
+def test_converging_never_leaves_an_array_without_the_plugin_entries(machine):
+    """A run can be killed at any moment (hook timeout), and the SessionStart hook restores nothing
+    once the approval entries are gone: every state the file goes through holds them."""
+    assert _run(machine, "apply").returncode == 0
+    settings = Path(machine["settings"])
+    drifted = settings.read_text(encoding="utf-8").replace(TAG, "odoo-ai-agents@0.0.1: ")
+    env = dict(os.environ, CLAUDE_SETTINGS=str(settings), ODOO_AI_HOME=str(machine["home"]),
+               ODOO_AI_INSTANCES=str(machine["catalog"]))
+    env.pop("CLAUDE_PLUGIN_ROOT", None)
+    env.pop("ODOO_AI_NO_AUTO_PERMS", None)
+    for _ in range(5):
+        settings.write_text(drifted, encoding="utf-8")
+        proc = subprocess.Popen(["bash", str(STEP), "apply"], env=env, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        lacking = set()
+        while proc.poll() is None:
+            auto = _data(machine)["autoMode"]
+            lacking |= {g for g in GROUPS
+                        if not any(e.startswith("odoo-ai-agents@") for e in auto[g])}
+        assert proc.returncode == 0
+        assert not lacking, f"the file was seen without the plugin entries of: {sorted(lacking)}"
+        assert TAG in settings.read_text(encoding="utf-8")

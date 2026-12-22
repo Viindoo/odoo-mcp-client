@@ -28,6 +28,17 @@
 #     such a session leaves its own path in the block until the next start of a newer version
 #     puts the newer path back.
 #
+# Many sessions start at the same moment, and nothing serializes them (stock macOS has no flock).
+# The file is therefore never written in place:
+#   - a run reads it once into a snapshot and decides everything from that snapshot;
+#   - it composes the whole new file beside the real target (symlinks followed) and publishes it
+#     with one rename, so a reader sees a complete old file or a complete new one;
+#   - if the file changed since the snapshot, the run starts over from the new content;
+#   - only the managed block changes: every byte outside it stays as it is (a repair of a
+#     malformed block also drops the stray marker and import lines and appends a fresh block);
+#   - a run that fails leaves the file as it was; the work file of a killed run is removed by the
+#     next one.
+#
 # Contract: idempotent, never blocks the session, always exits 0.
 #   - Escape hatch: export ODOO_AI_NO_ETHOS_IMPORT=1 to disable (dedicated var;
 #     separate from ODOO_AI_NO_AUTO_PERMS so opting out of browser permissions
@@ -49,9 +60,23 @@ P="${_plugin_root}/ODOO-AI-ETHOS.md"
 # Target: honour CLAUDE_CONFIG_DIR env override (test seam).
 _cfg_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 _md="${_cfg_dir}/CLAUDE.md"
-mkdir -p "${_cfg_dir}"
-# Create CLAUDE.md if missing.
-[ -f "${_md}" ] || : > "${_md}"
+mkdir -p "${_cfg_dir}" || exit 0
+
+# The file to replace: CLAUDE.md, or what its symlink chain ends at (no `readlink -f` on older
+# macOS). A rename onto the link itself would turn it into a regular file.
+_target="${_md}"
+_hops=0
+while [ -L "${_target}" ]; do
+  _hops=$((_hops + 1))
+  [ "${_hops}" -le 16 ] || exit 0
+  _link="$(readlink "${_target}")" || exit 0
+  case "${_link}" in
+    /*) _target="${_link}" ;;
+    *) _target="$(dirname "${_target}")/${_link}" ;;
+  esac
+done
+# Anything but a regular file (a directory, a device) is left alone.
+[ ! -e "${_target}" ] || [ -f "${_target}" ] || exit 0
 
 # Marketplace root = the running plugin root lives under <config dir>/plugins/
 # (both sides symlink-resolved). Anything else is a dev checkout.
@@ -73,137 +98,181 @@ _ver_gt() {
   return 1
 }
 
-# Path of an existing ETHOS import that this run must not replace (first match). Empty = nothing
-# to preserve.
-#   - Marketplace root: an import of a NEWER sibling version of this plugin whose file still exists.
-#   - Dev root: an import whose target file still exists, whatever its version.
-_keep_import=""
 _my_ver="$(basename "${_plugin_root}")"
 _my_parent="$(dirname "${_plugin_root}")"
 _semver_re='^[0-9]+\.[0-9]+\.[0-9]+$'
-while IFS= read -r _cand; do
-  [ -f "${_cand#@}" ] || continue
-  if [ "${_is_marketplace}" -eq 0 ]; then
-    _keep_import="${_cand}"; break
-  fi
-  _cand_dir="$(dirname "${_cand#@}")"
-  _cand_ver="$(basename "${_cand_dir}")"
-  if [[ "${_my_ver}" =~ ${_semver_re} && "${_cand_ver}" =~ ${_semver_re} ]] \
-     && [ "$(dirname "${_cand_dir}")" = "${_my_parent}" ] && _ver_gt "${_cand_ver}" "${_my_ver}"; then
-    _keep_import="${_cand}"; break
-  fi
-done < <(grep -E '^@/.*/ODOO-AI-ETHOS\.md$' "${_md}" 2>/dev/null || true)
 
-# Sentinel marker strings (fixed; used with grep -F for literal matching).
+# Sentinel marker strings (fixed; matched as whole lines, trailing blanks and CR aside).
 _BEGIN='<!-- BEGIN odoo-ai-agents ETHOS import (managed by ensure-ethos-import.sh - do not edit inside) -->'
 _END='<!-- END odoo-ai-agents ETHOS import -->'
 _import_line="@${P}"
 
 # ---------------------------------------------------------------------------
-# Helper: append one fresh block (BEGIN + import + END) to _md.
-# Precedes with a blank line when the file is non-empty and does not end with one.
+# Work files: beside the target, so the publishing rename stays on one filesystem. The name carries
+# the owner's process id: a file whose owner is gone is the leftover of a killed run.
 # ---------------------------------------------------------------------------
-_append_block() {
-  if [ -s "${_md}" ]; then
-    _last=$(tail -c 1 "${_md}" | od -An -tx1 | tr -d ' \n')
-    if [ "${_last}" != "0a" ]; then
-      printf '\n' >> "${_md}"
+_work_prefix="${_target}.ethos-new."
+_snap=""
+_new=""
+_cleanup() {
+  [ -z "${_snap}" ] || rm -f "${_snap}"
+  [ -z "${_new}" ] || rm -f "${_new}"
+  _snap=""
+  _new=""
+}
+trap _cleanup EXIT
+trap 'exit 0' HUP INT TERM
+
+for _left in "${_work_prefix}"*; do
+  [ -f "${_left}" ] || continue
+  _owner="${_left#"${_work_prefix}"}"
+  _owner="${_owner%%.*}"
+  case "${_owner}" in
+    ''|*[!0-9]*) continue ;;
+  esac
+  kill -0 "${_owner}" 2>/dev/null || rm -f "${_left}"
+done
+
+# ---------------------------------------------------------------------------
+# _find_keep_import: set _keep_import to the path of an ETHOS import in the snapshot that this run
+# must not replace (first match). Empty = nothing to preserve.
+#   - Marketplace root: an import of a NEWER sibling version of this plugin whose file still exists.
+#   - Dev root: an import whose target file still exists, whatever its version.
+# ---------------------------------------------------------------------------
+_find_keep_import() {
+  local _cand _cand_dir _cand_ver
+  _keep_import=""
+  while IFS= read -r _cand; do
+    [ -f "${_cand#@}" ] || continue
+    if [ "${_is_marketplace}" -eq 0 ]; then
+      _keep_import="${_cand}"; break
     fi
-    printf '\n' >> "${_md}"
+    _cand_dir="$(dirname "${_cand#@}")"
+    _cand_ver="$(basename "${_cand_dir}")"
+    if [[ "${_my_ver}" =~ ${_semver_re} && "${_cand_ver}" =~ ${_semver_re} ]] \
+       && [ "$(dirname "${_cand_dir}")" = "${_my_parent}" ] && _ver_gt "${_cand_ver}" "${_my_ver}"; then
+      _keep_import="${_cand}"; break
+    fi
+  done < <(LC_ALL=C awk '{ sub(/[ \t\r]+$/, "") } /^@\/.*\/ODOO-AI-ETHOS\.md$/' "${_snap}" 2>/dev/null)
+}
+
+# ---------------------------------------------------------------------------
+# _compose: classify the snapshot and write the wanted file into _new.
+# Returns 0 when _new holds a rewrite, 1 when the file is already right, 2 on failure.
+# Sets _added=1 only for a first install (no marker anywhere), which gates the bridge.
+# ---------------------------------------------------------------------------
+_compose() {
+  local _marks _begin_count=0 _end_count=0 _begin_line=0 _end_line=0
+  local _current="" _import="${_import_line}"
+  _added=0
+  _marks="$(LC_ALL=C awk -v b="${_BEGIN}" -v e="${_END}" '
+    { l = $0; sub(/[ \t\r]+$/, "", l) }
+    l == b { bc++; if (!bl) bl = NR }
+    l == e { ec++; if (!el) el = NR }
+    END { print bc + 0, ec + 0, bl + 0, el + 0 }' "${_snap}")" || return 2
+  read -r _begin_count _end_count _begin_line _end_line <<< "${_marks}"
+  _find_keep_import
+
+  if [ "${_begin_count}" -eq 0 ] && [ "${_end_count}" -eq 0 ]; then
+    # ABSENT: append a fresh block, after a blank line when the file is not empty.
+    {
+      cat "${_snap}" || return 2
+      if [ -s "${_snap}" ]; then
+        if [ "$(tail -c 1 "${_snap}" | od -An -tx1 | tr -d ' \n')" != "0a" ]; then
+          printf '\n'
+        fi
+        printf '\n'
+      fi
+      printf '%s\n' "${_BEGIN}" "${_import}" "${_END}"
+    } > "${_new}" || return 2
+    _added=1
+
+  elif [ "${_begin_count}" -eq 1 ] && [ "${_end_count}" -eq 1 ] \
+       && [ "${_begin_line}" -lt "${_end_line}" ]; then
+    # WELL-FORMED: replace the block where it stands, when its import has to change.
+    if [ $((_begin_line + 1)) -lt "${_end_line}" ]; then
+      _current="$(LC_ALL=C awk -v n=$((_begin_line + 1)) \
+        'NR == n { sub(/[ \t\r]+$/, ""); print; exit }' "${_snap}")" || return 2
+    fi
+    [ "${_current}" != "${_import}" ] || return 1
+    # Dev root: the existing import target is still on disk. Marketplace root: the import names a
+    # newer version of this plugin. Either way, do not take it over.
+    if [ -n "${_keep_import}" ] && [ "${_current}" = "${_keep_import}" ]; then
+      return 1
+    fi
+    {
+      { [ "${_begin_line}" -le 1 ] || head -n $((_begin_line - 1)) "${_snap}"; } \
+        && printf '%s\n' "${_BEGIN}" "${_import}" "${_END}" \
+        && tail -n +$((_end_line + 1)) "${_snap}"
+    } > "${_new}" || return 2
+
+  else
+    # MALFORMED (a lone, duplicated or inverted marker): drop every line that is our BEGIN or END
+    # marker or our import pattern, then append one fresh block. Never touches other lines.
+    [ -z "${_keep_import}" ] || _import="${_keep_import}"
+    ETHOS_IMPORT="${_import}" LC_ALL=C awk -v b="${_BEGIN}" -v e="${_END}" '
+      { l = $0; sub(/[ \t\r]+$/, "", l) }
+      l == b || l == e || l ~ /^@.*\/ODOO-AI-ETHOS\.md$/ { next }
+      { print; kept++ }
+      END { if (kept) print ""; print b; print ENVIRON["ETHOS_IMPORT"]; print e }' \
+      "${_snap}" > "${_new}" || return 2
   fi
-  {
-    printf '%s\n' "${_BEGIN}"
-    printf '%s\n' "${_import_line}"
-    printf '%s\n' "${_END}"
-  } >> "${_md}"
+  return 0
 }
 
 # ---------------------------------------------------------------------------
-# Symlink-preserving in-place rewrite: writes through symlinks to their target.
-# Takes a tmp file path; moves its content into _md, then removes the tmp file.
+# _update_once: one snapshot -> compose -> publish round.
+# Returns 0 when the file is right (written or already so), 1 when it could not be written this
+# round.
 # ---------------------------------------------------------------------------
-_replace_through_symlink() {
-  local _tmp="$1" _rc=0
-  cat "${_tmp}" > "${_md}" || _rc=$?
-  # UNCONDITIONAL. This was `cat ... && rm -f ...`, so a failed cat skipped the
-  # removal and there is no trap to catch it - in a SessionStart hook, once per
-  # session, which is the multiplier that fills an ambient temp directory.
-  rm -f "${_tmp}"
-  return "$_rc"
-}
+_update_once() {
+  local _rc=0
+  _snap="$(mktemp "${_work_prefix}$$.XXXXXX")" || return 1
+  _new="$(mktemp "${_work_prefix}$$.XXXXXX")" || return 1
+  if [ -e "${_target}" ]; then
+    cp "${_target}" "${_snap}" || return 1
+    # Gives the new file the mode of the one it replaces; its content is overwritten below.
+    cp -p "${_target}" "${_new}" || return 1
+  else
+    chmod "$(printf '%o' $((0666 & ~0$(umask))))" "${_new}" || return 1
+  fi
 
-# ---------------------------------------------------------------------------
-# Classify the current state of _md into one of four cases and act accordingly.
-# _added=1 only for a true first-install (ABSENT case) to gate the bridge.
-# ---------------------------------------------------------------------------
-_begin_count=$(grep -cF "${_BEGIN}" "${_md}" 2>/dev/null || true)
-_end_count=$(grep -cF "${_END}" "${_md}" 2>/dev/null || true)
+  _compose || _rc=$?
+  [ "${_rc}" -ne 1 ] || return 0
+  [ "${_rc}" -eq 0 ] || return 1
+
+  # Publish only over the content this round read; a read-only file stays as it is.
+  if [ -e "${_target}" ]; then
+    [ -w "${_target}" ] || return 1
+    cmp -s "${_snap}" "${_target}" || return 1
+  else
+    [ ! -s "${_snap}" ] || return 1
+  fi
+  mv -f "${_new}" "${_target}" || return 1
+  _published=1
+}
 
 _added=0
-
-if [ "${_begin_count}" -eq 0 ] && [ "${_end_count}" -eq 0 ]; then
-  # --- ABSENT: no block anywhere -> append a fresh one, set bridge flag ---
-  _append_block
-  _added=1
-
-elif [ "${_begin_count}" -eq 1 ] && [ "${_end_count}" -eq 1 ]; then
-  # --- ONE OF EACH: check ordering to determine well-formed vs inverted ---
-  _begin_line=$(grep -nF "${_BEGIN}" "${_md}" | head -1 | cut -d: -f1)
-  _end_line=$(grep -nF "${_END}" "${_md}" | head -1 | cut -d: -f1)
-
-  if [ "${_begin_line}" -lt "${_end_line}" ]; then
-    # --- WELL-FORMED: read current import line between markers ---
-    _inner_line=$(( _begin_line + 1 ))
-    _current_import=""
-    if [ "${_inner_line}" -lt "${_end_line}" ]; then
-      _current_import=$(awk "NR==${_inner_line}{print; exit}" "${_md}")
-    fi
-
-    if [ "${_current_import}" = "${_import_line}" ]; then
-      # Already exactly right -> no-op (file stays byte-identical).
-      :
-    elif [ -n "${_keep_import}" ] && [ "${_current_import}" = "${_keep_import}" ]; then
-      # Dev root: the existing import target is still on disk. Marketplace root: the import names
-      # a newer version of this plugin. Either way, do not take it over.
-      :
-    else
-      # Stale/relocated path -> range-delete block, re-append correct one.
-      _tmp=$(mktemp "${_md}.ethos.XXXXXX")
-      awk -v b="${_begin_line}" -v e="${_end_line}" \
-        'NR < b || NR > e' "${_md}" > "${_tmp}"
-      _replace_through_symlink "${_tmp}"
-      _append_block
-      # Not first install -> _added stays 0, no bridge.
-    fi
-  else
-    # Inverted sentinels (END before BEGIN) -> fall through to MALFORMED sanitizer.
-    _begin_count=99
+_published=0
+_ok=0
+for _attempt in 1 2 3 4 5; do
+  if _update_once; then
+    _ok=1
   fi
-fi
+  _cleanup
+  [ "${_ok}" -eq 0 ] || break
+done
 
-# MALFORMED / SANITIZE: catches inverted sentinels, duplicate markers, or any
-# state that did not resolve cleanly above. Removes every line that is our
-# BEGIN sentinel, END sentinel, or our import pattern; then appends one fresh
-# block. Never touches user content outside those exact lines.
-if [ "${_begin_count}" -ne 0 ] && \
-   { [ "${_begin_count}" -ne 1 ] || [ "${_end_count}" -ne 1 ] || \
-     [ "${_begin_count}" -eq 99 ]; }; then
-  # Keep pointing at the import this run must not replace (see _keep_import) instead of ours.
-  [ -n "${_keep_import}" ] && _import_line="${_keep_import}"
-  _tmp=$(mktemp "${_md}.ethos.XXXXXX")
-  grep -vxF "${_BEGIN}" "${_md}" | \
-    grep -vxF "${_END}" | \
-    grep -vE "^@.*/ODOO-AI-ETHOS\.md$" > "${_tmp}" || true
-  _replace_through_symlink "${_tmp}"
-  _append_block
-  # Repair, not first install -> _added stays 0, no bridge.
+if [ "${_ok}" -eq 0 ]; then
+  echo "i  odoo-ai-agents: could not update the ETHOS @import in ${_md}; the file is left as it was." >&2
+  exit 0
 fi
 
 # ---------------------------------------------------------------------------
 # Install-session bridge: ONLY on first add, emit ETHOS content as additionalContext
 # so the current session gets coverage (CLAUDE.md was already parsed before this hook).
 # ---------------------------------------------------------------------------
-if [ "${_added}" -eq 1 ]; then
+if [ "${_added}" -eq 1 ] && [ "${_published}" -eq 1 ]; then
   _ctx="$(cat "${P}")"
   # Output bound: the harness replaces a hook output over 10,000 characters by a file path and a
   # 2,000-character preview. A longer file is bridged as its title, its principle headings, its
