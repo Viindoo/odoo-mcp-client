@@ -6,6 +6,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [8.21.0] - 2026-12-22
+
+### Added
+
+- `memory_cap_mb` on `instance_build`, `instance_serve` and `instance_i18n_export`: the memory cap
+  of that one call, applied to the launcher's limit and to Odoo's own option. `extra_args` refuses
+  `--limit-memory-hard`.
+
+### Changed
+
+- One launched Odoo process is capped at a quarter of the machine's memory, at least 8 GiB and
+  never more than half (formerly half), and is what the kernel takes first when the host runs
+  out. A build, test, export or server launch on a machine short of memory waits for room
+  (`ODOO_AI_MEMORY_RESERVE`, `ODOO_AI_MEMORY_WAIT_MAX_S`) and reports how long; nothing is killed
+  to make room.
+
+### Fixed
+
+- `/odoo-ai-agents:odoo-setup listing` (step `35-skill-listing-budget`) measures every manifest
+  form a plugin may use: `skills` as a path or an array, added to the default `skills/` scan,
+  `commands` as a path, an array or a map, and a `SKILL.md` at the plugin root; an entry reached
+  twice counts once, and a plugin whose manifest cannot be read is skipped and named
+  (`SKIPPED_PLUGINS`) while the others are measured. It crashed on an array and undercounted a
+  custom path (#376).
+- `hooks/ensure-ethos-import.sh` no longer loses or duplicates content of the user's `CLAUDE.md`
+  when several sessions start at once after a plugin update: each run composes the whole file
+  beside the target and publishes it in one rename, only when the target is unchanged, and the
+  managed block is replaced where it stands. The settings writers of step `34-auto-mode` replace
+  each array in one locked write, and the state migration no longer removes another run's staging
+  copy.
+- `ODOO-AI-ETHOS.md`: a question, an objection or a discussion goes to whoever gave the work - the
+  human, the launching agent or the session that sent it - never past them to someone else.
+- `odoo-instance` (`references/worktree-addons-path.md`): a worktree of a repository the catalog
+  row does not list is built with its module directory prepended to the row's addons path; the
+  build is refused only when a module of the build is not found there.
+- git-toolkit 0.11.6 -> 0.11.7: each agent declares a default `effort`, so a launch that passes
+  only `model` no longer inherits the caller's.
+
 ## [8.20.1] - 2026-12-22
 
 ### Changed
