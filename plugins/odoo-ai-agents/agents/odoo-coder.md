@@ -95,13 +95,13 @@ that fails without it and where else you looked - or `not a defect: <evidence>`.
 
 ## Return
 
-First line: `DONE`, `BLOCKED`, `NEEDS_NEXT` or `NEEDS_CONTEXT`. Then one line per step. A
-line you cannot fill is a step you did not do: do it now, or write `not done: <reason>` there.
+First line: `DONE`, `BLOCKED`, `NEEDS_NEXT` or `NEEDS_CONTEXT`. Then one line per step; a
+line you cannot fill is a step not done: do it now, or write `not done: <reason>` there.
 
 - **1** `VERSION RULES APPLIED`: each guideline file and the sections you applied.
 - **2** the recon file; what you reused, or `none found` with where you looked.
 - **4** per behaviour test, its break record (`snippets/test-sensitivity-contract.md`
-  § Break-check record); `OBSOLETE TESTS` you adjusted and why.
+  § Break-check record); `OBSOLETE TESTS` adjusted, merged or removed, and why.
 - **7** runs (a) and (b): verdict and counts; run (c): gate verdict, console errors, loader sets,
   the list of § 4 step 6 of the contract.
 - **8** the impact map path.
