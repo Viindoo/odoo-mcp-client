@@ -58,7 +58,9 @@ in-flight cap here. Beyond the budget, use the rolling window.
 cluster's business function; a worker that covers several takes the rows of the most demanding
 one, a specialist function first.
 
-**Synthesize from disk, do not re-classify.** After the workers finish:
+**Synthesize from disk, do not re-classify.** A row your own check disproves goes back to its
+worker with the evidence (resume it); the merged matrix never differs from the shards. After the
+workers finish:
 1. Read every worker's `clusters/<NN>-<area>/gap-matrix.jsonl` shard and concatenate the rows into
    the top-level `gap-matrix.jsonl` (one row per `req_id`, no duplicates).
 2. **Deduplicate by build signature** - requirements that resolve to the SAME module + pattern /
@@ -85,7 +87,8 @@ call `mcp__plugin_odoo-ai-agents_odoo-local__project_dir` with axis `share` and 
 Capture the returned absolute path as `SHARE_DIR` for the rest of this run and substitute that literal into every Read/Write/Edit below - never the `<SHARE_DIR>` placeholder, a `$VAR`, or a bare `.odoo-ai/` path. Pass it as an explicit `SHARE_DIR:` field into every dispatch brief.
 
 **Cluster.** Partition the requirements by business function (§ Fan-out). Assign each
-cluster a 2-digit `<NN>`; its function is the `<area>` label.
+cluster a 2-digit `<NN>`; its function (the most demanding one of a worker that covers several)
+is the `<area>` label.
 
 **Dispatch.** Fill each worker's prompt from the caller-side skeleton in
 `${CLAUDE_PLUGIN_ROOT}/snippets/dispatch-brief.md` § Universal skeleton (read it by path) plus the Survey/analyst family
@@ -133,6 +136,8 @@ Built by concatenating the worker shards (`clusters/<NN>-<area>/gap-matrix.jsonl
 
 ### `gap-report.md` (human deliverable)
 
+Headers, section names and prose are in the user's language; the matrix keys stay as they are.
+
 The markdown table (existing columns, each mapping 1:1 to a `gap-matrix.jsonl` key):
 
 | # | Requirement | Standard coverage | Module | Effort type | Effort | Source | Notes |
@@ -142,7 +147,8 @@ The markdown table (existing columns, each mapping 1:1 to a `gap-matrix.jsonl` k
 `Source` = `grounded`.) Below the table:
 - **Effort summary by category** - counts of standard / config / extension / custom + the `req_id`s.
 - **Total** - deduped `effort_days` min-max from the band table (S 0-1 - M 1-3 - L 3-10 -
-  XL 10-20, summed over DISTINCT builds), plus a one-line rationale.
+  XL 10-20, summed over DISTINCT builds), plus a one-line rationale; a minimum of 0 is written
+  `up to <max> days`.
 - **Risk flags** - scope-creep / hidden-complexity items, and every `grounded: unknown` row.
 - **Recommended phasing** - Phase 1 (must-have) / Phase 2 (nice-to-have).
 
@@ -183,6 +189,8 @@ three artifact paths. Three branches, evaluated in order:
    `next: [{skill: odoo-planning, reason: "extension work needs the minimal plan before coding", inputs: {gap_report: <path>, gap_matrix: <path>, items: [<req_id of the extension rows>]}}]`.
 3. Only `standard` and `config` rows -> `status: DONE`, `next: []`: nothing is coded, and the
    report's notes say what each `config` row needs set up and where.
+
+A `next` entry's `inputs` also carry `odoo_version` and, when the run used one, `workspace`.
 
 Surface every `grounded: unknown` row in the risk flags so the human can supply an OSM index or
 checkout before design proceeds.
