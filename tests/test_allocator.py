@@ -1841,6 +1841,27 @@ def test_stopping_a_group_waits_for_a_child_that_outlives_the_leader(tmp_path, o
         _reap(child, leader)
 
 
+def test_a_permission_error_does_not_prove_that_a_group_has_ended(tmp_path, monkeypatch):
+    """macOS answers EPERM, not "no such process", for a group whose ended members are not reaped
+    yet: a stop that took it for the end would leave a worker that ignores SIGTERM running."""
+    alloc = _import_allocator()
+    leader, child = _spawn_orphan_group(tmp_path / "grp.pids", on_child_term="signal.SIG_IGN")
+    real_killpg = os.killpg
+
+    def killpg(pgid, sig):
+        if sig == 0:
+            raise PermissionError(1, "Operation not permitted")
+        return real_killpg(pgid, sig)
+
+    try:
+        monkeypatch.setattr(alloc.os, "killpg", killpg)
+        alloc._stop_group(leader, timeout_s=1)
+        assert not alloc._pid_alive(child), "a child is still running after the group was stopped"
+    finally:
+        monkeypatch.undo()
+        _reap(child, leader)
+
+
 def test_a_failed_serve_stops_the_children_that_outlive_the_leader(tmp_path, monkeypatch):
     """The odoo-local server stops what a failed serve launched: the whole group, as above."""
     monkeypatch.syspath_prepend(str(ALLOC.parent))
