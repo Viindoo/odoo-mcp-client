@@ -23,8 +23,7 @@ working directory).
   profile name. Derive `instance_base_url` per
   `${CLAUDE_PLUGIN_ROOT}/snippets/instance-resolution.md`.
 - A key the row omits, or an empty `profile`, answers NOTHING: that fact keeps descending; the
-  keys the row does carry stay authoritative. Never hand `set_active_profile` an empty profile -
-  name it via OSM `list_available_profiles`, else ask at rung 5.
+  keys the row does carry stay authoritative. Never hand `set_active_profile` an empty profile.
 - `matched` false - nothing declared covers this repo (or no catalog exists): a normal answer, not
   an error. Go to rung 3.
 - `CATALOG_UNREADABLE` (the catalog file exists but cannot be parsed) means something IS declared
@@ -53,5 +52,7 @@ Use a series, profile, or module the caller stated in their own words this turn.
 
 Batch every fact still unresolved into ONE message. Ask for nothing a rung above answered.
 
-Edition (Community vs Enterprise) is stored nowhere and is not one of the four facts; settle it per
-question with OSM against the resolved series (`list_available_profiles`, `check_module_exists`).
+A profile no rung named is the one `list_available_profiles` shows for the series and the vendor
+the request states (the vanilla one when it states none); several fit: rung 5. Edition (Community
+vs Enterprise) is stored nowhere and is not one of the four facts; settle it per question with OSM
+against the resolved series (`check_module_exists`).
