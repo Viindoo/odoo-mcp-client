@@ -24,7 +24,9 @@ gone: read the rows of the class in progress again before its next step.
 | Any git need | `git-delegation.md` |
 | Launching an agent | `dispatch-brief.md`; `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Model-tier selection |
 
-## 2. Before a question to a human
+## 2. Before a question
+
+It goes to whoever gave the work (ODOO-AI-ETHOS #2).
 
 1. Search the decision's keywords in `snippets/`, `skills/_shared/` and the owning skill's
    `references/`, then the design, the worklog and the source.
@@ -34,7 +36,7 @@ gone: read the rows of the class in progress again before its next step.
    options with trade-offs, a recommendation, the default on no answer).
 4. The answer settles the question asked. Record it with the rule it refines; never widen it to a
    module, a phase or a rule the question did not name. An answer that contradicts a written rule is
-   flagged to the human before it is applied.
+   flagged to whoever gave it before it is applied.
 
 ## 3. Before writing an artifact
 
