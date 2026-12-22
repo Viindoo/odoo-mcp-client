@@ -59,7 +59,7 @@ in the same run inherits that tier.
 |---|---|---|
 | A node of a feature | the architect in the SRS, copied by the planner into the node | the SRS scope and the manifests of the modules the node touches |
 | A module bundle of a forward-port, backport, rebase or upgrade | the intent extractor or the recon agent | the bundle's manifests and the commit intents |
-| A requirement cluster (BRL, gap analysis) | the cluster's analyzer | the requirement text and the modules it maps to |
+| A requirement cluster (BRL, gap analysis) | the skill that groups the requirements | the requirement text |
 | A module (i18n, doc, audit) | the main agent | the module's manifest |
 | An incident | the debug agent | the manifest of the module that owns the root cause |
 

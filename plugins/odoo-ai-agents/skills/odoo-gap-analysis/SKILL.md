@@ -42,10 +42,9 @@ Consultant / Project Manager
 This skill is an ORCHESTRATOR. It does NOT classify requirements inline - it dispatches the
 `odoo-gap-analyzer` worker agent and synthesizes the workers' output from disk.
 
-**Cluster by functional area first.** Group the requirement list by cohesive functional area
-(sales, inventory, accounting, HR, manufacturing, CRM, project, website, ...), then size the
-fan-out:
-- **Small scope** (one cohesive area, or a short list) -> **ONE** `odoo-gap-analyzer` worker
+**Cluster by business function first.** Group the requirement list by the `business_function`
+values of `${CLAUDE_PLUGIN_ROOT}/snippets/business-taxonomy.md`, then size the fan-out:
+- **Small scope** (one function, or a short list) -> **ONE** `odoo-gap-analyzer` worker
   (the fast path - see § Instructions). It still writes the full artifact set.
 - **Larger scope** -> **one worker per cluster**, dispatched in a **rolling concurrency window**
   (fill the budget, drain, dispatch the next) - the same pattern `odoo-deep-survey` uses.
@@ -56,7 +55,8 @@ in-flight cap here. Beyond the budget, use the rolling window.
 
 **Model and effort per cluster:** pass each worker's launch `model` and `effort` per
 `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Model-tier selection, from that
-cluster's business function.
+cluster's business function; a worker that covers several takes the rows of the most demanding
+one, a specialist function first.
 
 **Synthesize from disk, do not re-classify.** After the workers finish:
 1. Read every worker's `clusters/<NN>-<area>/gap-matrix.jsonl` shard and concatenate the rows into
@@ -84,8 +84,8 @@ the artifact dir is `<SHARE_DIR>/gap-analysis/<slug>-<date>/`.
 call `mcp__plugin_odoo-ai-agents_odoo-local__project_dir` with axis `share` and `cwd` = the project root (a question with no repository: same file § The tiers, the refusal rule).
 Capture the returned absolute path as `SHARE_DIR` for the rest of this run and substitute that literal into every Read/Write/Edit below - never the `<SHARE_DIR>` placeholder, a `$VAR`, or a bare `.odoo-ai/` path. Pass it as an explicit `SHARE_DIR:` field into every dispatch brief.
 
-**Cluster.** Partition the requirements by functional area (§ Fan-out). Assign each
-cluster a 2-digit `<NN>` and a short `<area>` label.
+**Cluster.** Partition the requirements by business function (§ Fan-out). Assign each
+cluster a 2-digit `<NN>`; its function is the `<area>` label.
 
 **Dispatch.** Fill each worker's prompt from the caller-side skeleton in
 `${CLAUDE_PLUGIN_ROOT}/snippets/dispatch-brief.md` § Universal skeleton (read it by path) plus the Survey/analyst family
@@ -157,6 +157,7 @@ Wording of `unknown` rows and OSM hits: § Wording of a verdict.
   "meta": {
     "total": 0, "standard": 0, "config": 0, "extension": 0, "custom": 0,
     "has_nontrivial": false,
+    "plan_only": false,
     "effort_days": {"min": 0, "max": 0}
   },
   "next": []
@@ -165,6 +166,8 @@ Wording of `unknown` rows and OSM hits: § Wording of a verdict.
 - `has_nontrivial` is `true` iff any `custom` row is present, OR any `extension` row has
   `effort_tier` in `{L, XL}`. An `extension` row with `effort_tier: M` does NOT trigger design on
   its own.
+- `plan_only` is `true` iff `has_nontrivial` is false and an `extension` row is present: code to
+  write, none of it needing a design.
 - `next` is a JSON **array** mirroring the chat continuation block's `next[]` (empty `[]`, or one
   entry `[{"skill": "..."}]`) - never a bare string/null; the branches are those of § Continuation
   Contract.
@@ -176,10 +179,10 @@ Emit the chat continuation block per `${CLAUDE_PLUGIN_ROOT}/snippets/continuatio
 (status / produced / next); it MUST mirror `gap-continuation-contract.json`. `produced` lists the
 three artifact paths. Three branches, evaluated in order:
 1. `meta.has_nontrivial` true -> `status: NEEDS_NEXT`, `next: [{skill: odoo-solution-design, reason: "non-trivial item(s) need a design before code", inputs: {gap_report: <path>, gap_matrix: <path>, items: [<req_id of the custom rows and the extension rows with effort_tier L/XL that made has_nontrivial true>]}}]`.
-2. `meta.has_nontrivial` false BUT buildable work exists (any row `classification` in
-   `{config, extension, custom}` - not purely `standard` activation) -> `status: NEEDS_NEXT`,
-   `next: [{skill: odoo-planning, reason: "standard/config/extension-M work needs the minimal plan before coding", inputs: {gap_report: <path>, gap_matrix: <path>, items: [<req_id of every non-standard row>]}}]`.
-3. Purely `standard` (every row `classification: standard`) -> `status: DONE`, `next: []`.
+2. `meta.plan_only` true -> `status: NEEDS_NEXT`,
+   `next: [{skill: odoo-planning, reason: "extension work needs the minimal plan before coding", inputs: {gap_report: <path>, gap_matrix: <path>, items: [<req_id of the extension rows>]}}]`.
+3. Only `standard` and `config` rows -> `status: DONE`, `next: []`: nothing is coded, and the
+   report's notes say what each `config` row needs set up and where.
 
 Surface every `grounded: unknown` row in the risk flags so the human can supply an OSM index or
 checkout before design proceeds.
