@@ -26,8 +26,8 @@ phases:
       any `extension` item has effort_tier `L` or `XL` (a new module, a core create/write/unlink
       override, a schema migration, a cross-model computed chain, a full-stack feature, or a
       refactor); an `extension` item alone at effort_tier `M` (a simple `_inherit` point) does NOT
-      trigger it. False if every item is `standard`/`config`, or `extension` capped at effort_tier
-      `M`.
+      trigger it; `meta.plan_only` is true when it is false and an `extension` item exists. Items
+      that are all `standard`/`config` end the workflow: nothing is coded.
     model_tier: sonnet
 
 on_complete:
@@ -36,9 +36,9 @@ on_complete:
     reason: "non-trivial items (extension/custom) need a designed-and-approved solution before any code is written; design then chains to odoo-planning"
     inputs: {gap_matrix: ".odoo-ai/gap-analysis/<slug>-<date>/gap-matrix.jsonl", gap_report: ".odoo-ai/gap-analysis/<slug>-<date>/gap-report.md"}
     gate_tier: L1
-  - when: "meta.has_nontrivial == false"
+  - when: "meta.plan_only == true"
     next: odoo-planning
-    reason: "all items are one-approach (standard/config) changes: skip the DESIGN step; odoo-planning still plans before any code is written"
+    reason: "the code to write is simple extension work: skip the DESIGN step; odoo-planning still plans before any code is written"
     inputs: {gap_matrix: ".odoo-ai/gap-analysis/<slug>-<date>/gap-matrix.jsonl", gap_report: ".odoo-ai/gap-analysis/<slug>-<date>/gap-report.md"}
     gate_tier: L1
 
