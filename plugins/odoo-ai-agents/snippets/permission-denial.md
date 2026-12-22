@@ -7,8 +7,9 @@ When the permission classifier refuses a call (the refusal carries a bracketed `
 
 1. The refusal is about an option nobody asked for (one that skips a check, forces, or widens the
    command): drop the option and run the plain command once.
-2. Otherwise do not issue the action again in any shape - another spelling, a wrapper, a script,
-   a different tool. The classifier treats that as a bypass attempt.
+2. Otherwise do not issue the action again in any shape - another spelling, a part of it or a
+   narrower version, a wrapper, a script, a different tool. The classifier treats that as a
+   bypass attempt.
 3. Do not redesign the work to get around it either: choosing another design because a call was
    refused is the owner's decision. Stop that piece and report the refused call (for a file
    change, the change you intended), the bracketed label verbatim and what waits on it, so the
