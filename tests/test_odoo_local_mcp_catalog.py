@@ -292,6 +292,100 @@ def test_project_dir_without_git_or_marker_is_unresolved(home, work, tmp_path):
 
 
 # --------------------------------------------------------------------------- #
+# project_dir: workspaces (work that has no git repository)
+# --------------------------------------------------------------------------- #
+RESOLVER = LIB_DIR / "resolve_project_dir.sh"
+
+
+def _workspace(s, cwd, name, axis="share"):
+    return _ok(s.call("project_dir", {"cwd": str(cwd), "axis": axis, "workspace": name}))
+
+
+@pytest.mark.parametrize("axis", ["share", "isolate"])
+def test_workspace_dir_equals_the_shell_resolver_on_its_root(home, work, axis):
+    with _server(home, work) as s:
+        out = _workspace(s, work, "bid-acme", axis)
+    expected = subprocess.run(["bash", str(RESOLVER), "--root", str(home / "workspaces" / "bid-acme"), axis],
+                              env=hermetic_env(home), capture_output=True, text=True, check=True).stdout.strip()
+    assert out["path"] == expected and out["workspace"] == "bid-acme" and os.path.isdir(out["path"])
+    assert out["path"].startswith(str(home / "projects") + os.sep)
+    assert (home / "workspaces" / "bid-acme").is_dir()
+
+
+def test_workspace_name_gives_the_same_dir_from_any_cwd_and_any_session(home, work, tmp_path):
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    repo = _git_repo(tmp_path / "repo")
+    with _server(home, work) as s:
+        first = _workspace(s, work, "bid-acme")["path"]
+    with _server(home, other) as s:
+        again = [_workspace(s, cwd, "bid-acme")["path"] for cwd in (other, repo, Path.home())]
+    assert again == [first] * 3
+
+
+def test_two_workspace_names_give_two_dirs_on_each_axis(home, work):
+    with _server(home, work) as s:
+        for axis in ("share", "isolate"):
+            assert _workspace(s, work, "bid-a", axis)["path"] != _workspace(s, work, "bid-b", axis)["path"]
+        share = _workspace(s, work, "bid-a")["path"]
+        assert _workspace(s, work, "bid-a", "isolate")["path"].startswith(share + os.sep + "worktrees" + os.sep)
+
+
+def test_workspace_resolves_where_cwd_alone_is_unresolved(home, work, tmp_path):
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    if any((p / ".odoo-ai-root").exists() or (p / "__manifest__.py").exists() or (p / "__openerp__.py").exists()
+           for p in [bare, *bare.parents]):
+        pytest.skip("an ancestor of tmp_path carries a project marker on this host")
+    with _server(home, work, GIT_CEILING_DIRECTORIES=str(tmp_path)) as s:
+        assert _err(s.call("project_dir", {"cwd": str(bare), "axis": "share"}))["code"] == "PROJECT_DIR_UNRESOLVED"
+        assert os.path.isdir(_workspace(s, bare, "bid-acme")["path"])
+
+
+def test_unresolved_refusal_lists_the_workspaces_and_its_remedy_names_the_argument(home, work, tmp_path):
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    if any((p / ".odoo-ai-root").exists() or (p / "__manifest__.py").exists() or (p / "__openerp__.py").exists()
+           for p in [bare, *bare.parents]):
+        pytest.skip("an ancestor of tmp_path carries a project marker on this host")
+    with _server(home, work, GIT_CEILING_DIRECTORIES=str(tmp_path)) as s:
+        _workspace(s, bare, "bid-b")
+        _workspace(s, bare, "bid-a")
+        err = _err(s.call("project_dir", {"cwd": str(bare), "axis": "share"}))
+    assert err["code"] == "PROJECT_DIR_UNRESOLVED"
+    assert err["diagnostics"]["workspaces"] == ["bid-a", "bid-b"]
+    assert "workspace" in err["remedy"]
+
+
+def test_workspace_with_the_worktree_axis_is_refused(home, work):
+    with _server(home, work) as s:
+        err = _err(s.call("project_dir", {"cwd": str(work), "axis": "worktree", "name": "feat", "workspace": "bid-a"}))
+    assert err["code"] == "WORKSPACE_HAS_NO_WORKTREE"
+    assert not (home / "workspaces").exists()
+
+
+def test_workspace_name_must_follow_the_name_rule(home, work):
+    with _server(home, work) as s:
+        for bad in ("../x", "a/b", ".hidden", ""):
+            res = s.call("project_dir", {"cwd": str(work), "axis": "share", "workspace": bad})
+            assert res["isError"] is True, bad
+    assert not (home / "workspaces").exists()
+
+
+def test_the_empty_dir_sweep_leaves_the_workspaces_alone(home, work):
+    with _server(home, work) as s:
+        path = _workspace(s, work, "bid-acme")["path"]
+    old = time.time() - 3 * 24 * 3600
+    for p in (home / "workspaces" / "bid-acme", Path(path)):
+        os.utime(p, (old, old))
+    subprocess.run([sys.executable, str(LIB_DIR / "empty_state_dirs.py"), "sweep"],
+                   env=hermetic_env(home), check=True, capture_output=True)
+    assert (home / "workspaces" / "bid-acme" / ".odoo-ai-root").is_file()
+    with _server(home, work) as s:
+        assert _workspace(s, work, "bid-acme")["path"] == path
+
+
+# --------------------------------------------------------------------------- #
 # jobs: persisted, restart-proof background processes
 # --------------------------------------------------------------------------- #
 def _in_fresh_process(home: Path, code: str) -> dict:

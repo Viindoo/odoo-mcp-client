@@ -281,6 +281,47 @@ def worktree_src_dir(root: str | None, name: str, create: bool = True) -> str:
     return os.path.join(parent, "src")
 
 
+WORKSPACES = "workspaces"
+
+
+def workspace_root(name: str, create: bool = True) -> str:
+    """Return <state root>/workspaces/<name>, the root of work that has no repository. It carries
+    a `.odoo-ai-root` sentinel, so `share_dir(root)` / `isolate_dir(root)` (and the shell's
+    `resolve_project_dir.sh --root <this dir> share|isolate`) resolve it like any marked project:
+    the same name gives the same state dir from any cwd and in any later session, two names give
+    two dirs. `create=False` only names it."""
+    if not _WORKTREE_NAME_RE.match(name or "") or ".." in name:
+        raise ProjectDirError(
+            "workspace name must match [A-Za-z0-9][A-Za-z0-9._-]{0,79}: %r" % (name,))
+    d = os.path.join(state_root(), WORKSPACES, name)
+    if create:
+        os.makedirs(d, exist_ok=True)
+        sentinel = os.path.join(d, ".odoo-ai-root")
+        if not os.path.isfile(sentinel):
+            with open(sentinel, "a"):
+                pass
+    return d
+
+
+def workspace_dir(name: str, axis: str, create: bool = True) -> str:
+    """The SHARE or ISOLATE state dir of workspace `name` (axis "share" | "isolate")."""
+    root = workspace_root(name, create)
+    if axis == "share":
+        return share_dir(root, create)
+    if axis == "isolate":
+        return isolate_dir(root, create)
+    raise ProjectDirError("a workspace has the axes share and isolate, not %r" % (axis,))
+
+
+def list_workspaces() -> list:
+    """The names of the existing workspaces, sorted."""
+    base = os.path.join(state_root(), WORKSPACES)
+    try:
+        return sorted(e.name for e in os.scandir(base) if e.is_dir(follow_symlinks=False))
+    except OSError:
+        return []
+
+
 # --------------------------------------------------------------------------- #
 # CLI
 # --------------------------------------------------------------------------- #

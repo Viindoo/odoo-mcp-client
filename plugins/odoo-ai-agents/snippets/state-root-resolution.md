@@ -21,17 +21,17 @@ path the git worker picks.
 set. Outside a git repo the resolver walks up from the cwd to an `.odoo-ai-root` sentinel, else to
 the nearest `__manifest__.py` directory, else it refuses.
 
-A refusal (`PROJECT_DIR_UNRESOLVED`) for work that writes no source (a consultant's question)
-makes the session's working directory the project: create an empty `.odoo-ai-root` there, resolve
-again, name it in your report. When that directory is the user's home or read-only, deliverables
-go to the session scratchpad and the report says so.
+Work with no repository (a consultant's question) belongs to a workspace: on a refusal
+(`PROJECT_DIR_UNRESOLVED`) call `project_dir` again with `workspace` = the name the refusal lists
+for this customer or topic, else a new short one, and report the name. A later
+session reaches the same artifacts by the same name.
 
 ## Tier-1 (flat, never namespaced)
 
 `instances.toml` (the instance catalog, read only through `catalog_read` / `catalog_locate`),
 `runtime/` (the lease registry), `logs/`, `conf/` (generated per-instance `odoo.conf`),
 `i18n.json` (the cross-project translation glossary), `venvs/`, `tools/pylint-<series>/`,
-`.gitignore`.
+`workspaces/`, `.gitignore`.
 
 ## Tier-2 SHARE list
 
