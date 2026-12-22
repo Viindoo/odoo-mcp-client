@@ -6,6 +6,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [8.19.1] - 2026-12-22
+
+### Changed
+
+- An `odoo-instance-ops` launch loads less text: the agent body drops the operations table that
+  restated the per-operation file, and the detail every build and test run needs is a file of its
+  own (`snippets/instance-ops-build-detail.md`), so a test run no longer reads the procedures of
+  the other operations.
+
+### Fixed
+
+- `odoo-gap-analysis` and `odoo-gap-analyzer` agree: the worker writes its matrix only (a report
+  file only when the brief names `REPORT_PATH`), returns `next: []`, and owns the grounding ladder
+  the skill used to restate with a different fallback. The skill passes `model` and `effort`. A
+  one-field extension with no logic is tier `S`; `standard` and `config` say which needs a setup.
+- `snippets/dispatch-brief.md` asks for `effort` beside `model` on every launch.
+- `snippets/state-root-resolution.md` says where the artifacts of work with no repository go (a
+  consultant's question): the session's working directory becomes the project.
+- `snippets/permission-denial.md`: a part or a narrower version of a refused call is the same
+  call.
+- `snippets/instance-ops-operations.md` pointed at agent sections that do not exist.
+
 ## [8.19.0] - 2026-12-21
 
 ### Added
