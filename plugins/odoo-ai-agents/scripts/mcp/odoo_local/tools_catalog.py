@@ -186,7 +186,10 @@ def project_dir(args, ctx):
         else:
             path = (paths_mod.share_dir if axis == "share" else paths_mod.isolate_dir)(cwd)
     except paths_mod.ProjectDirError as exc:
-        raise ToolError("PROJECT_DIR_UNRESOLVED", str(exc),
+        message = str(exc)
+        if not workspace:
+            message += " Work with no repository: pass workspace (a name)."
+        raise ToolError("PROJECT_DIR_UNRESOLVED", message,
                         {"cwd": cwd, "axis": axis, "workspaces": paths_mod.list_workspaces()})
     out = {"axis": axis, "cwd": cwd, "path": path}
     if workspace:
