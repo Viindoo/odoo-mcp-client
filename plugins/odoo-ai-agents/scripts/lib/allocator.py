@@ -1285,8 +1285,9 @@ def _stop_group(pid, timeout_s=10):
         def _signal(sig):
             os.kill(pid, sig)
 
-    # The leader can end before its children do, so the wait is for every process
-    # signalled: signal 0 raises once none is left that could be.
+    # The leader can end before its children do, so the wait is for the whole group,
+    # and only "no such process" ends it. A permission error does not: macOS answers
+    # it for a group whose ended members are not reaped yet.
     for sig, wait_s in ((signal.SIGTERM, timeout_s), (signal.SIGKILL, 2)):
         with contextlib.suppress(OSError):
             _signal(sig)
@@ -1294,8 +1295,10 @@ def _stop_group(pid, timeout_s=10):
         while time.time() < deadline:
             try:
                 _signal(0)
-            except OSError:
+            except ProcessLookupError:
                 return
+            except OSError:
+                pass
             time.sleep(0.1)
 
 

@@ -1385,18 +1385,24 @@ def _raise_if_undeclared(series, profile, cwd, diagnostics):
 
 
 def _stop_group(pid):
-    """SIGTERM then SIGKILL the process group a failed serve launched (pgid == pid: a group leader)."""
+    """SIGTERM then SIGKILL the process group a failed serve launched (pgid == pid: a group leader).
+    Only "no such process" proves the group gone: a child can outlive the leader, and macOS answers a
+    permission error for a group whose ended members are not reaped yet."""
     for sig, wait_s in ((signal.SIGTERM, 10.0), (signal.SIGKILL, 2.0)):
         try:
             os.killpg(pid, sig)
-        except OSError:
+        except ProcessLookupError:
             return
+        except OSError:
+            pass
         deadline = time.monotonic() + wait_s
         while time.monotonic() < deadline:
             try:
-                os.killpg(pid, 0)   # the whole group: a child can outlive the leader
-            except OSError:
+                os.killpg(pid, 0)
+            except ProcessLookupError:
                 return
+            except OSError:
+                pass
             time.sleep(0.2)
 
 
