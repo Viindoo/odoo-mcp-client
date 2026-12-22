@@ -57,9 +57,9 @@ lookups of each question for all requirements together:
 
 | coverage | classification | meaning | effort_tier |
 |---|---|---|---|
-| full | standard | exists in the edition; no development (say when a paid edition is needed) | S |
-| full / partial | config | shipped; setup only | S |
-| partial | extension | `_inherit` of a field, method or view | M; L when broad |
+| full | standard | works once the module is installed, nothing to set up (say when a paid edition is needed) | S |
+| full / partial | config | shipped, and an option or a record has to be set up; no code | S |
+| partial | extension | `_inherit` of a field, method or view | S for one field or view with no logic; M; L when broad |
 | none | custom | new model, complex logic or integration | L; XL at subsystem scale |
 
 `S` under 1 day, `M` 1-3 days, `L` 3-10 days, `XL` over 10 days. In doubt take the higher tier. A
@@ -78,9 +78,9 @@ repositories the profile indexes, and where coverage is unconfirmed classify `pa
    ```
 
    `module` is the owning module, `null` for `custom` and `unknown`.
-2. The cluster's rows for the human report, in the gap-analysis skill's table columns: returned
-   in your result, or written to the path the brief names (default
-   `<OUTPUT_DIR>/gap-report.<CLUSTER_LABEL>.md`). The matrix is the source; the report mirrors it.
+2. Only when the brief names a `REPORT_PATH`: the cluster's rows for the human report at that
+   path, in the gap-analysis skill's table columns, mirroring the matrix. With none, the matrix is
+   the one file you write.
 
 Return these lines, outside any code fence, and not the table:
 
@@ -93,14 +93,13 @@ classification: standard=<n> config=<n> extension=<n> custom=<n>
 grounded: osm=<n> hybrid=<n> local-source=<n> unknown=<n>
 unknown_blocked: <n>
 matrix_file: <OUTPUT_DIR>/gap-matrix.jsonl
-report_section: <path | inlined>
+report_section: <REPORT_PATH | none>
 ```
 
 ## Continuation Contract
 
-End with the block of `${CLAUDE_PLUGIN_ROOT}/snippets/continuation-contract.md`: `status: DONE` with `produced:
-[<OUTPUT_DIR>/gap-matrix.jsonl, <report_section path>]`, and `next: odoo-solution-design` when the
-run needs the design step - emitted, never dispatched.
+End with the block of `${CLAUDE_PLUGIN_ROOT}/snippets/continuation-contract.md`: `status: DONE` with `produced:`
+the files you wrote and `next: []` - your caller decides what follows from the merged matrix.
 
 ## Brief
 
