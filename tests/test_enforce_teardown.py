@@ -38,7 +38,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import block_feedback_record, brief_record, model_context, resume_record
+from conftest import assert_length_is_cheap, block_feedback_record, brief_record, model_context, resume_record
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_ROOT = ROOT / "plugins" / "odoo-ai-agents"
@@ -1964,17 +1964,16 @@ def test_a_live_lease_on_a_long_transcript_is_blocked_well_inside_the_timeout(tm
         use, tid = _tool_use_line("Bash", {"command": f"echo step {i}"})
         filler += [use, _tool_result_line(tid, f"step {i} " + "x" * 6000)]
     tok = "f1" * 16
-    lines = [*filler, *_acquired("run-long", tok), _line(content=[_cont("DONE")])]
+    tail = [*_acquired("run-long", tok), _line(content=[_cont("DONE")])]
     budget = _declared_subagentstop_timeout()
     timing = []
-    _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-long", token=tok)], extra_env=extra_env,
-                  timing=timing)
-    elapsed = timing[0]
+    for lines in (tail, [*filler, *tail]):
+        _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-long", token=tok)],
+                      extra_env=extra_env, timing=timing)
+    short, elapsed = timing
     assert out is not None and out.get("decision") == "block", out
     assert tok in out.get("reason", "")
-    assert elapsed < budget / 4, (
-        f"the teardown gate took {elapsed:.1f}s on a long dispatch; hooks.json gives it "
-        f"{budget:.0f}s and a cancelled gate never blocks")
+    assert_length_is_cheap(short, elapsed, budget)
 
 
 def test_a_live_lease_is_blocked_in_time_after_hundreds_of_allocator_calls(tmp_path):
