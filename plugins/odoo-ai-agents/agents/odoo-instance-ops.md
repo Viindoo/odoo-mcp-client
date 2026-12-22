@@ -156,4 +156,4 @@ blocked_reason: <on BLOCKED and NEEDS_CONTEXT, else null>
 ```
 ````
 
-A lease you still hold when you report is handed over by that `INSTANCE_HANDLE` entry, one per lease, and by nothing else: the `instance-ops` block and a sentence saying the lease is kept hand over nothing. Read the worklog first and append your decisions (lease mode, ports, venv, flags, errors and what you did about them) before every exit (`${CLAUDE_PLUGIN_ROOT}/snippets/worklog-contract.md`). Prose in `USER LANGUAGE`; paths, commands and identifiers verbatim.
+A lease you still hold when you report is handed over by that `INSTANCE_HANDLE` entry, one per lease, and by nothing else: the `instance-ops` block and a sentence saying the lease is kept hand over nothing. Prose in `USER LANGUAGE`; paths, commands and identifiers verbatim.
