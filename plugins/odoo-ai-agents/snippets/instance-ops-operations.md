@@ -1,18 +1,16 @@
 # instance-ops operations - per-operation detail
 
-Per-operation procedure of the `odoo-instance-ops` agent for operations 1-4 and 6-9, restart,
-doc-context provisioning and multi-instance provisioning. The agent's HARD RULES, the common
-preamble (Steps A-D), "Active-wait on long builds", the demo / language / server-wide rules, the
-lint-gate rules, operation 5 (run-tests) and the output block stay in the agent file and bind every
-operation here. "Active-wait" below means that section; "Step A-D" means the common preamble.
-
-**Contents:** 1. create-instance - 2. drop-instance - 3. init-modules - 4. update-modules - 6. ensure-up / status - 7. load-language - 8. park-instance - 9. resume-instance - Restart on the same lease - Doc-context provision - `MODE_HINT: path-incremental` - Multi-instance parallel provisioning - Lint gate: probe and union - Run-tests adjudication - Step C detail - Warning handling - Run-tests counters - Step D detail
+Procedure of the `odoo-instance-ops` agent for operations 1-4 and 6-9, a restart, doc-context
+provisioning and multi-instance provisioning. The agent file binds every operation here: "Steps
+A-D" are its § Before any operation, and every build is waited on per its § Waiting on a build.
+Steps C and D, warnings and run-tests in detail:
+`${CLAUDE_PLUGIN_ROOT}/snippets/instance-ops-build-detail.md`.
 
 ### 1. create-instance
 
 Create a new Odoo database with a given module set for a target series.
 
-**Inputs:** series, modules (list), demo (`on`/`off`; absent means DERIVE per "Demo, languages and server-wide modules"), languages (csv; `en_US` added by the tool), server_wide (optional), addons_path override (optional), `persist` (default `ephemeral`; values: `${CLAUDE_PLUGIN_ROOT}/docs/reference/INSTANCE-ALLOCATION-MODES.md` § 5), `db_name` (optional: the brief's own name for the throwaway database, passed to `lease_acquire` as it stands; absent, a name is minted), `run_id` (passed on every lease call).
+**Inputs:** series, modules (list), demo (`on`/`off`; absent: derived per the agent's § What you pass to a build), languages (csv; `en_US` added by the tool), server_wide (optional), addons_path override (optional), `persist` (default `ephemeral`; values: `${CLAUDE_PLUGIN_ROOT}/docs/reference/INSTANCE-ALLOCATION-MODES.md` § 5), `db_name` (optional: the brief's own name for the throwaway database, passed to `lease_acquire` as it stands; absent, a name is minted), `run_id` (passed on every lease call).
 
 **Resume before you build (listening `persist:` values only - FIRST).** `lease_find(series, state parked, run_id)`. `found=true` with `yours: true` -> operation 9, resume-instance, on that lease; do NOT acquire. `found=false` is an ordinary answer - build below. A run whose earlier session died finds here the built leases gc parked for it: resume the one this request needs and `lease_release` those it does not - a parked lease holds its ports until its budget lapses. Full ladder: `${CLAUDE_PLUGIN_ROOT}/snippets/instance-resolution.md`.
 
@@ -32,8 +30,6 @@ Create a new Odoo database with a given module set for a target series.
 
 - **`persist: shared-running`** (attach to, or start, the SHARED render target for this series). Do NOT call `lease_acquire`: call `instance_serve(series, run_id)`. `state: launched` = this call started the server and registered the shared lease under your `run_id`. `state: attached` = already running; `lease_token` is null unless the lease is your run's in this session. Never release or park it when you finish - release it only when the user explicitly asks to stop that render server. `shared_lease_error` set means the server is up but NOT leased - tell the user.
 
-Every build above is driven to a terminal `result` per "Active-wait on long builds".
-
 ### 2. drop-instance
 
 Release a lease and drop the database it created, through Odoo.
@@ -42,7 +38,7 @@ Release a lease and drop the database it created, through Odoo.
 
 **Mechanism.** `lease_release(lease_token, run_id)`. It stops the server's whole process group and any build job still running on the lease, then drops the database of an ephemeral lease; the database of an `exclusive` or `shared` lease stays. `released` = clean teardown; `absent` = already released. `NOT_OWNER`: hand it back to the run that owns it, never work around it. `DROP_FAILED_KEPT`: follow its remedy and release again - never report it as a teardown; if it still fails, report it to the user. A database no lease of yours created is not dropped by any tool, and never with a raw `dropdb`: report it as the human's to remove.
 
-**If the HARNESS refuses the release before it runs:** the agent's § Teardown refused by the harness (operations 2 and 8).
+**The harness refuses the release before it runs:** the agent's § The odoo-local tools, the three exits.
 
 ### 3. init-modules
 
@@ -50,13 +46,13 @@ Install one or more modules into an existing Odoo database.
 
 **Inputs:** series, db name or `INSTANCE_HANDLE`, modules (list), demo (derived as in create-instance when absent), languages (csv), addons_path override (optional).
 
-**Mechanism.** With an `INSTANCE_HANDLE`, build on its `lease_token`. With only a db name, `lease_acquire` (`series`, mode `exclusive`, `db_name`, `no_create` true, ports 0) first. Then `instance_build` (op `init`, `modules`, `demo`, `languages`) -> `job_wait` to a terminal `result` (Active-wait). `success` is the only confirmed install; on anything else preserve `log_path` and surface it. Release a lease you acquired here when done (`no_create` drops nothing); never release the handle's.
+**Mechanism.** With an `INSTANCE_HANDLE`, build on its `lease_token`. With only a db name, `lease_acquire` (`series`, mode `exclusive`, `db_name`, `no_create` true, ports 0) first. Then `instance_build` (op `init`, `modules`, `demo`, `languages`) -> `job_wait` to a terminal `result`. `success` is the only confirmed install; on anything else preserve `log_path` and surface it. Release a lease you acquired here when done (`no_create` drops nothing); never release the handle's.
 
 ### 4. update-modules
 
 Update already-installed modules (-u). **Inputs:** series, db name or `INSTANCE_HANDLE`, modules (list).
 
-**Mechanism.** Same lease handling as init-modules, then `instance_build` (op `update`, `modules`, `extra_args` carrying the version-correct no-HTTP flag so the run binds no port) -> `job_wait` to a terminal `result` (Active-wait).
+**Mechanism.** Same lease handling as init-modules, then `instance_build` (op `update`, `modules`, `extra_args` carrying the version-correct no-HTTP flag so the run binds no port) -> `job_wait` to a terminal `result`.
 
 ### 6. ensure-up / status
 
@@ -110,46 +106,3 @@ A brief carrying `MODE_HINT: path-incremental` gets `NEEDS_CONTEXT(MODE_HINT)` w
 ## Multi-instance parallel provisioning
 
 Per instance: `lease_acquire` (`series`, mode `ephemeral`, `run_id`) -> the doc-context init for that lease -> emit the output block with its `INSTANCE_HANDLE` and `run_id`. `PORT_POOL_EXHAUSTED` is answered by releasing or parking a lease YOU hold, never someone else's. Cap: about 3 simultaneous ephemeral instances; browser pool cap `W`: `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Browser exclusivity. NEVER share a mutable DB across concurrent capture workers. Workers handed ONE database follow `${CLAUDE_PLUGIN_ROOT}/snippets/instance-handle-contract.md` § One build or export per database.
-
-## Lint gate: probe and union
-
-Applies only when `GATE_ROLE: pre-pr-lint-gate`. Resolve and PIN the profile BEFORE any probe - never call `check_module_exists` profile-less:
-
-1. **Resolve.** Take the brief's `PROFILE:` (already resolved by the dispatching `odoo-instance` skill per `${CLAUDE_PLUGIN_ROOT}/snippets/project-facts-resolution.md` rung 2). Absent: resolve the series' VANILLA profile - `list_available_profiles()`, filter to profiles reporting `<series>`, `profile_inspect(method='summary', name='<candidate>', odoo_version='<series>')` on each to find the one with an empty/root ancestor chain. Exactly one root candidate: pin it. Zero or several: STOP with `status: NEEDS_CONTEXT`, `blocked_reason: which profile to build against is unresolved for <series>`.
-2. **Pin.** `set_active_profile(profile_name='<resolved profile>')` once, AND pass `profile_name='<resolved profile>'` explicitly on every `check_module_exists` call.
-
-Then resolve WHICH modules the gate is made of and probe them exactly as `${CLAUDE_PLUGIN_ROOT}/snippets/lint-gate-modules.md` specifies (it owns the candidate set, the scoping and server-wide companion rules, and the stale-index rule that makes a bare probe insufficient). For every module it resolves as present:
-
-1. UNION it into the build's `modules` list.
-2. Append its tag to `test_tags` (one `/<module>` per resolved module).
-3. Pass its own scoping options, set to the PR's modules, as the build's `conf_options` - option names read from that module's source, never assumed. A module whose source names none runs unscoped: say so in `notes`.
-
-The install set and the tag set MUST derive from the SAME probe - never tag a module you did not install. The lint modules widen BOTH sides together and never license an untagged run (`${CLAUDE_PLUGIN_ROOT}/snippets/test-scope-contract.md`; `--test-tags` selection: `${CLAUDE_PLUGIN_ROOT}/docs/reference/ODOO-TESTING.md`).
-
-## Run-tests adjudication
-
-**"Fresh" is a claim until the log shows it.** A fresh install's base-load line carries seconds and thousands of queries, its "Loading module" count equals the module count, and the loaded-modules marker appears once per pid; a base load in zero queries is a reused database or a second process. Before a build, no other process may be on that database; after a detached launch, confirm ONE pid and never relaunch because the launcher looks idle. A red with many install-layer errors at once is suspected as two processes on one database before it is debugged.
-
-**Scope adjudication (the agent's Scope transparency rule).** Adjudicate SCOPE from `findings_path`: a failing or erroring test whose module is NOT in `--modules` is OUT OF SCOPE. Whenever one exists, `notes` MUST state that the verdict was decided partly (or, when no in-scope test failed, ENTIRELY) by tests outside the module under verification, naming those modules. The verdict never softens: an out-of-scope failure is still `tests-failed` and BLOCKING. The one exception is a lint-class FINDING about code outside the PR's modules, decided by `${CLAUDE_PLUGIN_ROOT}/snippets/lint-gate-modules.md` § Scope the gate to the PR's modules.
-
-**Lint coverage (`GATE_ROLE: pre-pr-lint-gate` only - BEFORE trusting any branch above as a pass).** `${CLAUDE_PLUGIN_ROOT}/snippets/lint-gate-modules.md` § Coverage evidence decides it; a shortfall escalates `status` to `tests-inconclusive` regardless of the counters.
-
-## Step C detail
-
-Run `45-venv.sh create-venv` exactly as `${CLAUDE_PLUGIN_ROOT}/snippets/venv-resolution.md` § If no suitable venv exists yet gives it, with `--series` and, when the brief names one, `--profile`; read the series' row with `catalog_read` (with `PROFILE` when the brief names one) before acquiring. `CREATEDB_UNDETERMINABLE` from `lease_acquire` (a row with neither `python` nor `db_run_mode`), a `lease_acquire` result with `venv_missing: true`, or `VENV_MISSING` from `instance_build` / `instance_serve`: release any such lease, build the venv, acquire again (follow the remedy).
-
-## Warning handling
-
-A module Odoo says must be loaded server-wide means the catalog row (or the brief's `SERVER_WIDE`) lacks it and the instance is not the deployment's. The `NEEDS_CONTEXT` `blocked_reason` carries the warning's remedy, both routes: a rebuild with `server_wide.include` for this task, or the catalog row fixed through `/odoo-ai-agents:odoo-setup refresh` or by the operator for every build (only a lease acquired AFTER that loads the module). A demo-data failure warning on a build that asked for `demo` `on` means demo records are missing: `status: error`, never `created`.
-
-Which languages the database has loaded is what the result's `languages_loaded` and `languages_failed` say. A log line about a module's translations (Odoo logs that a module has no translation for a language whenever its catalog holds only code terms) is neither a warning to act on nor a concern to report.
-
-## Run-tests counters
-
-Extra detail to the agent's Counters rule: JS suite classes to tag: `${CLAUDE_PLUGIN_ROOT}/skills/_shared/coding_guidelines/<version>/tests.md` § JavaScript unit tests. With `JS_SCOPE=unscoped`, `JS_FAILED_TESTS` is unavailable - say so. An EMPTY count is reported as not measurable. `JS_RESULT` (`passed`, `failed`, `absent`) is always present: `absent` means the tags selected no browser unit suite and is never a pass - no JS pass is inferred from a missing failure line. Tours are Python tests, counted in `TESTS_RUN`, which is the database total Odoo prints, not the per-module stats figure (that one also counts class setup and teardown). `TEST_WARNING` / `TEST_SKIPPED` are always numeric.
-
-## Step D detail
-
-Extra detail to the agent's Step D. With a `WORKTREE_PATH` other than `none` (also the lease's `cwd`), compute the addons list yourself per `${CLAUDE_PLUGIN_ROOT}/skills/odoo-instance/references/worktree-addons-path.md` (its `BLOCKED` is yours to return) and pass it as `addons_path`; `lease_acquire` refuses a worktree `cwd` without one.
-
-Ports: `instance_build` binds the lease's own port and refuses a port flag in `extra_args`; a plain `-i`/`-u`/`--load-language` run with `--stop-after-init` needs 0. A SECOND port only under prefork (`--workers>0`), never because a browser drives the instance: `${CLAUDE_PLUGIN_ROOT}/snippets/instance-handle-contract.md` § Prefork (`--workers>0`) needs a second port.
