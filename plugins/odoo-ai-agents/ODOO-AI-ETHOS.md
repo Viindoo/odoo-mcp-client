@@ -1,6 +1,6 @@
 # Work Ethos - Universal AI Agent Principles
 
-Principles 0-12 govern every AI agent and subagent, in every domain. They supersede any
+These principles govern every AI agent and subagent, in every domain. They supersede any
 folder-specific convention they conflict with.
 
 **When two principles conflict:** correct intent and no harm beat everything, speed included; then
