@@ -54,3 +54,29 @@ def test_parallel_allow_rule_writers_keep_every_rule_and_valid_json(tmp_path):
     assert data["permissions"]["deny"] == ["Read(./.env)"]
     assert data["attribution"] == {"commit": "", "pr": ""}
 
+
+
+def test_parallel_pruning_and_adding_writers_lose_no_change(tmp_path):
+    """The hooks also prune their own entries and move "$defaults" first in the same file, while
+    other hooks add rules: no writer may undo another's change."""
+    settings = tmp_path / "settings.json"
+    count = WRITERS // 2
+    for _ in range(5):
+        _seed(settings)
+        data = _load(settings)
+        data["permissions"]["allow"] += [f"old-{i}: entry" for i in range(count)]
+        data["autoMode"] = {"allow": ["mine", "$defaults"]}
+        settings.write_text(json.dumps(data), encoding="utf-8")
+        commands = [["json-ensure-first", str(settings), "autoMode.allow", "$defaults"]]
+        for i in range(count):
+            commands += [["json-ensure-allow", str(settings), f"Bash(tool-{i}:*)"],
+                         ["json-prune-tagged", str(settings), "permissions.allow", f"old-{i}: "]]
+        procs = [subprocess.Popen([sys.executable, str(CONFIG_MERGE), *c], stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.PIPE, text=True) for c in commands]
+        errors = [p.communicate(timeout=60)[1] for p in procs]
+
+        assert [p.returncode for p in procs] == [0] * len(commands), errors
+        data = _load(settings)
+        allow = data["permissions"]["allow"]
+        assert sorted(allow) == sorted(["Bash(git status:*)"] + [f"Bash(tool-{i}:*)" for i in range(count)])
+        assert data["autoMode"]["allow"] == ["$defaults", "mine"]

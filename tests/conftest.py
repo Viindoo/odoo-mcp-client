@@ -498,6 +498,11 @@ SERIAL_TESTS = (
     "tests/test_odoo_local_mcp_protocol.py::test_stdin_eof_stops_cancellable_waits_so_the_server_exits_promptly",
     "tests/test_odoo_local_mcp_protocol.py::test_job_wait_returns_early_when_its_call_is_cancelled",
     "tests/test_odoo_local_mcp_protocol.py::test_run_timeout_kills_the_whole_process_group",
+    # Race reproductions of the SessionStart writers: they detect only when the processes overlap.
+    "tests/test_ensure_ethos_import.py::test_concurrent_*",
+    "tests/test_config_merge_concurrent_writes.py::test_parallel_pruning_*",
+    "tests/test_step34_auto_mode.py::test_converging_never_*",
+    "tests/test_state_migration.py::test_concurrent_session_starts_*",
     # Real tunnel and supervisor processes: each test waits a bounded time for them to be gone.
     "tests/test_instance_expose.py::*",
     # Allocates 900 MB inside 256 MB capped scopes, plus a wall-clock bound.

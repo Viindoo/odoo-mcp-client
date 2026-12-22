@@ -107,36 +107,15 @@ _owned_by_newer() {
 }
 
 _write_array() {
-    # $1 = dotted array path, $2 = JSON array of entries. Prune every tag of this plugin (older
-    # versions and the unversioned tag, never a newer version's: the caller skips such an array),
-    # keep "$defaults" first, union.
-    local path="$1" entries="$2"
-    _lib json-prune-tagged "$CLAUDE_SETTINGS" "$path" "$(_entries_field 'e["tag_pattern"]' | python3 -c 'import json,sys; print(json.load(sys.stdin))')" --regex
-    _lib json-ensure-first "$CLAUDE_SETTINGS" "$path" '$defaults'
-    python3 - "$path" "$entries" <<'PY' | _merge_stdin
-import json, sys
-path, entries = sys.argv[1], json.loads(sys.argv[2])
-node = entries
-for key in reversed(path.split(".")):
-    node = {key: node}
-print(json.dumps(node))
-PY
-}
-
-_merge_stdin() {
-    local frag rc
-    frag="$(cat)"
-    set +e
-    printf '%s' "$frag" | python3 "$LIB" json-merge "$CLAUDE_SETTINGS" >/dev/null
-    rc=$?
-    set -e
-    if [[ "$rc" -eq 2 ]]; then
-        echo "x $CLAUDE_SETTINGS is not valid JSON. Fix it by hand (or restore a .bak.*) and re-run." >&2
-        exit 2
-    elif [[ "$rc" -ne 0 ]]; then
-        echo "x failed to update $CLAUDE_SETTINGS (json-merge, rc=$rc)." >&2
-        exit 1
-    fi
+    # $1 = dotted array path, $2 = JSON array of entries. In ONE write: prune every tag of this
+    # plugin (older versions and the unversioned tag, never a newer version's: the caller skips
+    # such an array), keep "$defaults" first, union. The file never holds the array without this
+    # plugin's entries: a run killed there would leave nothing for a later run to converge.
+    printf '%s' "$2" \
+        | python3 -c 'import json,sys; print(json.dumps(["$defaults"] + json.load(sys.stdin)))' \
+        | _lib json-prune-tagged "$CLAUDE_SETTINGS" "$1" \
+            "$(_entries_field 'e["tag_pattern"]' | python3 -c 'import json,sys; print(json.load(sys.stdin))')" \
+            --regex --add
 }
 
 _entries_field() {
@@ -181,12 +160,10 @@ cmd_apply() {
         echo "Left autoMode.soft_deny and permissions.ask alone: a newer plugin version wrote them."
     elif _ask_group "Write the protected-branch guard (autoMode.soft_deny and permissions.ask) to $CLAUDE_SETTINGS?"; then
         _write_array autoMode.soft_deny "$(_entries_field 'e["autoMode"]["soft_deny"]')"
-        _lib json-prune-tagged "$CLAUDE_SETTINGS" permissions.ask "$(_entries_field 'e["ask_pattern"]' | python3 -c 'import json,sys; print(json.load(sys.stdin))')" --regex
-        local ask
-        ask="$(_entries_field 'e["ask"]')"
-        if [[ "$ask" != "[]" ]]; then
-            printf '%s' "$ask" | python3 -c 'import json,sys; print(json.dumps({"permissions": {"ask": json.load(sys.stdin)}}))' | _merge_stdin
-        fi
+        _entries_field 'e["ask"]' \
+            | _lib json-prune-tagged "$CLAUDE_SETTINGS" permissions.ask \
+                "$(_entries_field 'e["ask_pattern"]' | python3 -c 'import json,sys; print(json.load(sys.stdin))')" \
+                --regex --add
         echo "ok autoMode.soft_deny and permissions.ask updated"
     else
         echo "Skipped the protected-branch guard."

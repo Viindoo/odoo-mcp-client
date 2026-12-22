@@ -502,3 +502,52 @@ def test_legacy_baselines_current_is_discarded_not_migrated_to_share(tmp_path):
         f"expected a printed line naming the discarded legacy comparison set.\n"
         f"stdout: {proc.stdout}"
     )
+
+
+def test_concurrent_session_starts_publish_one_complete_copy(tmp_path):
+    """Sessions of one worktree start at the same moment and each runs the migration. An existing
+    destination counts as migrated for good, so what gets published must be the whole tree, and no
+    staging copy may be left beside or inside it."""
+    repo = _init_repo(tmp_path)
+    legacy = repo / ".odoo-ai" / "coordination"
+    legacy.mkdir(parents=True)
+    for i in range(400):
+        (legacy / f"note-{i:03}.md").write_text("x" * 2000, encoding="utf-8")
+    want = sorted(p.name for p in legacy.iterdir())
+
+    for trial in range(10):
+        home = tmp_path / f"home{trial}"
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home),
+               "ODOO_AI_HOME": str(home / ".odoo-ai")}
+        procs = [
+            subprocess.Popen(["bash", str(LIB), "run", str(repo)], env=env, cwd=str(repo),
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.PIPE, text=True)
+            for _ in range(8)
+        ]
+        errors = [p.communicate(timeout=60)[1] for p in procs]
+        assert [p.returncode for p in procs] == [0] * 8, errors
+
+        share_dir, _isolate_dir = _expected_dirs(repo, home)
+        got = sorted(p.name for p in (share_dir / "coordination").iterdir())
+        assert got == want, f"trial {trial}: {len(want) - len(got)} files short, extra {set(got) - set(want)}"
+        assert not list(share_dir.rglob("*.migrating.*")), f"trial {trial}: staging copy left"
+
+
+def test_leftover_of_a_killed_run_is_removed_even_after_another_run_published(tmp_path):
+    repo = _init_repo(tmp_path)
+    home = tmp_path / "home"
+    (repo / ".odoo-ai").mkdir()
+    (repo / ".odoo-ai" / "glossary.yml").write_text("legacy\n", encoding="utf-8")
+    share_dir, _isolate_dir = _expected_dirs(repo, home)
+    share_dir.mkdir(parents=True)
+    (share_dir / "glossary.yml").write_text("published\n", encoding="utf-8")
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    leftover = share_dir / f"glossary.yml.migrating.{dead.pid}"
+    leftover.write_text("partial", encoding="utf-8")
+
+    assert _run_migration(repo, home).returncode == 0
+
+    assert (share_dir / "glossary.yml").read_text(encoding="utf-8") == "published\n"
+    assert not leftover.exists()
