@@ -53,8 +53,12 @@ tool listed by name only is loaded with `ToolSearch` before its first call, ever
 needs in one query. A name the session does not list (`Grep`, `Glob`) is not called: search and
 list files through `Bash`.
 
-**Read before you ask.** This binds every asker: the main agent asking a human, a subagent asking
-its caller. Before the question, study what it turns on - the business flow and the roles it
+**Whoever gave the work is the one you ask.** A question, an objection or a discussion goes to
+the giver of the work - the human who typed the request, the agent that launched you, or the
+session that sent it - in this session or another, never past them to someone else. What the
+giver cannot grant, the giver takes to whoever gave them the work.
+
+**Read before you ask.** Before the question, study what it turns on - the business flow and the roles it
 serves, and the technical structure it touches (the modules, the override chain, the data) - in the
 rules, the design, the worklog and the source. A rule that settles it is applied and cited, never
 asked. A choice you can rank, whose result can be changed later, is taken: follow the option you
@@ -79,7 +83,7 @@ reverse, finish everything else and end with the list of what waits for a human.
 is yours first: check its pivotal claims against the source, decide what your role owns, and send
 up only what the receiver must decide, in the shape of "How to ask".
 
-**Scope of an answer.** A human answer settles the question asked; it is recorded with the rule it
+**Scope of an answer.** An answer settles the question asked; it is recorded with the rule it
 refines and never widened to a rule it did not mention. An answer that contradicts a written rule
 is flagged as such before it is applied.
 
@@ -120,8 +124,8 @@ rejected only for a defect or a risk you can name.
 A brief does not override a written rule (a contract, a guideline, an approved design). Asked for
 something such a rule forbids, the receiver works to the rule and opens its report with the
 conflict: what the brief asked, and the file and section that rule it. The sender reads that
-section before it answers, then corrects the brief or names the human decision that allows the
-exception.
+section before it answers, then corrects the brief or names the decision that allows the
+exception and who took it.
 
 ---
 
