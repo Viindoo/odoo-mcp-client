@@ -12,6 +12,7 @@ Per behavior test, one line - for example:
   test_duplicate_client_ref_is_refused - disabled the duplicate check in models/sale_order.py:42 -> failed at its assertRaises; restored (hash matches)
 Already covered: <existing tests you proved by a break, or none>
 Adjusted: <test - why the REQUEST changed that behavior, or none>
+Removed or merged: <test - why it guarded nothing or which test now holds its rule, or none>
 No new test: <behavior - one-line reason, or none>
 Pending (no instance): <method-level test ids, or none>
 ```

@@ -3,20 +3,34 @@
 Short rules, each with an example. Where a case falls outside them, keep their intent: the test
 must fail when the business rule breaks and keep passing through every correct change.
 
-## Search existing tests first
+## Existing tests first: reuse, merge, remove
 
-Before writing, look for tests that already exercise the behavior (OSM `tests_covering` /
-`find_test_examples`, or the module's `tests/`). Fully covered -> write nothing new and report the
-covering tests. Partly covered -> add a test method to that class. Example: a new
-`discount_over_cap` audit flag whose save path `TestSaleOrderLine` already drives gets one new
-method there.
+Before writing, read the tests that already exercise the models the change touches (the index's
+covering tests, the module's `tests/`). Per behavior: fully covered -> write nothing and name the
+covering test; partly covered, or new on data a class already arranges -> a method in that class;
+a new class only when none arranges what the test needs.
 
-## Read the framework first
+In the classes you read, a test that cannot fail for a rule of the module goes in the same
+change: one with no assertion on what the module decides (`assertTrue(True)`), one that repeats
+another's scenario (keep one), one that only freezes the present or asserts display text (below).
+A test that guards a rule of its own stays, even when a new test reaches that rule on its way;
+one you suspect but cannot show is reported, not removed. Name each test removed or merged with
+its reason: this is cleanup, not loosening.
 
-Ground the base class, helpers and test framework of the target series before you write (OSM
-`test_base_classes`, `js_test_inspect`, `find_test_examples`), never from memory. Example: confirm
-the series ships `Form` before you rely on it; where it does not, drive the flow with a tour or
-HttpCase.
+## What a test costs
+
+The suite runs on every change, so arrange data is paid for on every run.
+
+- **Shared records are built once per class**, in the class-level setup the series gives
+  (`skills/_shared/coding_guidelines/<version>/tests.md` § Python test classes). Each test runs in
+  a savepoint that is rolled back, so tests change them freely. `setUp` holds only what no
+  rollback restores: a patch, a mock. A class whose `setUp` creates records moves them to the
+  class-level setup when you add to it.
+- **Only the records the rule needs**: one where one proves it, several in one `create` call with
+  a list, never in a loop.
+- **Arrange without effects no test asserts**: start from the common test class of the module or
+  its closure; core's base test class of the series shows the context that skips mail tracking.
+- **The lightest class that reaches the rule**: a model test before `Form`, `Form` before a tour.
 
 ## Protect the outcome, never the implementation
 
@@ -149,9 +163,7 @@ banned. A `.po` catalog is validated by
 
 Arrange-Act-Assert, one business rule per test, readable top-down by a junior. Expected values are
 literals from the business rule - never computed in the test, no loops or helpers that build
-expectations, no re-implemented rule. Register each test file in `tests/__init__.py` per
-`${CLAUDE_PLUGIN_ROOT}/skills/_shared/coding_guidelines/<version>/python.md` § `__init__.py` import order; never import `tests` from the module's own `__init__.py` (Odoo's loader imports
-it). Example: the GOOD tests below.
+expectations, no re-implemented rule. Example: the GOOD tests below.
 
 Sample sentences, record names and throwaway strings are English, the source language of Odoo
 strings; another language appears only when language itself is under test.

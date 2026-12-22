@@ -84,14 +84,14 @@ is savepoint rollback). Where OSM lacks a detail, read
   `url_open` endpoint.
 - **JS and Tour:** run `js_test_inspect` first, then `find_test_examples` for real steps - never write tour syntax from memory; assert the business outcome in the `HttpCase` body after `start_tour`. Details: `references/js-and-tour.md`.
 
-### 2. Search the existing tests first
+### 2. Existing tests first: reuse, merge, remove
 
-Find what already tests the behavior: the index (the tests covering the symbol, test examples,
-the module's coverage gaps) and the module's `tests/`, `static/tests/` and `static/tours/` in the
-worktree. Then per behavior: fully
-covered -> write nothing, but prove it by a break; partly covered -> add a method
-to that test class; an expectation the REQUEST made obsolete (including `OBSOLETE CANDIDATES`) ->
-adjust it and say why; not covered -> write a new test. A duplicate test is a defect.
+Find what already tests the models the change touches: the index (the tests covering the symbol,
+test examples, the module's coverage gaps) and the module's `tests/`, `static/tests/` and
+`static/tours/` in the worktree. Then apply `test-behavior-contract.md` § Existing tests first
+and § What a test costs to the classes you read as well as to what you write. A behavior fully
+covered is proven by a break, not by a new test; an expectation the REQUEST made obsolete
+(including `OBSOLETE CANDIDATES`) is adjusted, with the reason.
 
 ### 3. Ground the model and the form view
 
@@ -103,7 +103,7 @@ for anything the change adds). For core ORM/action symbols the test calls direct
 **Reuse before a new fixture, helper or base class.** Look for one that exists: the module's own
 test common classes, those of every module in its `depends` closure, and core's test helpers at
 the series (the ones that create users, companies, partners and documents). Extend or call it;
-copy no `setUp` code and add no dependency to reach one. Your report names each one reused, or
+copy no setup code and add no dependency to reach one. Your report names each one reused, or
 `none found` with where you looked.
 
 ### 4. Write or adjust
@@ -200,4 +200,5 @@ No `INSTANCE_HANDLE`: write the tests, return `NEEDS_NEXT` for `odoo-instance` r
 Append a block per `${CLAUDE_PLUGIN_ROOT}/snippets/continuation-contract.md` (status / produced /
 next). `produced` = the test files you wrote; the status block carries one short line per behavior
 test - the test, what you broke, how it failed, that you restored it - plus what was already
-covered, what you adjusted and why, and any "no new test needed" decision with its reason.
+covered, each test you adjusted, merged or removed and why, and any "no new test needed" decision
+with its reason.
