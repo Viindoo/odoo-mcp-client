@@ -130,9 +130,18 @@ or test run must satisfy. Teardown is a separate half: `INSTANCE-LIFECYCLE-TEARD
     not cover, and the enforcement boundary that decides which is which is spelled out in ONE place
     and NOT restated here: `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-bin-resource-limits.md` § The v12.0
     enforcement boundary. Both fire unconditionally on every build - each is a no-op wherever the
-    other already covers the range - so no prose version-branch is needed at this site. The resolved default is `floor(MemTotal * 0.5)` floored at
-    4 GiB, overridable via `ODOO_AI_LIMIT_MEMORY_HARD` (set to `""`/`0` for the deliberate uncapped
-    escape hatch). A long-running listener (any listening `persist:` value -
+    other already covers the range - so no prose version-branch is needed at this site. One launch is capped by
+    default at a quarter of MemTotal, at least 8 GiB, never more than half of MemTotal, at least
+    4 GiB (4 GiB where MemTotal cannot be read, as on macOS); `ODOO_AI_LIMIT_MEMORY_HARD` replaces
+    it (`""`/`0` is the deliberate uncapped escape hatch), and `memory_cap_mb` of `instance_build` /
+    `instance_serve` / `instance_i18n_export` sets one call's own cap over either. The cap is the
+    backstop against one runaway process and bounds no total. Many launches at once are regulated by
+    WAITING (`scripts/lib/memory_admission.py`): a build, test, export or server launch on a host
+    short of memory waits until the available figure minus what just-admitted launches claim reaches
+    `ODOO_AI_MEMORY_RESERVE` (default: 2.5 GiB, or an eighth of a smaller host; `0` = never wait),
+    then starts - never refused, never killed, started anyway after
+    `ODOO_AI_MEMORY_WAIT_MAX_S` (900 s; 240 s, at most 300, for a server). `job_wait` and
+    `instance_serve` report `memory_waited_s` and `memory_wait_bound_reached`. A long-running listener (any listening `persist:` value -
     `INSTANCE-ALLOCATION-MODES.md` §5 - through the generated conf in `50-instance-spinup.sh`)
     additionally carries `limit_memory_soft` and `limit_time_real` conf keys - both are structurally
     unreachable on the `--stop-after-init` build path (they live in
@@ -144,7 +153,7 @@ or test run must satisfy. Teardown is a separate half: `INSTANCE-LIFECYCLE-TEARD
     port reservation), never memory (`INSTANCE-ALLOCATION-MODES.md` §5). The caps re-arm the moment `resume`
     re-launches through that same generated conf from the same resolved value, so a resumed instance
     runs under the identical cap, never a weaker one. Full policy - the
-    v12.0 enforcement boundary, the exact resolution formula, the uncapped escape hatch, and the
+    enforcement boundary, the exact resolution formula, the uncapped escape hatch, and the
     `RLIMIT_AS`-is-virtual-not-physical caveat - lives in ONE place, not restated here:
     `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-bin-resource-limits.md` (SSOT). Owned by
     `scripts/setup-steps/55-instance-ops.sh` (build path) and `scripts/setup-steps/50-instance-spinup.sh`

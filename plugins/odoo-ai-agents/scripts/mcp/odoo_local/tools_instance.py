@@ -90,11 +90,24 @@ Build facts the TOOL applies (instance_build), never the agent:
                        never passed (null in the result). The flag rides in the build's --extra
                        words, so it applies to init, update and test alike.
 
+Memory cap (`memory_cap_mb` of instance_build / instance_serve / instance_i18n_export): the cap one
+call asks for, handed to the script it starts as ODOO_AI_CALL_MEMORY_HARD (bytes), the one value
+scripts/lib/resource_limits.sh reads for both the launcher's limit and Odoo's limit_memory_hard.
+Without it that file's default applies; above the default it is honoured. The cap bounds one launch
+and no total. A server already running keeps the cap it was launched with (MEMORY_CAP_NOT_APPLIED),
+and the shared declared instance takes none.
+
+Memory wait (scripts/lib/memory_admission.py): a launch on a host short of memory waits and then
+starts - never refused, never killed, started anyway past the bound. A build or export waits inside
+its detached job (job_wait reports memory_waited_s, and stopping the job ends the wait); a server
+waits inside instance_serve, only when nothing already answers, and a cancelled call ends the wait
+through the cancel file this module creates for it (_cancel_file).
+
 Extra odoo-bin flags (instance_build extra_args) may not set anything the tool itself controls - the
 database and its connection, the addons path, the config file and --save, the data dir, the module
 ops, the stop-after-init switch, the test switches, a listening port, the log destination, or the
 build facts above (--load, --load-language, -l/--language, --with-demo, --without-demo,
---skip-auto-install): `refused_extra_flag` below, which parses a short-option cluster the way
+--skip-auto-install) and the memory cap (--limit-memory-hard): `refused_extra_flag` below, which parses a short-option cluster the way
 optparse does (`-sdother` is -s then -d), with the short options the lease's checkout declares. Odoo
 takes the LAST occurrence of a flag, so an extra `--database=other` would silently retarget the
 build at another database. Every other long option must be one the lease's checkout declares
@@ -140,6 +153,7 @@ import fcntl
 import os
 import re
 import signal
+import threading
 import time
 import uuid
 
@@ -152,6 +166,20 @@ OPS_SCRIPT_REL = "scripts/setup-steps/55-instance-ops.sh"
 SPINUP_SCRIPT_REL = "scripts/setup-steps/50-instance-spinup.sh"
 OPS_SCRIPT_ENV = "ODOO_AI_OPS_SCRIPT"  # test-only override, see module docstring
 OPS_LOG_ENV = "ODOO_AI_OPS_LOG_PATH"   # read by 55-instance-ops.sh _open_log
+CALL_CAP_ENV = "ODOO_AI_CALL_MEMORY_HARD"  # read by scripts/lib/resource_limits.sh (bytes)
+
+# Bounds of memory_cap_mb, in MiB: under the floor no Odoo process gets through its imports.
+MEMORY_CAP_MIN_MB = 256
+MEMORY_CAP_MAX_MB = 1024 * 1024
+MEMORY_CAP_PROP = {
+    "type": "integer", "minimum": MEMORY_CAP_MIN_MB, "maximum": MEMORY_CAP_MAX_MB,
+    "description": "Memory cap for this one call, in MiB: it is both the launcher's limit on the "
+                   "process tree and Odoo's limit_memory_hard; past it the process is killed. Pass "
+                   "a low one for a risky call. Omit for the default (a quarter of the machine's "
+                   "memory, at least 8 GiB, never more than half, at least 4 GiB; the operator's "
+                   "ODOO_AI_LIMIT_MEMORY_HARD replaces it). A value above the default is honoured. "
+                   "Where no systemd user scope is usable it is an address-space limit, and macOS "
+                   "enforces none."}
 
 WAIT_MAX_S = 540
 WAIT_DEFAULT_S = 300
@@ -175,7 +203,8 @@ _SUMMARY_KEYS = ("STATUS", "TEST_RESULT", "TEST_FAILED", "TEST_ERROR", "TEST_WAR
                  "MODULES_LOADED",
                  "TESTS_RUN", "TEST_TAGS_USED", "FINDINGS_PATH", "BUILD_SERVER_WIDE_MODULES",
                  "BUILD_LANGUAGES", "BUILD_DEMO", "BUILD_MODULES_LOADED", "EXPORT_COUNT",
-                 "TEST_DEPS_MISSING", "TEST_DEPS_SKIPPED", "BUILD_CONF_KEYS")
+                 "TEST_DEPS_MISSING", "TEST_DEPS_SKIPPED", "BUILD_CONF_KEYS",
+                 "MEMORY_WAITED_S", "MEMORY_WAIT_BOUND_REACHED")
 
 DEMO_VALUES = ("on", "off")
 # Odoo's source language: always active, unioned into every build's --load-language.
@@ -195,7 +224,9 @@ _DEMO_FAILED_RE = re.compile(r"Module ([A-Za-z0-9_]+) demo data failed to instal
 _SERVE_KEYS = ("SERVE_STATE", "SERVE_HTTP_PORT", "SERVE_URL", "SERVER_PID", "SERVE_RESUMED",
                "SERVED_ADDONS_PATH", "SERVED_ADDONS_SOURCE", "SERVED_SERVER_WIDE_MODULES", "LOG_PATH",
                "SHARED_LEASE_TOKEN", "SHARED_LEASE_ERROR", "SERVE_REFUSED",
-               "RUNNING_SERVER_WIDE_MODULES", "SERVE_DEVELOPER_SERVER")
+               "RUNNING_SERVER_WIDE_MODULES", "SERVE_DEVELOPER_SERVER", "RUNNING_LIMIT_MEMORY_HARD",
+               "MEMORY_WAITED_S", "MEMORY_WAIT_BOUND_REACHED")
+CANCEL_POLL_S = 0.2
 
 
 # --------------------------------------------------------------------------- #
@@ -220,6 +251,44 @@ def _kv_lines(text, keys):
         if sep and key in keys:
             out[key] = value
     return out
+
+
+MEMORY_CAP_OUT = {"type": ["integer", "null"],
+                  "description": "The memory_cap_mb this call asked for; null = the default cap."}
+
+
+def memory_cap_env(args):
+    """The environment that carries this call's `memory_cap_mb` to the script it starts; the empty
+    value states that none was asked, whatever the server itself inherited."""
+    mb = args.get("memory_cap_mb")
+    return {CALL_CAP_ENV: str(mb * 1024 * 1024) if mb else ""}
+
+
+@contextlib.contextmanager
+def _cancel_file():
+    """A path that appears once the running call is cancelled: how the spin-up this call is blocked
+    on (its memory wait) hears of it."""
+    cancel = protocol.cancel_event()
+    directory = os.path.join(cli.load_lib("paths")._home(), "runtime")
+    os.makedirs(directory, exist_ok=True)
+    path = os.path.join(directory, "cancelled-%s" % uuid.uuid4().hex)
+    done = threading.Event()
+
+    def watch():
+        while not done.is_set():
+            if cancel.wait(CANCEL_POLL_S):
+                with open(path, "w"):
+                    return
+
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
+    try:
+        yield path
+    finally:
+        done.set()
+        watcher.join()
+        with contextlib.suppress(OSError):
+            os.remove(path)
 
 
 def _read_tail(path, max_bytes=_TAIL_BYTES):
@@ -287,7 +356,7 @@ TOOL_CONTROLLED_LONG = ("database", "db-filter", "db-host", "db-port", "db-user"
                         "stop-after-init", "test-enable", "test-tags", "test-file", "http-port",
                         "xmlrpc-port", "gevent-port", "longpolling-port", "logfile", "syslog",
                         "pidfile", "load", "load-language", "language", "with-demo", "without-demo",
-                        "skip-auto-install")
+                        "skip-auto-install", "limit-memory-hard")
 
 # The build facts among them, and the tool input that sets each instead (named in the refusal).
 _BUILD_FACT_OWNER = {
@@ -301,6 +370,7 @@ _BUILD_FACT_OWNER = {
     "with-demo": "use the demo argument",
     "without-demo": "use the demo argument",
     "skip-auto-install": "use the skip_auto_install argument",
+    "limit-memory-hard": "use the memory_cap_mb argument, which caps the launcher too",
 }
 
 # instance_build conf_options: extra `[options]` keys for the config file the build's Odoo reads
@@ -812,7 +882,8 @@ def _build(args, ctx):
             record_build(token, cwd, demo=demo)
         try:
             rec = jobs.start(cli.interpreter_for(_ops_script()) + argv, cwd,
-                             env={OPS_LOG_ENV: log_path}, log_path_hint=output_path, meta=meta)
+                             env=dict(memory_cap_env(args), **{OPS_LOG_ENV: log_path}),
+                             log_path_hint=output_path, meta=meta)
         except (OSError, ValueError) as exc:
             raise ToolError("BUILD_START_FAILED", "cannot start %s: %s" % (op, exc), {"op": op})
     # No INSTANCE_HANDLE here: the database is what the build is about to change, so any handle
@@ -820,7 +891,8 @@ def _build(args, ctx):
     return {"job_id": rec["job_id"], "pid": rec["pid"], "op": op, "log_path": log_path,
             "output_path": output_path, "lease_token": token, "server_wide_modules": load,
             "server_wide_adjustment": adjustment, "languages": languages, "demo": demo or None,
-            "skip_auto_install": skip_auto_install, "conf_options": dict(conf_options)}
+            "skip_auto_install": skip_auto_install, "conf_options": dict(conf_options),
+            "memory_cap_mb": args.get("memory_cap_mb")}
 
 
 # --------------------------------------------------------------------------- #
@@ -1051,6 +1123,9 @@ def _job_wait(args, ctx):
         "progress": verdict.get("BUILD_PROGRESS") or "",
         "test_result": test_result or None,
         "summary": summary,
+        "memory_waited_s": _int_or_none(summary.get("MEMORY_WAITED_S")),
+        "memory_wait_bound_reached": {"1": True, "0": False}.get(
+            summary.get("MEMORY_WAIT_BOUND_REACHED")),
         "log_path": log_path,
         "output_path": output_path,
         "log_tail": _tail_lines(_read_tail(log_path, 64 * 1024)),
@@ -1129,7 +1204,11 @@ def _serve(args, ctx):
     developer = bool(args.get("developer_server"))
     if developer and series:
         raise ToolError("INVALID_ARGUMENTS", _SHARED_DEV_WORDS % "series")
-    extra_env = {"SPINUP_TIMEOUT": os.environ.get("SPINUP_TIMEOUT") or str(SERVE_POLL_S)}
+    cap_mb = args.get("memory_cap_mb")
+    if cap_mb and series:
+        raise ToolError("INVALID_ARGUMENTS", _SHARED_CAP_WORDS % "series")
+    extra_env = dict(memory_cap_env(args),
+                     SPINUP_TIMEOUT=os.environ.get("SPINUP_TIMEOUT") or str(SERVE_POLL_S))
     argv = ["apply"]
     lease = None
     load = None
@@ -1153,6 +1232,8 @@ def _serve(args, ctx):
                 raise ToolError("INVALID_ARGUMENTS", _SHARED_SET_WORDS % "a shared lease_token")
             if developer:
                 raise ToolError("INVALID_ARGUMENTS", _SHARED_DEV_WORDS % "a shared lease_token")
+            if cap_mb:
+                raise ToolError("INVALID_ARGUMENTS", _SHARED_CAP_WORDS % "a shared lease_token")
             run_id = args.get("run_id") or lease.get("run_id")
             if run_id:
                 extra_env["INST_RUN_ID"] = run_id
@@ -1184,10 +1265,15 @@ def _serve(args, ctx):
     if addons:
         _refuse_core_dropping_override(addons, lease, row if token else None, args, cwd)
         argv += ["--addons-path", tools_lease.join_addons(addons)]
+    admission = cli.load_lib("memory_admission")
+    timeout_s = SERVE_TIMEOUT_S + admission.bound_s(admission.KIND_SERVE)
     try:
-        rc, out, err = cli.run(cli.interpreter_for(_spinup_script()) + argv, cwd, SERVE_TIMEOUT_S, extra_env)
+        with _cancel_file() as cancel_file:
+            extra_env[admission.CANCEL_ENV] = cancel_file
+            rc, out, err = cli.run(cli.interpreter_for(_spinup_script()) + argv, cwd, timeout_s,
+                                   extra_env)
     except cli.SubprocessTimeout as exc:
-        raise ToolError("SUBPROCESS_TIMEOUT", "instance_serve exceeded %ss" % SERVE_TIMEOUT_S,
+        raise ToolError("SUBPROCESS_TIMEOUT", "instance_serve exceeded %ss" % timeout_s,
                         {"stdout": cli.tail(exc.stdout), "stderr": cli.tail(exc.stderr)})
     facts = _kv_lines(out, _SERVE_KEYS)
     if rc != 0 or "SERVE_STATE" not in facts:
@@ -1201,6 +1287,10 @@ def _serve(args, ctx):
             raise ToolError("DEV_SERVER_UNSUPPORTED",
                             "this lease's Odoo checkout (or run mode) cannot start a developer "
                             "server; nothing was launched", diagnostics)
+        if facts.get("SERVE_REFUSED") == "MEMORY_CAP_UNSUPPORTED":
+            raise ToolError("MEMORY_CAP_UNSUPPORTED",
+                            "this instance runs in docker mode, where no per-call memory cap "
+                            "applies; nothing was launched", diagnostics)
         if series:
             _raise_if_undeclared(series, args.get("profile"), cwd, diagnostics)
         raise ToolError("SERVE_FAILED", "50-instance-spinup.sh apply exited %s" % rc, diagnostics)
@@ -1245,6 +1335,16 @@ def _serve(args, ctx):
                         {"token_prefix": token[:8], "running": None if running_unknown else served_load,
                          "requested": load,
                          "serve_state": facts.get("SERVE_STATE")})
+    running_cap = _int_or_none(facts.get("RUNNING_LIMIT_MEMORY_HARD"))
+    if cap_mb and facts.get("SERVE_STATE") == "attached" and running_cap != cap_mb * 1024 * 1024:
+        raise ToolError("MEMORY_CAP_NOT_APPLIED",
+                        "lease %s: its server was already running with a memory cap of %s; this "
+                        "call's %s MiB was not applied" % (
+                            token[:8], "unknown size" if running_cap is None else
+                            "%d MiB" % (running_cap // (1024 * 1024)), cap_mb),
+                        {"token_prefix": token[:8],
+                         "running_mb": None if running_cap is None else running_cap // (1024 * 1024),
+                         "requested_mb": cap_mb, "serve_state": facts.get("SERVE_STATE")})
     running_developer = {"1": True, "0": False}.get(facts.get("SERVE_DEVELOPER_SERVER"))
     if developer and running_developer is not True:
         raise ToolError("DEV_SERVER_NOT_APPLIED",
@@ -1280,6 +1380,9 @@ def _serve(args, ctx):
         "served_server_wide_modules": served_load,
         "server_wide_adjustment": adjustment,
         "developer_server": running_developer is True,
+        "memory_cap_mb": cap_mb,
+        "memory_waited_s": _int_or_none(facts.get("MEMORY_WAITED_S")) or 0,
+        "memory_wait_bound_reached": facts.get("MEMORY_WAIT_BOUND_REACHED") == "1",
         "log_path": facts.get("LOG_PATH") or None,
         "lease_token": lease_token,
         "shared_lease_error": facts.get("SHARED_LEASE_ERROR") or None,
@@ -1290,6 +1393,9 @@ def _serve(args, ctx):
 _SHARED_DEV_WORDS = ("arguments.developer_server: not with %s - the shared declared instance serves "
                      "every reader and never runs with developer features; serve a lease of your "
                      "own (lease_acquire ports 1) for a developer server")
+_SHARED_CAP_WORDS = ("arguments.memory_cap_mb: not with %s - the shared declared instance serves "
+                     "every reader under the default cap; serve a lease of your own (lease_acquire "
+                     "ports 1) to cap it")
 _SHARED_SET_WORDS = ("arguments.server_wide: not with %s - the shared declared instance serves its "
                      "catalog row's server-wide set to every reader; serve a lease of your own "
                      "(lease_acquire ports 1) to adjust the set")
@@ -1592,6 +1698,13 @@ JOB_WAIT_OUTPUT = _obj({
                                                          "message the log carries - their browser, "
                                                          "tour and Hoot tests skipped."},
                 }},
+    "memory_waited_s": {"type": ["integer", "null"],
+                        "description": "Seconds the job waited for free memory before Odoo "
+                                       "started; 0 = it did not wait; null = not stated yet (still "
+                                       "waiting, or it stopped before that point)."},
+    "memory_wait_bound_reached": {"type": ["boolean", "null"],
+                                  "description": "True = it waited its whole bound and started "
+                                                 "on a host still short of memory."},
     "log_path": {"type": ["string", "null"]},
     "output_path": {"type": ["string", "null"]},
     "log_tail": {"type": "array", "items": {"type": "string"}},
@@ -1630,8 +1743,8 @@ JOB_WAIT_OUTPUT = _obj({
                         "description": "The lease's INSTANCE_HANDLE once the job finished (demo and "
                                        "languages_loaded: its database's facts, see facts_source); "
                                        "null while running or when the lease is gone."},
-}, ["job_id", "result", "state", "exit_code", "op", "marker", "progress", "test_result", "summary",
-    "log_path", "output_path", "log_tail", "output_tail", "detail", "server_wide_modules",
+}, ["job_id", "memory_waited_s", "memory_wait_bound_reached", "result", "state", "exit_code", "op",
+    "marker", "progress", "test_result", "summary", "log_path", "output_path", "log_tail", "output_tail", "detail", "server_wide_modules",
     "server_wide_adjustment", "demo", "skip_auto_install", "languages_loaded", "languages_failed",
     "languages_source",
     "warnings", "exports", "instance_handle"])
@@ -1669,16 +1782,20 @@ def register(registry, ctx):
         "with op init demo on. One build or export runs on a database at a time: while another "
         "job still runs on this lease's database (through any lease), the call is refused with "
         "DATABASE_BUSY naming that job_id - job_wait it, then call again. Returns within seconds "
-        "with job_id; the build runs in the background and "
+        "with job_id; the build runs in the background - waiting first, on a host short of "
+        "memory, until there is room for it (job_wait reports memory_waited_s) - and "
         "survives this server restarting. Then call job_wait(job_id) until its result is not timeout; "
         "job_wait reports languages_loaded / languages_failed and warnings. "
+        "A risky call (a suite that may run away, a data-heavy install) takes its own, lower memory "
+        "cap in memory_cap_mb; a build killed for memory ends with exit_code 137 - make the work "
+        "smaller before running it again. "
         "Other odoo-bin flags go in extra_args, one token per item (--flag=value form); the tool "
         "checks each against the options the lease's Odoo checkout declares, so a long flag the "
         "checkout does not declare is refused with INVALID_ARGUMENTS naming it, as is a flag the tool "
         "sets itself or that would move what it reads (database / db connection, addons path, config "
         "and --save, data dir, -i/-u, stop-after-init, test switches, any port, "
         "--logfile/--syslog/--pidfile, --load, --load-language, -l/--language, --with-demo, "
-        "--without-demo, --skip-auto-install) - long flags are matched by any "
+        "--without-demo, --skip-auto-install, --limit-memory-hard) - long flags are matched by any "
         "prefix Odoo would accept, and short flags are read the way Odoo reads them, so a combined "
         "-sd... is refused for its -d. The options, the demo default, the second port option and "
         "the short options are read from the lease's Odoo checkout; one it does not state is "
@@ -1737,7 +1854,8 @@ def register(registry, ctx):
                                           "(and -t where it means --test-tags), any port flag, "
                                           "--logfile/--syslog/--pidfile, --load, --load-language, "
                                           "-l/--language, --with-demo, --without-demo, "
-                                          "--skip-auto-install), alone, as an "
+                                          "--skip-auto-install, --limit-memory-hard: use "
+                                          "memory_cap_mb), alone, as an "
                                           "accepted prefix, or inside a combined short-flag token: "
                                           "refused - adjust the server-wide set with server_wide, "
                                           "never --load here."},
@@ -1760,6 +1878,7 @@ def register(registry, ctx):
                                             "server-wide modules, languages, demo, ports, limits, "
                                             "workers, log, passwords): refused with "
                                             "INVALID_ARGUMENTS naming arguments.conf_options.<key>."},
+            "memory_cap_mb": MEMORY_CAP_PROP,
             "cwd": _CWD_PROP,
         }, ["lease_token", "op", "modules"]),
         _obj({
@@ -1784,8 +1903,10 @@ def register(registry, ctx):
                              "additionalProperties": {"type": "string"},
                              "description": "The extra config keys this build's config file carries, "
                                             "as written (empty = none)."},
+            "memory_cap_mb": MEMORY_CAP_OUT,
         }, ["job_id", "pid", "op", "log_path", "output_path", "lease_token", "server_wide_modules",
-            "server_wide_adjustment", "languages", "demo", "skip_auto_install", "conf_options"]),
+            "server_wide_adjustment", "languages", "demo", "skip_auto_install", "conf_options",
+            "memory_cap_mb"]),
         _build, title="Start an Odoo build/test job", destructive=True,
     )
     registry.add(
@@ -1796,7 +1917,9 @@ def register(registry, ctx):
         "(still running). While result is timeout, call job_wait again with the same job_id - never "
         "end your turn waiting on a build without a tool call. The process exit code is "
         "authoritative; marker/progress come from the build script's own log reading, and progress "
-        "changing between two waits shows the build is advancing. For op test read test_result and "
+        "changing between two waits shows the build is advancing. A job on a host short of memory "
+        "waits before Odoo starts (output_tail says so; no progress yet): that is not a hang - keep "
+        "calling job_wait. For op test read test_result and "
         "summary (TEST_FAILED, TEST_ERROR, FINDINGS_PATH...; summary.STATUS is the script's exit "
         "status, not the test verdict). On failure read output_tail first (a "
         "refused preflight is reported there), then log_tail and log_path. Once the job finished: "
@@ -1838,7 +1961,9 @@ def register(registry, ctx):
         "release it only when the user explicitly asks to stop that render server "
         "(shared_lease_error set = the server is up but NOT leased - tell the user). A series the catalog does not declare is NO_INSTANCE (no catalog at all: "
         "NO_INSTANCE_CATALOG). "
-        "Blocks up to ~3 minutes until HTTP answers. A leased database is served with the lease's own "
+        "A launch on a host short of memory first waits for room (up to 4 minutes by default, then "
+        "starts anyway: memory_waited_s, memory_wait_bound_reached); attaching never waits. "
+        "Blocks up to ~3 minutes more until HTTP answers. A leased database is served with the lease's own "
         "venv, catalog profile and Postgres coordinates, and its odoo.conf port keys are derived from "
         "the lease's series - pass none of them. Success on a lease means a live server is verified "
         "bound to it; otherwise SERVE_FAILED (anything this call launched is stopped). Returns url, "
@@ -1856,7 +1981,10 @@ def register(registry, ctx):
         "source file changes; developer_server (a lease of your own, hand development or "
         "debugging only) starts it with Odoo's developer features instead, and developer_server in "
         "the result says which one runs (a server already running keeps what it was launched "
-        "with: DEV_SERVER_NOT_APPLIED; a checkout without a --dev option: DEV_SERVER_UNSUPPORTED).",
+        "with: DEV_SERVER_NOT_APPLIED; a checkout without a --dev option: DEV_SERVER_UNSUPPORTED). "
+        "memory_cap_mb caps this server's memory (a lease of your own); a server already running "
+        "keeps the cap it was launched with, and a different one asked for is refused "
+        "(MEMORY_CAP_NOT_APPLIED); a docker instance takes none (MEMORY_CAP_UNSUPPORTED).",
         _obj({
             "lease_token": {"type": "string", "minLength": 8,
                             "description": "Full token of YOUR lease to serve. Exactly one of lease_token "
@@ -1886,6 +2014,9 @@ def register(registry, ctx):
                                                 "build installed in its database and never "
                                                 "restarts on a file change. Never with series or "
                                                 "a shared lease (INVALID_ARGUMENTS)."},
+            "memory_cap_mb": dict(MEMORY_CAP_PROP, description=MEMORY_CAP_PROP["description"] +
+                                  " Only on a lease of your own, never with series or a shared "
+                                  "lease (INVALID_ARGUMENTS)."),
             "cwd": _CWD_PROP,
         }),
         _obj({
@@ -1912,6 +2043,14 @@ def register(registry, ctx):
                                                 "On an attach it is what that server was launched "
                                                 "with: do not capture evidence on a server where "
                                                 "it is true."},
+            "memory_cap_mb": MEMORY_CAP_OUT,
+            "memory_waited_s": {"type": "integer",
+                                "description": "Seconds this launch waited for free memory; 0 = it "
+                                               "did not wait."},
+            "memory_wait_bound_reached": {"type": "boolean",
+                                          "description": "True = it waited its whole bound and "
+                                                         "started on a host still short of "
+                                                         "memory."},
             "log_path": {"type": ["string", "null"]},
             "lease_token": {"type": ["string", "null"],
                             "description": "Your lease's token; with series, non-null only when this "
@@ -1921,7 +2060,8 @@ def register(registry, ctx):
             "instance_handle": HANDLE_SCHEMA,
         }, ["state", "url", "http_port", "server_pid", "resumed", "served_addons_path",
             "served_addons_source", "served_server_wide_modules", "server_wide_adjustment",
-            "developer_server", "log_path", "lease_token", "shared_lease_error", "instance_handle"]),
+            "developer_server", "memory_cap_mb", "memory_waited_s", "memory_wait_bound_reached",
+            "log_path", "lease_token", "shared_lease_error", "instance_handle"]),
         _serve, title="Serve an Odoo instance", long_running=True, destructive=False,
     )
     registry.add(

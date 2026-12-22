@@ -20,6 +20,10 @@
 # `[ ]` test, not `[[ ]]`. Depends only on awk (already used elsewhere in
 # this plugin, e.g. 55-instance-ops.sh) - no python required.
 #
+# The HARD cap is what ONE launch may take before it is killed: the backstop against a runaway
+# process. It bounds no total - many launches at once are regulated by waiting
+# (memory_admission.py), never by killing.
+#
 # Public API (all print the resolved value on stdout; callers capture via
 # command substitution):
 #   resource_limit_hard_bytes    -> resolved memory HARD cap, in BYTES
@@ -41,9 +45,15 @@
 #   ODOO_AI_LIMIT_MEMORY_HARD   bytes. Set (even to "" or "0") to EXPLICITLY
 #                                override the default - an explicit "" or "0"
 #                                is the uncapped escape hatch. Unset (the
-#                                common case) -> default = floor(MemTotal_kib
-#                                * 1024 * 0.5), floored at 4294967296 (4 GiB).
-#   ODOO_AI_LIMIT_MEMORY_SOFT   bytes. Default: floor(hard * 0.75).
+#                                common case) -> default = a quarter of
+#                                MemTotal, at least 8 GiB, never more than half
+#                                of MemTotal, at least 4 GiB (4 GiB where
+#                                MemTotal cannot be read).
+#   ODOO_AI_CALL_MEMORY_HARD    bytes. The cap one call asks for: set by the
+#                                odoo-local tools on the process they start, it
+#                                wins over everything above. "" = not asked.
+#   ODOO_AI_LIMIT_MEMORY_SOFT   bytes. Default: floor(hard * 0.75). Not read
+#                                when a call asks for its own cap.
 #   ODOO_AI_LIMIT_TIME_REAL     seconds. Default: 14000.
 
 # ---------------------------------------------------------------------------
@@ -74,24 +84,32 @@ _resource_limit_memtotal_kib() {
 # The 4 GiB floor, in bytes - both the absolute minimum default cap AND the
 # fallback when MemTotal cannot be read at all.
 _RESOURCE_LIMIT_FLOOR_BYTES=4294967296
+# What a launch may take on any host large enough, before the host's own share of
+# MemTotal raises it (8 GiB).
+_RESOURCE_LIMIT_BASE_BYTES=8589934592
 
-# Default hard-cap formula: floor(MemTotal_bytes * 0.5), floored at 4 GiB.
-# Pure integer arithmetic (bash has no floating point): halving via /2 is
-# exactly floor(x * 0.5) for a non-negative integer.
+# Default hard-cap formula: max(MemTotal / 4, 8 GiB), at most MemTotal / 2,
+# floored at 4 GiB. Pure integer arithmetic (bash has no floating point).
 _resource_limit_default_hard_bytes() {
-    local memtotal_kib mem_bytes half
+    local memtotal_kib mem_bytes cap half
     memtotal_kib="$(_resource_limit_memtotal_kib)"
     if ! _resource_limit_is_uint "$memtotal_kib" || [ -z "$memtotal_kib" ]; then
         printf '%s\n' "$_RESOURCE_LIMIT_FLOOR_BYTES"
         return 0
     fi
     mem_bytes=$(( memtotal_kib * 1024 ))
+    cap=$(( mem_bytes / 4 ))
     half=$(( mem_bytes / 2 ))
-    if [ "$half" -lt "$_RESOURCE_LIMIT_FLOOR_BYTES" ]; then
-        printf '%s\n' "$_RESOURCE_LIMIT_FLOOR_BYTES"
-    else
-        printf '%s\n' "$half"
+    if [ "$cap" -lt "$_RESOURCE_LIMIT_BASE_BYTES" ]; then
+        cap="$_RESOURCE_LIMIT_BASE_BYTES"
     fi
+    if [ "$cap" -gt "$half" ]; then
+        cap="$half"
+    fi
+    if [ "$cap" -lt "$_RESOURCE_LIMIT_FLOOR_BYTES" ]; then
+        cap="$_RESOURCE_LIMIT_FLOOR_BYTES"
+    fi
+    printf '%s\n' "$cap"
 }
 
 # ---------------------------------------------------------------------------
@@ -105,6 +123,10 @@ _resource_limit_default_hard_bytes() {
 # is treated as the uncapped escape hatch too (fail safe toward "no crash",
 # never toward silently capping at a garbage number).
 resource_limit_hard_bytes() {
+    if _resource_limit_is_uint "${ODOO_AI_CALL_MEMORY_HARD:-}"; then
+        printf '%s\n' "${ODOO_AI_CALL_MEMORY_HARD}"
+        return 0
+    fi
     if [ "${ODOO_AI_LIMIT_MEMORY_HARD+set}" = "set" ]; then
         if [ -z "${ODOO_AI_LIMIT_MEMORY_HARD}" ] || ! _resource_limit_is_uint "${ODOO_AI_LIMIT_MEMORY_HARD}"; then
             printf '%s\n' 0
@@ -136,7 +158,7 @@ resource_limit_is_uncapped() {
 # inert on the --stop-after-init build path. Default: floor(hard * 0.75);
 # 0 when the hard cap itself is uncapped (no soft ceiling without a hard one).
 resource_limit_soft_bytes() {
-    if [ "${ODOO_AI_LIMIT_MEMORY_SOFT+set}" = "set" ]; then
+    if ! _resource_limit_is_uint "${ODOO_AI_CALL_MEMORY_HARD:-}" && [ "${ODOO_AI_LIMIT_MEMORY_SOFT+set}" = "set" ]; then
         if [ -z "${ODOO_AI_LIMIT_MEMORY_SOFT}" ] || ! _resource_limit_is_uint "${ODOO_AI_LIMIT_MEMORY_SOFT}"; then
             printf '%s\n' 0
         else

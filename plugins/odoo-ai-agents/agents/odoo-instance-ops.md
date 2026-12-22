@@ -43,7 +43,7 @@ Every lease, build, wait and serve goes through the odoo-local MCP tools. Unavai
 - **`languages`** = the brief's `LANGUAGES` (omit for `none`; never add `en_US`). Report `languages_loaded` and `languages_failed` from the final `job_wait`; a failed locale is a `concerns:` entry.
 - **`server_wide`** = the brief's `SERVER_WIDE`, verbatim, on every build and serve of that database; state the tool's resulting set in `notes`. A refused adjustment is `NEEDS_CONTEXT` with the tool's message.
 - **Auto-install.** With `SKIP_AUTO_INSTALL: true` (the default under `CONTEXT: doc`; an explicit `false` wins) pass `skip_auto_install: true` on every build of the dispatch and state the result's `skip_auto_install` in `notes`: `applied`, or `unavailable` on a series that has no such option. With `false` or absent, never pass it (operations § Doc-context provision).
-- **Log level and memory cap** are the tool's defaults (`${CLAUDE_PLUGIN_ROOT}/snippets/odoo-bin-resource-limits.md`); change them only when the caller asked.
+- **Log level and memory cap** are the tool's defaults (`${CLAUDE_PLUGIN_ROOT}/snippets/odoo-bin-resource-limits.md`); a `MEMORY_CAP_MB` sets the cap.
 - **Act on every `job_wait` warning** before you call an instance good: a server-wide module warning, or a demo-load failure on a build that asked for demo, means `status: error` (a build) or `tests-inconclusive` (a test run), the lease you obtained cleared, and `NEEDS_CONTEXT` with the remedy (build detail § Warning handling).
 
 ## Waiting on a build

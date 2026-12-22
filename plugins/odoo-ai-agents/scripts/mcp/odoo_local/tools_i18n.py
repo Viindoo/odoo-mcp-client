@@ -272,14 +272,16 @@ def _export(args, ctx):
     with tools_instance.database_job_slot(lease):
         try:
             rec = jobs.start(cli.interpreter_for(tools_instance._ops_script()) + argv, cwd,
-                             env={tools_instance.OPS_LOG_ENV: log_path}, log_path_hint=output_path,
-                             meta=meta)
+                             env=dict(tools_instance.memory_cap_env(args),
+                                      **{tools_instance.OPS_LOG_ENV: log_path}),
+                             log_path_hint=output_path, meta=meta)
         except (OSError, ValueError) as exc:
             raise ToolError("BUILD_START_FAILED", "cannot start the i18n export: %s" % exc,
                             {"op": I18N_OP})
     return {"job_id": rec["job_id"], "pid": rec["pid"], "op": I18N_OP, "log_path": log_path,
             "output_path": output_path, "lease_token": token, "destinations": meta["destinations"],
             "server_wide_modules": load, "server_wide_adjustment": adjustment,
+            "memory_cap_mb": args.get("memory_cap_mb"),
             "instance_handle": tools_lease.database_handle(row, lease, facts=facts,
                                                           log_path=log_path)}
 
@@ -328,6 +330,8 @@ def register(registry, ctx):
         "build or export runs on a database at a time: while another job still runs on it "
         "(through any lease), the call is refused with DATABASE_BUSY naming that job_id - "
         "job_wait it, then call again. "
+        "On a host short of memory the job waits for room before Odoo starts (job_wait reports "
+        "memory_waited_s). "
         "Returns within seconds with job_id; call job_wait(job_id) until its result is not "
         "timeout - its exports lists every file written in order (.pot first), and a module not "
         "installed (or installed without its demo data) or a language not active in the database "
@@ -352,6 +356,7 @@ def register(registry, ctx):
                                           "<output_dir>/<module>/. Omit to write where Odoo reads "
                                           "translations from."},
             "server_wide": tools_instance.SERVER_WIDE_PROP,
+            "memory_cap_mb": tools_instance.MEMORY_CAP_PROP,
             "cwd": tools_instance._CWD_PROP,
         }, ["lease_token", "modules"]),
         _obj({
@@ -370,8 +375,10 @@ def register(registry, ctx):
                                     "description": "The complete --load set this export runs with "
                                                    "(empty = none passed: Odoo's own default)."},
             "server_wide_adjustment": tools_instance.SERVER_WIDE_ADJUSTMENT_OUT,
+            "memory_cap_mb": tools_instance.MEMORY_CAP_OUT,
             "instance_handle": HANDLE_SCHEMA,
         }, ["job_id", "pid", "op", "log_path", "output_path", "lease_token", "destinations",
-            "server_wide_modules", "server_wide_adjustment", "instance_handle"]),
+            "server_wide_modules", "server_wide_adjustment", "memory_cap_mb",
+            "instance_handle"]),
         _export, title="Export Odoo translation files", destructive=True,
     )

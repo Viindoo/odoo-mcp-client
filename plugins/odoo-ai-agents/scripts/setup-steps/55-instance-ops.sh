@@ -2200,6 +2200,16 @@ _demo_conf_lines() {
 }
 
 # ---------------------------------------------------------------------------
+# _await_memory - a build, test or export starts Odoo only once the host has
+#   memory for it (lib/memory_admission.py): it waits, never refuses, never kills,
+#   and prints MEMORY_WAITED_S / MEMORY_WAIT_BOUND_REACHED. A host that cannot run
+#   the waiter starts at once.
+# ---------------------------------------------------------------------------
+_await_memory() {
+    python3 "$LIB_DIR/memory_admission.py" wait --kind job --holder-pid "$$" || true
+}
+
+# ---------------------------------------------------------------------------
 # _write_run_conf <path> [line...] - the config file handed to odoo-bin as
 #   `-c <path>`: `[options]` plus exactly the given `key = value` lines. With it
 #   Odoo reads no other config file (~/.odoorc, ~/.openerp_serverrc, $ODOO_RC /
@@ -2349,6 +2359,7 @@ cmd_init() {
     _lim_bytes="$(resource_limit_hard_bytes)"
 
     local rc=0
+    _await_memory
     # shellcheck disable=SC2086
     # --stop-after-init is correct HERE by design: cmd_init is the BUILD
     # mechanism - it installs the module set and EXITS, it never listens.
@@ -2500,6 +2511,7 @@ cmd_update() {
     _lim_bytes="$(resource_limit_hard_bytes)"
 
     local rc=0
+    _await_memory
     # shellcheck disable=SC2086
     # Completion is PROCESS EXIT (this call blocks until odoo-bin exits) - never
     # a log-tail wait; the log is consulted ONLY afterward to CONFIRM the exit
@@ -2665,6 +2677,7 @@ cmd_test() {
     _log_start="${_log_start//[[:space:]]/}"  # BSD wc pads the count with blanks
     [[ "$_log_start" =~ ^[0-9]+$ ]] || _log_start=0
     local _odoo_pid _shutdown_at="" _forced=0 _i _scan_from="$_log_start" _size
+    _await_memory
     # shellcheck disable=SC2086
     # Scoped subshell: the memory cap applies only to this one odoo-bin
     # invocation and never leaks past it. --limit-memory-hard sits BEFORE
@@ -3095,13 +3108,16 @@ cmd_i18n_export() {
     if [[ "$ODOO_I18N_FORM" != "server" && -n "$arg_load" ]]; then
         load_line="server_wide_modules = ${arg_load}"
     fi
+    # The export command lines take no memory option, so Odoo gets the launcher's cap here.
     _write_run_conf "$i18n_conf" "addons_path = ${addons_csv}" \
+        "limit_memory_hard = $(resource_limit_hard_bytes)" \
         "${arg_db_host:+db_host = ${arg_db_host}}" \
         "${arg_db_user:+db_user = ${arg_db_user}}" \
         "${arg_db_port:+db_port = ${arg_db_port}}" \
         "$load_line"
 
     local export_count=0 n=0
+    _await_memory
     for module in "${modules[@]}"; do
         dest="$(_i18n_target_for "$module")"
         mkdir -p "$dest"

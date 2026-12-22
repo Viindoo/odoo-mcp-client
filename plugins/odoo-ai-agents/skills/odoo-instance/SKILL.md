@@ -54,7 +54,7 @@ Gather the parameters from the caller's request; anything strictly required that
 
 ```
 OPERATION: SERIES: PROFILE: (omit when empty) MODULES: DEMO: (init/create) TEST_TAGS: MODE: LOG_MODE:
-FRESH_VENV: PERSIST: DB_NAME: (create, only when named) HAND_ON: LEASE_TOKEN: PARK_TTL_S: (park) LANGUAGES: SERVER_WIDE: (only when named)
+FRESH_VENV: PERSIST: DB_NAME: (create, only when named) HAND_ON: LEASE_TOKEN: PARK_TTL_S: (park) LANGUAGES: SERVER_WIDE: MEMORY_CAP_MB: (only when named)
 SKIP_AUTO_INSTALL: CONTEXT: WORKTREE_PATH:
 GATE_ROLE: <pre-pr-lint-gate|node-verify>   # REQUIRED for run-tests / test-enable init/update
 INSTANCE_HANDLE: <the caller's handle, verbatim; omit when none>

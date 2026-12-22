@@ -161,8 +161,10 @@ Bash or a skill, and no tool result carries one (`tests/test_odoo_media_mcp.py`,
   job notifies no one.
 - **Every `odoo-bin` the scripts launch is memory-capped.** `scripts/lib/run_bounded.sh`
   (`run_memory_capped`, `exec_memory_capped`, CLI `capped`) runs it in a transient systemd scope
-  with a memory limit where a user manager enforces one, else under an address-space limit; the
-  cap is the value `scripts/lib/resource_limits.sh` resolves. A new launch site uses that helper,
+  with a memory limit where a user manager enforces one, else under an address-space limit. 
+  `scripts/lib/resource_limits.sh` resolves the cap of one launch and a call sets its own with
+  `memory_cap_mb`. Nothing is killed to make room for parallel work: a build, test, export or
+  server launch on a host short of memory waits its turn (`scripts/lib/memory_admission.py`). A new launch site uses that helper,
   never its own `ulimit` or `systemd-run` line (`snippets/odoo-bin-resource-limits.md`).
 - **A run's built lease outlives its session.** When the owner of a lease is gone, gc parks the
   lease (database and ports kept, for its park budget) if it records a run id and a build, and

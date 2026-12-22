@@ -71,6 +71,10 @@ from odoo_local_mcp_harness import scrub_ambient_values  # noqa: E402
 
 scrub_ambient_values(os.environ)
 
+# A launch on a host short of memory waits for room before it starts Odoo. A suite running on a
+# loaded machine would wait for its stub builds, so the wait is off unless a test sets it itself.
+os.environ["ODOO_AI_MEMORY_RESERVE"] = "0"
+
 # Keyed by the frozen drop-set, so two callers asking for the SAME exclusions
 # share the SAME farm within a session, and two callers with DIFFERENT
 # exclusions never collide on one directory. Module-level (not fixture-local)
