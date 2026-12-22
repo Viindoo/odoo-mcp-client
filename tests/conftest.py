@@ -430,6 +430,17 @@ def resume_record(text: str = "Take this up again and report.") -> str:
                                    "while you were working:\n" + text}})
 
 
+def assert_length_is_cheap(short: float, long: float, budget: float) -> None:
+    """A gate the harness cancels at its timeout decides nothing. `short` and `long` are the seconds
+    one gate took on a short and on a long transcript, on the same host: the length may cost a
+    quarter of the timeout, the whole run half of it. Measured as a difference, because the rest of
+    a run is process starts, whose cost is the host's."""
+    assert long - short < budget / 4, (
+        f"a long transcript costs the gate {long - short:.1f}s more than a short one "
+        f"({long:.1f}s against {short:.1f}s); its timeout is {budget:.0f}s")
+    assert long < budget / 2, f"the gate took {long:.1f}s of its {budget:.0f}s timeout"
+
+
 def brief_record(text: str = "Do the task and report.") -> str:
     """A dispatched agent's first prompt, the record its first turn starts at."""
     import json

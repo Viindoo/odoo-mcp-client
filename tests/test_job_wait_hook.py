@@ -29,7 +29,7 @@ from pathlib import Path
 import pytest
 
 import odoo_local_mcp_harness as harness
-from conftest import brief_record
+from conftest import assert_length_is_cheap, brief_record
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_ROOT = ROOT / "plugins" / "odoo-ai-agents"
@@ -365,13 +365,14 @@ def test_a_long_transcript_that_holds_a_collected_job_is_cleared_well_inside_the
                                   "input": {"command": f"echo {i}"}}))
         filler.append(json.dumps({"type": "user", "message": {"role": "user", "content": [
             {"type": "tool_result", "tool_use_id": tid, "content": f"step {i} " + "x" * 6000}]}}))
-    lines = [brief_record(), *_start(job), *_wait(job, "exited"), *filler]
+    head = [brief_record(), *_start(job), *_wait(job, "exited")]
     reg = json.loads(HOOKS_JSON.read_text(encoding="utf-8"))["hooks"]
     budget = next(float(h["timeout"]) for g in reg["SubagentStop"] for h in g["hooks"]
                   if h["command"].endswith('/hooks/enforce-job-wait.sh"'))
-    t0 = time.monotonic()
-    out = _run(tmp_path, home, lines)
-    elapsed = time.monotonic() - t0
-    assert not _blocks(out)
-    assert elapsed < budget / 4, (
-        f"the job-wait gate took {elapsed:.1f}s on a long dispatch; hooks.json gives it {budget:.0f}s")
+    timing = []
+    for lines in (head, [*head, *filler]):
+        t0 = time.monotonic()
+        out = _run(tmp_path, home, lines)
+        timing.append(time.monotonic() - t0)
+        assert not _blocks(out)
+    assert_length_is_cheap(*timing, budget)

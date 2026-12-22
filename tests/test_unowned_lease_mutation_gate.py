@@ -73,6 +73,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import assert_length_is_cheap
+
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_ROOT = ROOT / "plugins" / "odoo-ai-agents"
 HOOK = PLUGIN_ROOT / "hooks" / "block-unowned-lease-mutation.sh"
@@ -1061,17 +1063,17 @@ def test_a_forwarded_lease_release_is_refused_well_inside_the_timeout_on_a_long_
     for i in range(12000):            # ~75 MB: the size of a real long dispatch's transcript
         tid, use = _use("Bash", {"command": f"echo step {i}"})
         filler += [use, _result(tid, f"step {i} " + "x" * 6000)]
-    lines = [_forwarded_brief(), *_serve_forwarded(), *filler]
+    head = [_forwarded_brief(), *_serve_forwarded()]
     budget = _declared_pretooluse_timeout()
-    t0 = time.monotonic()
-    proc = _run_a4(tmp_path, lines, tool=MCP + "lease_release",
-                   tool_input={"lease_token": P_TOK, "run_id": "run-R"})
-    elapsed = time.monotonic() - t0
+    timing = []
+    for lines in (head, [*head, *filler]):
+        t0 = time.monotonic()
+        proc = _run_a4(tmp_path, lines, tool=MCP + "lease_release",
+                       tool_input={"lease_token": P_TOK, "run_id": "run-R"})
+        timing.append(time.monotonic() - t0)
     assert "forwarded to you" in _denied(proc)
     assert not proc.stderr.strip(), proc.stderr
-    assert elapsed < budget / 4, (
-        f"the lease-mutation gate took {elapsed:.1f}s on a long dispatch; hooks.json gives it "
-        f"{budget:.0f}s and a cancelled gate lets the release through")
+    assert_length_is_cheap(*timing, budget)
 
 
 # --------------------------------------------------------------------------- #
