@@ -49,10 +49,10 @@ objective), but the content is there.
 | 10 | `RETURN_BUDGET` | research | a cap on the returned summary |
 | 11 | `RUN_ID` | a run owns the dispatch or a lease will be taken; else `none` | the run's ownership identity, forwarded unchanged to every descendant; a dispatched agent never invents it |
 
-Every launch passes `model`: the lowest tier whose row matches the work in
+Every launch passes `model` and `effort`: the lowest row that matches the work in each table of
 `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Model-tier selection. `ODOO VERSION`
 and `PROFILE` travel per `${CLAUDE_PLUGIN_ROOT}/snippets/project-facts-resolution.md`. A brief has
-no reply address: the agent's report returns to its launcher by itself.
+no reply address.
 
 ## Family deltas
 
