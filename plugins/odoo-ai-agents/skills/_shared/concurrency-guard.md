@@ -4,10 +4,10 @@
 
 - **Mode A** (the default): at most 3 subagents, fork workers or parallel MCP legs at once; more
   work goes in batches of 3.
-- **Mode B**, for a skill that fans out more than one worker WRITING to a shared module or
-  worktree: each worker owns a disjoint file set recorded in the coordination ledger
-  (`${CLAUDE_PLUGIN_ROOT}/snippets/module-coordination-ledger.md`), and at most 8 weight units are
-  in flight - haiku 1, sonnet 2, opus 4, fable 8 (always alone).
+- **Mode B**, for a skill that names it: at most 8 weight units in flight - haiku 1, sonnet 2,
+  opus 4, fable 8 (always alone). Workers that write to a shared module or worktree each own a
+  disjoint file set recorded in the coordination ledger
+  (`${CLAUDE_PLUGIN_ROOT}/snippets/module-coordination-ledger.md`).
 
 ## Model-tier selection - the kind of reasoning drives the tier (SSOT)
 
