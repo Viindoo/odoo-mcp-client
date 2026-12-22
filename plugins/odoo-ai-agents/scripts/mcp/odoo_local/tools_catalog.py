@@ -171,16 +171,26 @@ def project_dir(args, ctx):
         raise ToolError("PATH_NOT_DIRECTORY", "cwd is not a directory: %s" % cwd, {"cwd": cwd})
     axis = args["axis"]
     name = args.get("name")
+    workspace = args.get("workspace")
+    if workspace and axis == "worktree":
+        raise ToolError("WORKSPACE_HAS_NO_WORKTREE",
+                        "axis worktree needs a git repository; a workspace has none (axes share and isolate)",
+                        {"cwd": cwd, "axis": axis, "workspace": workspace})
     if axis == "worktree" and not name:
         raise ToolError("WORKTREE_NAME_REQUIRED", "axis worktree needs `name`", {"cwd": cwd})
     try:
-        if axis == "worktree":
+        if workspace:
+            path = paths_mod.workspace_dir(workspace, axis)
+        elif axis == "worktree":
             path = paths_mod.worktree_src_dir(cwd, name)
         else:
             path = (paths_mod.share_dir if axis == "share" else paths_mod.isolate_dir)(cwd)
     except paths_mod.ProjectDirError as exc:
-        raise ToolError("PROJECT_DIR_UNRESOLVED", str(exc), {"cwd": cwd, "axis": axis})
+        raise ToolError("PROJECT_DIR_UNRESOLVED", str(exc),
+                        {"cwd": cwd, "axis": axis, "workspaces": paths_mod.list_workspaces()})
     out = {"axis": axis, "cwd": cwd, "path": path}
+    if workspace:
+        out["workspace"] = workspace
     if axis == "worktree":
         out["name"] = name
     return out
@@ -276,6 +286,10 @@ PROJECT_DIR_INPUT = {
                                 "pass it to git-ops as the worktree path."},
         "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$",
                  "description": "axis worktree only: the worktree's name (branch slug)."},
+        "workspace": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$",
+                      "description": "Work that has no git repository (a consultant's or a bid's): the workspace's name. "
+                                     "Returns that workspace's share or isolate dir, created if absent; the same name "
+                                     "gives the same dir from any cwd and in any later session. Not with axis worktree."},
     },
     "additionalProperties": False,
 }
@@ -287,6 +301,7 @@ PROJECT_DIR_OUTPUT = {
         "cwd": {"type": "string"},
         "path": {"type": "string"},
         "name": {"type": "string"},
+        "workspace": {"type": "string"},
     },
 }
 
@@ -383,7 +398,9 @@ def register(registry, ctx):
         "cwd; axis=isolate: a dir private to cwd's worktree. Pick the axis the artifact's state "
         "classification names. Write .odoo-ai artifacts to the returned path, never to a "
         "cwd-relative .odoo-ai/. Honors ODOO_AI_PROJECT_DIR / ODOO_AI_WORKTREE_DIR overrides. "
-        "PROJECT_DIR_UNRESOLVED outside git when no project marker exists above cwd.",
+        "Pass workspace (a name) for work with no git repository: its share or isolate dir, the same "
+        "from any cwd. PROJECT_DIR_UNRESOLVED outside git when no project marker exists above cwd "
+        "and no workspace is given; diagnostics.workspaces lists the existing workspace names.",
         PROJECT_DIR_INPUT, PROJECT_DIR_OUTPUT, project_dir,
         title="Resolve project state dir", read_only=False, destructive=False, idempotent=True,
     )
