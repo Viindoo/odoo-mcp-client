@@ -13,13 +13,18 @@ All persistent agent state lives under one machine-global root, `$ODOO_AI_HOME` 
 | **Tier-2 - WORKTREE** | `$ODOO_AI_HOME/projects/<repo-key>/worktrees/<name>/src` | where an agent-created worktree is checked out; its ISOLATE dir is the parent of `src` | `project_dir` axis `worktree` + `name` |
 
 The resolver computes the keys; never derive them by hand. Every worktree an agent creates lives
-at the WORKTREE path: resolve it (`name` = the branch slug, `[A-Za-z0-9][A-Za-z0-9._-]{0,79}`) and
-pass the returned path as the `worktree` of the `git-toolkit:git-ops` request - never a sibling
-of the repo, a temp dir or a path the git worker picks.
+at the WORKTREE path: resolve it (`name` = the branch slug) and pass the returned path as the
+`worktree` of the `git-toolkit:git-ops` request - never a sibling of the repo, a temp dir or a
+path the git worker picks.
 
 `$ODOO_AI_PROJECT_DIR` (SHARE) and `$ODOO_AI_WORKTREE_DIR` (ISOLATE) override the resolver when
 set. Outside a git repo the resolver walks up from the cwd to an `.odoo-ai-root` sentinel, else to
 the nearest `__manifest__.py` directory, else it refuses.
+
+A refusal (`PROJECT_DIR_UNRESOLVED`) for work that writes no source (a consultant's question)
+makes the session's working directory the project: create an empty `.odoo-ai-root` there, resolve
+again, name it in your report. When that directory is the user's home or read-only, deliverables
+go to the session scratchpad and the report says so.
 
 ## Tier-1 (flat, never namespaced)
 
@@ -75,15 +80,13 @@ ISOLATE.
 
 1. **Resolve once and capture.** Call `project_dir` with the axis of the artifact's row and `cwd`
    = your working tree. It returns one absolute path (creating the directory; for `worktree` only
-   its parent) or `PROJECT_DIR_UNRESOLVED`. Need both SHARE and ISOLATE: resolve both up front.
+   its parent), or refuses (§ The tiers). Need both SHARE and ISOLATE: resolve both up front.
 2. **Substitute the captured string literally** into every later path of that artifact - no
    variable, no second resolution.
 3. **Never put `$ODOO_AI_PROJECT_DIR/...`, `$ODOO_AI_WORKTREE_DIR/...`, a bare `.odoo-ai/...` or
    the placeholder itself into a Read, Write or Edit call.** `<SHARE_DIR>` and `<ISOLATE_DIR>` in
    this plugin's prose stand for the captured paths. A `Bash` call may use the environment
    variable inside its own invocation.
-
-A hook or a script resolves with `scripts/lib/resolve_project_dir.sh share|isolate`.
 
 ## Cross-worktree dispatch
 
@@ -98,7 +101,7 @@ the protocol above from its own cwd.
 
 Every capture (screenshot, DOM or heap snapshot, trace, Lighthouse report, video, GIF) names an
 absolute path under the resolved `<ISOLATE_DIR>` or `<SHARE_DIR>` - never a relative path, a path
-inside a repo or working tree, or no destination.
+inside a repo, or no destination.
 
 1. **Reusable across runs** (visual-regression baselines, the doc-illustration cache):
    `<SHARE_DIR>/visual/...`.
@@ -112,12 +115,10 @@ inside a repo or working tree, or no destination.
 The session scratchpad is for throwaway output read in the same turn; anything a later step, agent
 or session needs goes under the state root.
 
-**Per browser family.** chrome-devtools: `filePath` (`take_screenshot`, `take_snapshot`,
-`take_heapsnapshot`, `performance_stop_trace`) or `outputDirPath` (`lighthouse_audit`).
-playwright: `filename` = the absolute path (`browser_take_screenshot`, `browser_start_video`). A
-playwright trace (`browser_stop_tracing`) and a pagecast `.webm` (`stop_recording`) have no
-destination parameter: move the path they return into `<ISOLATE_DIR>` at once. Console and network
-listings come back inline: write what you keep under `<ISOLATE_DIR>` so the report cites a path.
+**Per browser family.** The destination is the path parameter of the capture tool. A playwright
+trace (`browser_stop_tracing`) and a pagecast `.webm` (`stop_recording`) have none: move the path
+they return into `<ISOLATE_DIR>` at once. Console and network listings come back inline: write
+what you keep under `<ISOLATE_DIR>` so the report cites a path.
 
 **A refused path** is never retried with a relative one.
 - A hook deny: re-issue the call once with an absolute path under the directory it names (or as
