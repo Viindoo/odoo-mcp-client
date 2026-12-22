@@ -13,7 +13,7 @@ Consultant / Project Manager
 - Single feature availability check -> use `odoo-feature-check`
 - Marketing highlights for version release -> use `odoo-feature-highlights`
 - Source-level API diff between versions -> use `odoo-version-diff`
-- List needs cost + dependency DAG (typically tens+ items) -> use `odoo-brl`
+- A costed plan for the list (prices, phases, dependency order) -> use `odoo-brl`; effort tiers alone stay here
 
 ## MCP tools
 
@@ -36,9 +36,6 @@ Consultant / Project Manager
 
 `effort_tier` is the separate day axis: **S** <1d - **M** 1-3d - **L** 3-10d - **XL** >10d. `coverage` is `full | partial | none`. These four enums (`classification`, `effort_tier`, `coverage`, and `grounded`) are the locked keys of `gap-matrix.jsonl` (see § Output).
 
-**Data priority:** OSM / local source over training knowledge - never assert a verdict from memory (§ Standalone-first fallback).
-
-**Index coverage is not ground truth.** A module ABSENT from the OSM index is NOT proof the product lacks the feature. Confirm coverage with `profile_inspect(method='repos', ...)` and fall back to a local checkout (§ Standalone-first fallback).
 
 ## Fan-out
 
@@ -57,9 +54,9 @@ fan-out:
 `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` - do not restate the weights or the
 in-flight cap here. Beyond the budget, use the rolling window.
 
-**Model per cluster:** set each worker's launch `model` per
-`${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § "Model-tier selection", from THAT
-cluster's domain.
+**Model and effort per cluster:** pass each worker's launch `model` and `effort` per
+`${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Model-tier selection, from that
+cluster's business function.
 
 **Synthesize from disk, do not re-classify.** After the workers finish:
 1. Read every worker's `clusters/<NN>-<area>/gap-matrix.jsonl` shard and concatenate the rows into
@@ -84,7 +81,7 @@ concurrency-guard OSM session-pin race). Pick the slug (reuse any feature slug a
 the artifact dir is `<SHARE_DIR>/gap-analysis/<slug>-<date>/`.
 
 **Resolve the run's SHARE dir ONCE here, and capture it (SSOT `${CLAUDE_PLUGIN_ROOT}/snippets/state-root-resolution.md` § The resolve-capture-substitute protocol).** THIS skill is the dispatcher for every worker below, so it resolves once and threads the captured literal through each brief - no leaf re-resolves from its own inherited cwd:
-call `mcp__plugin_odoo-ai-agents_odoo-local__project_dir` with axis `share` and `cwd` = the project root.
+call `mcp__plugin_odoo-ai-agents_odoo-local__project_dir` with axis `share` and `cwd` = the project root (a question with no repository: same file § The tiers, the refusal rule).
 Capture the returned absolute path as `SHARE_DIR` for the rest of this run and substitute that literal into every Read/Write/Edit below - never the `<SHARE_DIR>` placeholder, a `$VAR`, or a bare `.odoo-ai/` path. Pass it as an explicit `SHARE_DIR:` field into every dispatch brief.
 
 **Cluster.** Partition the requirements by functional area (§ Fan-out). Assign each
@@ -93,48 +90,25 @@ cluster a 2-digit `<NN>` and a short `<area>` label.
 **Dispatch.** Fill each worker's prompt from the caller-side skeleton in
 `${CLAUDE_PLUGIN_ROOT}/snippets/dispatch-brief.md` § Universal skeleton (read it by path) plus the Survey/analyst family
 delta; never inline that file verbatim into a hard-leaf brief. Launch one `odoo-gap-analyzer` worker per cluster (or one worker total on the fast
-path) at the `model` chosen for that cluster's complexity, honoring the Mode B budget with a
-rolling window. Each worker brief carries:
-1. **Leaf restrictions** - `Do NOT invoke the Skill tool. Do NOT spawn a sub-agent. Use
-   Read/Bash + OSM MCP only; the ONLY file you Write is your own shard.`
-2. **Scope, hard** - this cluster's requirements (each `req_id` + text) and the `<area>` label.
-3. **Version + profile pin** - the concrete series and profile name Round 0 resolved; pass the
-   concrete version on EVERY OSM call, never `'auto'`.
-4. **Grounding + brand rule** - both fully owned by `odoo-gap-analyzer`'s own Grounding: OSM-first,
-   local-checkout fallback, the `grounded: unknown` + BLOCKED marker; its module-identity rule:
-   take `module` from `describe_module`'s `author`/`shortdesc`, never a slug token - do not
-   restate either here.
-5. **Output contract** - `OUTPUT_DIR: <SHARE_DIR>/gap-analysis/<slug>-<date>/clusters/<NN>-<area>/`
-   (a distinct DIRECTORY per cluster, never a bare filename). File name + exact key schema are the
-   agent's own LOCKED Output contract.
+path) at the `model` and `effort` chosen for that cluster, honoring the Mode B budget with a
+rolling window. Each worker brief carries the agent's own input keys:
+1. `REQUIREMENTS` - this cluster's requirements (each `req_id` + text) - and `CLUSTER_LABEL`.
+2. `ODOO_VERSION` and `PROFILE` - the concrete series and profile name Round 0 resolved.
+3. `OUTPUT_DIR: <SHARE_DIR>/gap-analysis/<slug>-<date>/clusters/<NN>-<area>/` (a directory of its
+   own per cluster, never a bare filename), and `USER LANGUAGE`.
 
-The `odoo-gap-analyzer` agent owns the per-requirement OSM method (the `check_module_exists` ->
-`model_inspect` / `module_inspect` -> `find_examples` / `suggest_pattern` rounds) and the
-OSM-First Grounding Contract; the orchestrator does not run those calls itself.
+The agent owns its method, its grounding ladder and its output schema: the brief restates none of
+them, and the orchestrator runs none of those lookups itself.
 
 **Synthesize + write artifacts.** Per § Fan-out: merge shards, dedup by build signature,
 run the aggregation cross-check, then write the three artifacts in § Output. Finally print the
 compact chat summary plus the artifact paths.
 
-## Standalone-first fallback
+## Wording of a verdict
 
-OSM (the indexed Odoo source graph) is the PRIMARY source; the local checkout is the FALLBACK
-(see the § MCP tools block and `${CLAUDE_PLUGIN_ROOT}/snippets/osm-first-contract.md`). Every
-requirement is grounded in exactly two tiers, then `unknown` - there is NO training-memory
-classification tier:
-
-1. **`grounded: osm`** - confirmed in the OSM index (`check_module_exists` / `model_inspect` /
-   `module_inspect` / `find_examples`). Use **`grounded: hybrid`** when an OSM hit is completed by
-   a local-source read of a customer-local entity (a Tier-1 MISS).
-2. **`grounded: local-source`** - OSM is unreachable (incl. timeout/hang) or returned a Tier-1
-   MISS, and the fact was read from a local checkout (`Read` or `grep` the addons, or `WebFetch`
-   upstream for the pinned version).
-3. **`grounded: unknown`** - neither OSM nor a checkout can ground the requirement. Mark the row
-   `grounded: unknown` with `notes: "BLOCKED - needs OSM index or checkout"`.
-
-A requirement that cannot be grounded by OSM or a checkout is `unknown`, never a guessed verdict.
-Word any `unknown` row as "to be confirmed". An OSM hit proves the source DEFINES the capability;
-never phrase it as "verified available".
+Each row carries the agent's `grounded` value. A `grounded: unknown` row is worded "to be
+confirmed", never as a guessed verdict. An OSM hit proves the source defines the capability; never
+phrase it as "verified available".
 
 ## Output - locked file-handoff contract
 
@@ -172,7 +146,7 @@ The markdown table (existing columns, each mapping 1:1 to a `gap-matrix.jsonl` k
 - **Risk flags** - scope-creep / hidden-complexity items, and every `grounded: unknown` row.
 - **Recommended phasing** - Phase 1 (must-have) / Phase 2 (nice-to-have).
 
-Wording of `unknown` rows and OSM hits: § Standalone-first fallback.
+Wording of `unknown` rows and OSM hits: § Wording of a verdict.
 
 ### `gap-continuation-contract.json` (locked machine handoff)
 
