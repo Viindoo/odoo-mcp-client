@@ -6,6 +6,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [8.20.0] - 2026-12-22
+
+### Added
+
+- `project_dir` takes a `workspace` name for work with no repository (a consultant's question, a
+  bid): its artifacts get a durable state directory that a later session reaches by the same name.
+  A refusal lists the existing names.
+
+### Fixed
+
+- `odoo-gap-analysis` proposes `odoo-planning` only when there is code to write (`meta.plan_only`:
+  an `extension` row and nothing that needs a design); a list of `standard` and `config` rows ends
+  `DONE`, and the `odoo-implement-feature` workflow ends there too. It groups requirements by the
+  `business_function` values of the taxonomy, and one worker that covers several takes the tier of
+  the most demanding.
+- `snippets/state-root-resolution.md` no longer sends the artifacts of work with no repository to
+  the session scratchpad, which the same file reserves for throwaway output.
+- `snippets/project-facts-resolution.md` says how a profile is named when no instance is declared.
+- `skills/_shared/concurrency-guard.md`: Mode B is the weighted budget for any skill that names
+  it; the file-set rule applies to the workers that write to a shared module.
+
 ## [8.19.1] - 2026-12-22
 
 ### Changed
