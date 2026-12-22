@@ -7,6 +7,7 @@ description: >-
   before, verifies tree identity after, and stops for a human only before changing a protected
   branch without a pull request. Launches nothing
 model: sonnet
+effort: medium
 color: yellow
 tools: ["Read", "Edit", "Write", "Bash"]
 ---

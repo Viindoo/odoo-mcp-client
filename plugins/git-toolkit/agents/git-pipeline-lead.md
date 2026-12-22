@@ -7,6 +7,7 @@ description: >-
   agent that launches others (git-surveyor, git-operator); returns one compact result. Not for a
   single bounded op: launch one leaf for that
 model: sonnet
+effort: high
 color: purple
 ---
 

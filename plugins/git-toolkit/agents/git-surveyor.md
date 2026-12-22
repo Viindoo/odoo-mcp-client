@@ -6,6 +6,7 @@ description: >-
   intent, proving after a rewrite that nothing was lost (tree identity, range-diff). Never edits,
   commits or launches agents
 model: haiku
+effort: low
 color: cyan
 tools: ["Read", "Bash"]
 ---
