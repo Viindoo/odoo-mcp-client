@@ -29,6 +29,11 @@ or its project settings paths - see `_same_project`). Such a line was logged und
 implies is sound. Anything else - a line from before a raise, before a plugin update, or from
 another project - is ignored, and the bundled part is the observation below.
 
+A plugin's entries follow the Claude Code plugin manifest reference: `skills` paths add to the
+`skills/` scan, `commands` (path, paths or name -> source/content map) replaces the `commands/`
+scan, and a plugin without either layout can be one root SKILL.md. A plugin whose manifest is
+unreadable or has an unexpected shape adds nothing and is named in SKIPPED_PLUGINS.
+
 Subcommands (all read-only except ``set``):
   measure [--window TOKENS] [--cwd DIR]   KEY=VALUE facts about the listing and the decision
   set <settings.json> <fraction>          write skillListingBudgetFraction (backup, refuse bad JSON)
@@ -148,34 +153,136 @@ def _read_json(path):
         return None
 
 
+def _read_text(path):
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        return fh.read()
+
+
+def _listed_size(prefix, name, fm, overrides):
+    listed = f"{prefix}:{name}" if prefix else name
+    return entry_chars(listed, fm, overrides.get(listed, overrides.get(name)))
+
+
 def _md_entries(paths, prefix, overrides):
-    sizes = []
+    """Sizes of the skill and command files; a file reached through two paths is one entry."""
+    sizes, seen = [], set()
     for path in paths:
+        real = os.path.realpath(path)
+        if real in seen:
+            continue
+        seen.add(real)
         try:
-            fm = parse_frontmatter(open(path, encoding="utf-8").read())
+            fm = parse_frontmatter(_read_text(path))
         except OSError:
             continue
         base = os.path.basename(os.path.dirname(path)) if os.path.basename(path) == "SKILL.md" \
             else os.path.splitext(os.path.basename(path))[0]
-        name = fm.get("name") or base
-        listed = f"{prefix}:{name}" if prefix else name
-        sizes.append(entry_chars(listed, fm, overrides.get(listed, overrides.get(name))))
+        sizes.append(_listed_size(prefix, fm.get("name") or base, fm, overrides))
     return sizes
 
 
-def plugin_entry_sizes(plugin_root, overrides=None):
-    """Listing entry sizes of one installed plugin directory."""
+class BadManifest(ValueError):
+    """A plugin.json that is unreadable or not of the documented shape."""
+
+
+def _load_manifest(plugin_root):
+    """The plugin.json object, or None when the plugin has none (the manifest is optional)."""
+    path = os.path.join(plugin_root, ".claude-plugin", "plugin.json")
+    if not os.path.lexists(path):
+        return None
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            manifest = json.load(fh)
+    except (OSError, ValueError) as exc:
+        raise BadManifest(f"plugin.json is unreadable: {exc}")
+    if not isinstance(manifest, dict):
+        raise BadManifest("plugin.json is not a JSON object")
+    name = manifest.get("name")
+    if not isinstance(name, str) or not name:
+        raise BadManifest("plugin.json has no `name` string")
+    return manifest
+
+
+def _component_path(plugin_root, value, field):
+    """One declared component path, resolved. It starts with "./" and stays inside the plugin;
+    `skills` also accepts "."."""
+    if not isinstance(value, str) or "\0" in value or ".." in value.split("/") \
+            or not (value.startswith("./") or (field == "skills" and value == ".")):
+        raise BadManifest(f"`{field}` holds something other than a ./ path inside the plugin")
+    return os.path.normpath(os.path.join(plugin_root, value))
+
+
+def _component_paths(plugin_root, value, field):
+    values = value if isinstance(value, list) else [value]
+    return [_component_path(plugin_root, v, field) for v in values]
+
+
+def _skill_files(directory):
+    """A skills path is one folder holding SKILL.md, or a directory of <name>/SKILL.md."""
+    direct = os.path.join(directory, "SKILL.md")
+    if os.path.isfile(direct):
+        return [direct]
+    return sorted(glob.glob(os.path.join(glob.escape(directory), "*", "SKILL.md")))
+
+
+def _command_files(path):
+    """A commands path is a flat .md file or a directory of them."""
+    if os.path.isdir(path):
+        return sorted(glob.glob(os.path.join(glob.escape(path), "*.md")))
+    return [path] if path.endswith(".md") else []
+
+
+def _command_map_entries(plugin_root, commands, prefix, overrides):
+    """Sizes of the object form of `commands`: the key is the command name."""
+    sizes = []
+    for key, spec in commands.items():
+        if not isinstance(spec, dict) or ("source" in spec) == ("content" in spec):
+            raise BadManifest("a `commands` entry needs exactly one of `source` and `content`")
+        if "source" in spec:
+            path = _component_path(plugin_root, spec["source"], "commands")
+            try:
+                text = _read_text(path)
+            except OSError:
+                continue
+        else:
+            text = spec["content"]
+        description = spec.get("description", "")
+        if not isinstance(text, str) or not isinstance(description, str):
+            raise BadManifest("a `commands` entry has a non-string `content` or `description`")
+        fm = parse_frontmatter(text)
+        if description:
+            fm = dict(fm, description=description)
+        sizes.append(_listed_size(prefix, key, fm, overrides))
+    return sizes
+
+
+def plugin_entry_sizes(plugin_root, overrides=None, name=None):
+    """Listing entry sizes of one installed plugin directory. `name` names a plugin that has no
+    manifest. Raises BadManifest."""
     overrides = overrides or {}
-    manifest = _read_json(os.path.join(plugin_root, ".claude-plugin", "plugin.json")) or {}
-    name = manifest.get("name") or os.path.basename(plugin_root.rstrip("/"))
-    skills_dir = os.path.join(plugin_root, manifest.get("skills") or "skills")
-    skill_files = sorted(glob.glob(os.path.join(skills_dir, "*", "SKILL.md")))
-    cmds = manifest.get("commands")
-    if isinstance(cmds, list):
-        cmd_files = [os.path.normpath(os.path.join(plugin_root, c)) for c in cmds]
+    manifest = _load_manifest(plugin_root)
+    if manifest is None:
+        manifest = {}
+        name = name or os.path.basename(plugin_root.rstrip("/"))
     else:
-        cmd_files = sorted(glob.glob(os.path.join(plugin_root, cmds or "commands", "*.md")))
-    return _md_entries(skill_files + cmd_files, name, overrides)
+        name = manifest["name"]
+
+    default_skills = os.path.join(plugin_root, "skills")
+    skill_files = _skill_files(default_skills)
+    if "skills" in manifest:
+        for directory in _component_paths(plugin_root, manifest["skills"], "skills"):
+            skill_files += _skill_files(directory)
+    elif not os.path.isdir(default_skills):
+        root_skill = os.path.join(plugin_root, "SKILL.md")
+        skill_files = [root_skill] if os.path.isfile(root_skill) else []
+
+    commands = manifest.get("commands", "./commands")
+    if isinstance(commands, dict):
+        return (_md_entries(skill_files, name, overrides)
+                + _command_map_entries(plugin_root, commands, name, overrides))
+    for path in _component_paths(plugin_root, commands, "commands"):
+        skill_files += _command_files(path)
+    return _md_entries(skill_files, name, overrides)
 
 
 def _merged_setting(config_dir, cwd, key):
@@ -207,18 +314,23 @@ def _install_path(registry, key, cwd):
 
 
 def measure_on_disk(config_dir, cwd):
-    """Chars of the plugin, user and project parts of the listing, read from installed files."""
+    """Chars of the plugin, user and project parts of the listing, read from installed files,
+    plus `skipped`: "<plugin>@<marketplace>: <why>" per plugin that could not be measured."""
     overrides = {}
     for _scope, path in reversed(settings_files(config_dir, cwd)):
         data = _read_json(path)
         if isinstance(data, dict) and isinstance(data.get("skillOverrides"), dict):
             overrides.update(data["skillOverrides"])
     registry = _read_json(os.path.join(config_dir, "plugins", "installed_plugins.json"))
-    plugin_sizes = []
+    plugin_sizes, skipped = [], []
     for key in _enabled_plugins(config_dir, cwd):
         root = _install_path(registry, key, cwd)
         if root and os.path.isdir(root):
-            plugin_sizes += plugin_entry_sizes(root, overrides)
+            try:
+                plugin_sizes += plugin_entry_sizes(root, overrides, name=key.split("@")[0])
+            except (OSError, ValueError, RecursionError) as exc:
+                # One line: the report is printed as a KEY=VALUE fact.
+                skipped.append(" ".join(f"{key}: {exc}".split()))
     user = sorted(glob.glob(os.path.join(config_dir, "skills", "*", "SKILL.md"))
                   + glob.glob(os.path.join(config_dir, "skills", "synced", "*", "SKILL.md"))
                   + glob.glob(os.path.join(config_dir, "commands", "*.md")))
@@ -228,6 +340,7 @@ def measure_on_disk(config_dir, cwd):
         "plugins": listing_total(plugin_sizes),
         "user": listing_total(_md_entries(user, None, overrides)),
         "project": listing_total(_md_entries(project, None, overrides)),
+        "skipped": skipped,
     }
 
 
@@ -394,7 +507,8 @@ def measure(window_tokens=None, cwd=None, config_dir=None, environ=None):
     result = decide(chars, window_tokens, current, scope, env_budget)
     result.update(source=source, plugins_chars=disk["plugins"], user_chars=disk["user"],
                   project_chars=disk["project"], bundled_chars=bundled,
-                  current_scope=scope or "default")
+                  current_scope=scope or "default",
+                  skipped_plugins="; ".join(disk["skipped"]))
     return result
 
 

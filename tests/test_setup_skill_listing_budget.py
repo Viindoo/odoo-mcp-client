@@ -346,3 +346,153 @@ def test_step_keeps_trusting_a_log_when_only_a_skills_dir_was_touched(tmp_path):
     os.utime(cfg / "skills", (later, later))
     out = _run(cfg, proj, "propose").stdout
     assert "SOURCE=cli-debug-log" in out, out
+
+
+# --------------------------------------------------------------------------- #
+# every manifest form Claude Code documents is measured; a bad manifest is skipped
+# --------------------------------------------------------------------------- #
+_DEFAULT_LAYOUT = ("skills/a/SKILL.md", "skills/b/SKILL.md", "commands/x.md")
+
+
+def _write_md(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    stem = path.parent.name if path.name == "SKILL.md" else path.stem
+    path.write_text(f"---\ndescription: probe {stem}\n---\nbody\n")
+
+
+def _plugin(root, manifest, files=_DEFAULT_LAYOUT + ("extra/c/SKILL.md",)):
+    """A plugin directory; `manifest` is a dict, raw text, or None for no plugin.json."""
+    root.mkdir(parents=True, exist_ok=True)
+    if manifest is not None:
+        (root / ".claude-plugin").mkdir(exist_ok=True)
+        text = manifest if isinstance(manifest, str) else json.dumps(manifest)
+        (root / ".claude-plugin" / "plugin.json").write_text(text)
+    for rel in files:
+        _write_md(root / rel)
+    return root
+
+
+def _count(root):
+    return len([s for s in sl.plugin_entry_sizes(str(root)) if s is not None])
+
+
+@pytest.mark.parametrize("component, expected", [
+    ({}, 3),
+    ({"skills": ["./skills/a"]}, 3),
+    ({"skills": "./skills/a"}, 3),
+    ({"skills": "./extra/"}, 4),
+    ({"skills": ["./extra/c"]}, 4),
+    ({"skills": ["./extra/", "./skills/"]}, 4),
+    ({"skills": "./"}, 3),
+    ({"skills": "./missing"}, 3),
+    ({"skills": "./extra/c/SKILL.md"}, 3),
+    ({"commands": "./commands/x.md"}, 3),
+    ({"commands": "./commands/"}, 3),
+    ({"commands": "./cmds"}, 3),
+    ({"commands": ["./cmds/", "./commands/"]}, 4),
+    ({"commands": []}, 2),
+    ({"commands": {"x": {"source": "./commands/x.md"}}}, 3),
+    ({"commands": {"y": {"content": "inline body"}}}, 3),
+    ({"commands": {"y": {"source": "./commands/x.md"}, "z": {"content": "b"}}}, 4),
+    ({"commands": {"y": {"source": "./missing.md"}}}, 2),
+])
+def test_each_manifest_form_is_measured(tmp_path, component, expected):
+    root = _plugin(tmp_path / "p", dict({"name": "p"}, **component),
+                   _DEFAULT_LAYOUT + ("extra/c/SKILL.md", "cmds/d.md", "cmds/sub/deeper.md"))
+    assert _count(root) == expected
+
+
+@pytest.mark.parametrize("component", [
+    {"skills": ["./skills/a", "./skills/a/", "./skills"]},
+    {"commands": ["./commands/", "./commands/x.md"]},
+])
+def test_an_entry_reached_twice_is_counted_once(tmp_path, component):
+    root = _plugin(tmp_path / "p", dict({"name": "p"}, **component), _DEFAULT_LAYOUT)
+    assert _count(root) == 3
+
+
+def test_a_skill_at_the_plugin_root_is_measured(tmp_path):
+    alone = _plugin(tmp_path / "alone", {"name": "alone"}, ("SKILL.md",))
+    assert _count(alone) == 1
+    named = _plugin(tmp_path / "dot", {"name": "dot", "skills": ["."]},
+                    _DEFAULT_LAYOUT + ("SKILL.md",))
+    assert _count(named) == 4
+    beside_skills = _plugin(tmp_path / "beside", {"name": "beside"},
+                            _DEFAULT_LAYOUT + ("SKILL.md",))
+    assert _count(beside_skills) == 3, "a root SKILL.md is not a skill when skills/ exists"
+
+
+def test_a_command_map_entry_is_listed_under_its_key_with_its_own_description(tmp_path):
+    root = _plugin(tmp_path / "p", {"name": "p", "commands": {
+        "renamed": {"source": "./commands/x.md", "description": "d" * 40}}}, ("commands/x.md",))
+    assert sl.plugin_entry_sizes(str(root)) == [len("p:renamed") + 4 + 40]
+
+
+def test_a_plugin_without_a_manifest_is_named_by_its_registry_entry(tmp_path):
+    root = _plugin(tmp_path / "1.2.3", None, ("commands/x.md",))
+    assert sl.plugin_entry_sizes(str(root), name="tool") == [
+        sl.entry_chars("tool:x", {"description": "probe x"})]
+
+
+_BAD_MANIFESTS = {
+    "not-json": "{not json",
+    "not-an-object": "[1, 2]",
+    "no-name": {"skills": "./extra/"},
+    "name-not-a-string": {"name": ["x"]},
+    "skills-number": {"name": "bad", "skills": 5},
+    "skills-object": {"name": "bad", "skills": {"a": "./extra"}},
+    "skills-null": {"name": "bad", "skills": None},
+    "skills-array-of-numbers": {"name": "bad", "skills": [1]},
+    "path-without-dot-slash": {"name": "bad", "skills": "extra"},
+    "path-leaving-the-plugin": {"name": "bad", "skills": ["./../other"]},
+    "path-with-nul": {"name": "bad", "skills": "./a\u0000b"},
+    "commands-number": {"name": "bad", "commands": 5},
+    "command-entry-not-an-object": {"name": "bad", "commands": {"y": "./commands/x.md"}},
+    "command-entry-empty": {"name": "bad", "commands": {"y": {}}},
+    "command-entry-both": {"name": "bad", "commands": {
+        "y": {"source": "./commands/x.md", "content": "b"}}},
+    "command-source-not-a-string": {"name": "bad", "commands": {"y": {"source": 1}}},
+}
+
+
+def _add_plugin(cfg, key, root):
+    registry_path = cfg / "plugins" / "installed_plugins.json"
+    registry = json.loads(registry_path.read_text())
+    registry["plugins"][key] = [{"scope": "user", "installPath": str(root)}]
+    registry_path.write_text(json.dumps(registry))
+    settings = _settings(cfg)
+    settings["enabledPlugins"][key] = True
+    (cfg / "settings.json").write_text(json.dumps(settings))
+
+
+@requires_bash
+@pytest.mark.parametrize("manifest", _BAD_MANIFESTS.values(), ids=_BAD_MANIFESTS.keys())
+def test_step_skips_and_reports_a_bad_manifest_and_measures_the_rest(tmp_path, manifest):
+    cfg, proj = _fake_install(tmp_path, desc_chars=_ROOM + 4_000)
+    alone = sl.measure_on_disk(str(cfg), str(proj))["plugins"]
+    _add_plugin(cfg, "broken-plugin@m", _plugin(tmp_path / "store" / "broken", manifest))
+
+    assert _run(cfg, proj, "check").returncode == 1, "the other plugin still overflows"
+    r = _run(cfg, proj, "propose")
+    assert r.returncode == 0, r.stderr
+    facts = dict(line.split("=", 1) for line in r.stdout.splitlines())
+    assert int(facts["PLUGINS_CHARS"]) == alone
+    assert "broken-plugin@m" in facts["SKIPPED_PLUGINS"]
+    assert "big-plugin" not in facts["SKIPPED_PLUGINS"]
+
+
+@requires_bash
+def test_step_measures_array_skills_and_reports_no_skip(tmp_path):
+    cfg, proj = _fake_install(tmp_path, desc_chars=200)
+    _add_plugin(cfg, "arr@m", _plugin(tmp_path / "store" / "arr",
+                                      {"name": "arr", "skills": ["./skills/a"]}))
+    assert _run(cfg, proj, "check").returncode == 0
+    r = _run(cfg, proj, "propose")
+    assert r.returncode == 0, r.stderr
+    assert "SKIPPED_PLUGINS=" in r.stdout.splitlines()
+
+
+def test_a_skill_file_that_is_not_utf8_does_not_abort_the_measurement(tmp_path):
+    root = _plugin(tmp_path / "p", {"name": "p"}, _DEFAULT_LAYOUT)
+    (root / "skills" / "a" / "SKILL.md").write_bytes(b"---\ndescription: \xff\xfe\n---\n")
+    assert _count(root) == 3

@@ -77,9 +77,11 @@ cmd_propose() {
         echo "ACTION=opted-out"
         return 0
     fi
-    local out action
+    local out action skipped
     out="$(_measure "$@")"
     printf '%s\n' "$out"
+    skipped="$(_get SKIPPED_PLUGINS <<<"$out")"
+    [[ -z "$skipped" ]] || echo "NOTE=Not counted, so the real list is larger if Claude Code loads them: $skipped"
     action="$(_get ACTION <<<"$out")"
     case "$action" in
         propose)        echo "QUESTION=$(_question "$out")" ;;
