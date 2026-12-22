@@ -1,7 +1,7 @@
 {
   "agents": {
     "plugins/odoo-ai-agents/agents/odoo-instance-ops.md": {
-      "bytes": 14616
+      "bytes": 14608
     },
     "plugins/odoo-ai-agents/agents/odoo-planner.md": {
       "bytes": 12915
