@@ -2,6 +2,8 @@
 
 # CSS and SCSS Guidelines
 
+**Contents:** Syntax and Formatting - Properties order - Naming Conventions - SCSS Variables - SCSS Mixins and Functions - CSS Variables - Use of CSS Variables - CSS and SCSS Variables - when to use which - The `:root` pseudo-class
+
 ## Syntax and Formatting
 
 ```scss

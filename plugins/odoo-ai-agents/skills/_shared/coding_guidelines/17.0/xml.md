@@ -2,6 +2,8 @@
 
 # XML Guidelines
 
+**Contents:** Format - XML IDs and naming - Inheriting XML - `<data noupdate>` - Always-invisible field carries a comment - Inheriting QWeb templates
+
 ## Format
 
 To declare a record in XML, the **record** notation (using `<record>`) is recommended:

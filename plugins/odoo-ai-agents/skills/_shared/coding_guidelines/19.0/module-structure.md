@@ -2,6 +2,8 @@
 
 # Module structure
 
+**Contents:** Directories - File naming - Complete module tree
+
 > For modules developed by the community, it is strongly recommended to name your module with a prefix like your company name.
 
 ## Directories

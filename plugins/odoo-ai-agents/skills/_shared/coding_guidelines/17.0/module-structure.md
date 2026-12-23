@@ -2,6 +2,8 @@
 
 # Module Structure
 
+**Contents:** Warning: Community modules - Directories - File naming - Complete module tree example
+
 ## Warning: Community modules
 
 For modules developed by the community, it is strongly recommended to name your module with a
