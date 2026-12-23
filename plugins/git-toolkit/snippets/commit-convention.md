@@ -15,7 +15,7 @@ implementation (HOW).
   GOOD (WHAT/WHY): `fix: prevent crash when user has no email address`.
 - Imperative mood ("Add"/"Fix"/"Prevent", not "Added"/"Fixes"): the subject completes "If applied,
   this commit will ___".
-- Capitalize the first word of the description; no trailing period.
+- No trailing period. The case of the first word follows the detected standard's reference.
 - Blank line REQUIRED between subject and body. Body explains WHY, not HOW (the diff shows HOW).
 - A message and a pull request body describe the NET change against the base branch - what the
   code does once merged. Steps the branch took and later undid, review rounds and earlier attempts
@@ -112,8 +112,9 @@ overrides the convention you detected.
 ## C7 - Branch history: complete changes, no derivative commit
 
 The commits a branch adds over its base are the history its pull request shows. Each one states
-one business outcome and holds everything that outcome needs, so the list reads as the changes
-made and any one of them can be reverted alone. A commit that exists only to correct another
+one business outcome and holds everything that outcome needs - divided by unit only where the
+detected standard gives a commit one (ODOO: one module per commit) - so the list reads as the
+changes made and any one of them can be reverted alone. A commit that exists only to correct another
 commit of the same branch (a derivative commit) never stays in that history.
 
 - **A correction is folded into the commit it corrects.** Commit A fixes X and causes Y: the fix

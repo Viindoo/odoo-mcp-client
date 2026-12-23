@@ -86,8 +86,10 @@ change you ask to commit corrects or completes work already committed on the bra
 that commit introduced, a review or CI finding, a fix of a fix - say so (`corrects: <what>`): the
 agent folds it into that commit, pushes the rewritten branch again and returns `folded_into:`.
 Never ask for a separate fix commit; a fold is the expected result. A change that adds or removes
-a component is committed together with the edits it forces elsewhere. Only a local working branch
-that a later step of your workflow rewrites before its first push takes plain commits.
+a component is committed together with the edits it forces elsewhere. When the parts of a change
+in several modules or packages work only together, say so in the request: a standard that
+commits unit by unit otherwise splits it. Only a local working branch that a later step of your
+workflow rewrites before its first push takes plain commits.
 
 ## Out of scope - route elsewhere
 

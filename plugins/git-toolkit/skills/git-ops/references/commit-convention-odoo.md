@@ -1,90 +1,85 @@
 # Commit Convention - ODOO standard
 
-Loaded by `${CLAUDE_PLUGIN_ROOT}/snippets/commit-convention.md` when detection resolves to ODOO
-(history shows `[TAG] module:` subjects, or the repo has `__manifest__.py` files). The universal
-business-subject rule and the 50/72 limits in that snippet ALWAYS apply on top of this. Source:
-odoo.com git guidelines.
+Loaded by `${CLAUDE_PLUGIN_ROOT}/snippets/commit-convention.md` when detection resolves to ODOO;
+the rules of that snippet apply on top of this file. Source: the Odoo git guidelines
+(`content/contributing/development/git_guidelines.rst` of `odoo/documentation`), which hold for
+every Odoo series.
 
-## Subject format (mandatory)
+## Subject
 
 ```
-[TAG] module: short description
+[TAG] module: describe the change in a short sentence
 ```
 
-- Square-bracket TAG, no space inside the brackets.
-- `module` = technical name (`sale`, `account`, `fleet`), NOT a functional label.
-- Colon + single space after the module.
-- Description forms a valid sentence completing "if applied, this commit will <description>".
-  Sentence case; no trailing period; subject <= 50 ideal, 72 hard ceiling.
-- Multiple modules: `[TAG] sale, account: ...` or `[TAG] various: ...`. No module (infra/repo-wide):
-  omit it - `[TAG] description`.
+- `[TAG]` comes from the tables below, with no space inside the brackets.
+- `module` is the technical name (`sale`, `account`), never a functional label. Several modules
+  are listed (`sale, account:`) or written `various:`. A change of no module (repository-wide)
+  has none: `[TAG] description`.
+- The description starts lowercase, completes "if applied, this commit will ..." and carries the
+  reason of the change. A single word such as "bugfix" or "improvements" is not a subject.
 
-## TAG decision table
+## Tags
 
-| TAG | Use when |
+| Tag | Use for |
 |---|---|
-| `[FIX]` | bug fix (stable or dev branch) |
-| `[IMP]` | incremental improvement / feature work in dev (most common when no other tag fits) |
-| `[ADD]` | adding a new module |
-| `[UPG]` | upgrade of a module's code to a higher Odoo series (port + modernisation) |
-| `[MIG]` | adding database migration scripts (a `migrations/` folder) for a database migration project; never for a code upgrade |
-| `[REM]` | removing code/views/modules (dead-code removal) |
-| `[REF]` | refactor - heavy rewrite, behavior unchanged |
-| `[MOV]` | moving files (`git mv`) or code between files, NO content change |
-| `[REV]` | reverting a prior commit |
-| `[MERGE]` | merge commits; also forward-port of fixes |
-| `[CLA]` | Contributor License Agreement signing |
-| `[I18N]` | translation files (.po/.pot) |
-| `[REL]` | release commits |
-| `[PERF]` | performance patches |
+| `[FIX]` | a bug fix, in a stable branch or of a recent bug in the development branch |
+| `[REF]` | a refactoring: a feature heavily rewritten |
+| `[ADD]` | a new module |
+| `[REM]` | removing resources: dead code, views, modules |
+| `[REV]` | reverting a commit |
+| `[MOV]` | moving files, or code from one file to another; the moved content is unchanged, so git keeps its history |
+| `[REL]` | a release commit |
+| `[IMP]` | an improvement: the incremental change no other tag fits |
+| `[MERGE]` | a merge commit: a forward-port of fixes, or the main commit of a feature made of several commits |
+| `[CLA]` | signing the contributor license agreement |
+| `[I18N]` | translation files |
+| `[PERF]` | a performance patch |
 | `[CLN]` | code cleanup |
-| `[LINT]` | linting/formatting only |
+| `[LINT]` | a linting pass |
 
-Decision order: revert -> `[REV]`; move only -> `[MOV]`; translation -> `[I18N]`; new module ->
-`[ADD]`; removal -> `[REM]`; release -> `[REL]`; merge/fwd-port -> `[MERGE]`; series upgrade of a
-module -> `[UPG]`; database migration scripts -> `[MIG]`; cleanup -> `[CLN]`/`[LINT]`; perf ->
-`[PERF]`; bug fix -> `[FIX]`; behavior-preserving rewrite -> `[REF]`; everything else
-(feature/incremental) -> `[IMP]`.
+Two tags this toolkit adds to the guideline's list; where the repository's history tags these
+changes differently, follow the history:
 
-When the repo's history tags module ports with a different tag, follow the history (the convention
-is detected from it).
+| Tag | Use for |
+|---|---|
+| `[UPG]` | upgrading a module's code to a higher Odoo series |
+| `[MIG]` | database migration scripts (a `migrations/` folder), never a code upgrade |
 
-## Body: WHY, not HOW (mandatory)
+A change that fits several tags takes the first of: `[REV]`, `[MOV]`, `[I18N]`, `[ADD]`, `[REM]`,
+`[REL]`, `[MERGE]`, `[UPG]`, `[MIG]`, `[CLN]`, `[LINT]`, `[PERF]`, `[FIX]`, `[REF]`, `[IMP]`.
 
-Odoo rule, verbatim: "Spend a lot more time describing WHY the change is being done rather than WHAT
-is being changed. The diff shows the what. The why is crucial for future understanding." Body
-conveys the business problem, purpose, rationale, design decision - NOT method names or loop logic.
-A technical choice may be explained only to justify WHY that path was chosen.
+## One module per commit
 
-## References (end of body, after a blank line)
+A commit changes one module, so the history of a module reads alone and its change can be
+reverted alone. A request whose paths span several modules becomes one commit per module, the
+module the others depend on first, each with its own subject. It stays one commit, its modules
+listed in the subject, only when the request says the parts work only together or a part alone
+would leave the tree broken (a renamed symbol and its callers).
 
-```
-task-1234567       internal task number
-opw-123456         OPW support ticket
-Fixes #N           closes GitHub issue N
-closes odoo/odoo#N closes issue in another repo
-```
+## Body
 
-## Example (GOOD)
+Explain why the change is made: its purpose, the problem it solves. Name the part of the code it
+affects (module, library, transversal object). What changed is in the diff: describe it only
+where a technical choice was made, after the why, with the reason for that choice. "It was
+requested" is not a reason. A full paragraph is better than a terse line.
 
-```
-[FIX] sale: prevent confirm on expired pricelist
+## References
 
-Users could confirm sales orders referencing a pricelist past its
-end_date, silently applying stale prices - revenue leakage found in a
-post-period audit.
-
-task-2045123
-Fixes #12345
-```
-
-## Example (BAD)
+The last lines of the body, after a blank line:
 
 ```
-[IMP] sale: add check in _action_confirm
-
-Added a check in _action_confirm() iterating over order_line ids and
-calling pricelist._check_validity() for each before confirming.
+task-123      the task the change belongs to
+opw-123       the support ticket
+Fixes #123    closes that issue
+Closes #123   closes that pull request
 ```
 
-Bad: the body describes HOW (method, iteration) not WHY (the business harm prevented).
+## Example
+
+```
+[FIX] website: remove unused alert div, fixes look of input-group-btn
+
+Bootstrap's CSS depends on the input-group-btn element being the
+first/last child of its parent. This was not the case because of the
+invisible and useless alert.
+```
