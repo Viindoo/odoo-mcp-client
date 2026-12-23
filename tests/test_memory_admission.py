@@ -374,6 +374,10 @@ def test_a_cancelled_serve_stops_waiting_and_launches_nothing(world, host):
         host.memory(PLENTY)
         time.sleep(1)
         assert not _listeners(world), "memory is back and still nothing is launched"
+        # The signal goes when the cancelled call has unwound, which a loaded host delays.
+        deadline = time.monotonic() + 15
+        while list(ledger_dir.glob("cancelled-*")) and time.monotonic() < deadline:
+            time.sleep(0.2)
         assert not list(ledger_dir.glob("cancelled-*")), "the cancel signal is removed"
         assert _ok(c.call("lease_list", {})), "the server answers after the cancel"
 
