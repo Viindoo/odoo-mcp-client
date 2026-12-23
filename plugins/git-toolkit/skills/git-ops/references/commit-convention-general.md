@@ -38,9 +38,9 @@ Breaking change: append `!` after type/scope OR add a `BREAKING CHANGE:` footer 
 
 ## Subject rules
 
-Imperative mood, capitalized, no trailing period, business-subject (WHAT/WHY not HOW), subject soft
-50 / HARD 72, body wraps at 72, blank line before body - all per C1/C2 of
-`${CLAUDE_PLUGIN_ROOT}/snippets/commit-convention.md`.
+The description after `<type>:` starts lowercase; the classic form starts with a capital.
+Imperative mood, no trailing period, the business subject, the 50/72 limits and the blank line
+before the body: C1 and C2 of `${CLAUDE_PLUGIN_ROOT}/snippets/commit-convention.md`.
 
 ## Body
 
