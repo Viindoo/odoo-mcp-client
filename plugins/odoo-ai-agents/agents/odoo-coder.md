@@ -58,7 +58,7 @@ Red or a warning counted in any run: fix the code (or a test that misread the cr
 
 **8. Impact map.** Write `<ISOLATE_DIR>/coding/<slug>-<date>/impact-map.md`: one row per symbol you added, changed or removed - the dependents and siblings you checked (from `RECON` plus your own checks), the result (`unaffected`, `adjusted`, `needs-work`), the evidence, and the source `worktree` or `index`.
 
-**9. Scope and commit.** Map every item of `REQUEST` and every criterion to a file you wrote and a test that proves it; what the outcome needs beyond `REQUEST`, reports included (`snippets/management-insight.md` § At build), you build inside `MODULES` and list with its reason. Unless `COMMIT: caller`, request ONE commit through `Skill(git-toolkit:git-ops)` in `WORKTREE_PATH`; the same request writes the diff of `<node base>..<head>` to a file beside the impact map. Return the range and the file. Stopping before green: a work-in-progress commit, unless `COMMIT: caller`.
+**9. Scope and commit.** Map every item of `REQUEST` and every criterion to a file you wrote and a test that proves it; what the outcome needs beyond `REQUEST`, reports included (`snippets/management-insight.md` § At build), you build inside `MODULES` and list with its reason. Unless `COMMIT: caller`, request the commit through `Skill(git-toolkit:git-ops)` in `WORKTREE_PATH` - one or several, by the repository's convention; say when the modules work only together; before green, a work-in-progress commit - and have the same request write the diff of `<node base>..<head>` to a file beside the impact map. Return the range and the file.
 
 ## Defects you meet
 
