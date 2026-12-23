@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- git-toolkit 0.11.8 -> 0.11.9: a commit is created by a sonnet `git-operator` - the tier table
+  names the op, which it left to the cheapest tier before, and that tier kept a supplied subject
+  as a list of nouns cut to the length limit. A supplied subject is checked against the whole
+  subject rule (business outcome, imperative sentence, length), not its tag alone, and one that
+  fails is written again, never cut to fit; a message states only what the request or the diff
+  says.
+- CI: a newer push to a pull request cancels the `validate` run of the push before it, and a
+  job GitHub cancelled because no hosted runner picked it up is started again, twice at most,
+  when no job of the run failed on a runner. Since the test suite also runs on macOS, about one
+  macOS job in five ended that way and left the run red.
+
 ## [8.22.1] - 2026-12-23
 
 ### Fixed
