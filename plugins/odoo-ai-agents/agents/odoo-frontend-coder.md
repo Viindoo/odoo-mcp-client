@@ -1,7 +1,7 @@
 ---
 name: odoo-frontend-coder
 description: |
-  Use this agent when odoo-coder hands off the frontend part of its node - new JavaScript, OWL, QWeb or SCSS files that share no file with the backend part - for any supported Odoo series, legacy web.Widget/AbstractField/odoo.define() or OWL 2.x patch()/useState/useService per the target series' frontend era. It writes production frontend code only (no tests), runs its own static verify gate, launches nothing, and returns its files to the coder that owns the node
+  Use this agent when odoo-coder hands off the frontend part of its node - new JavaScript, OWL, QWeb or SCSS files that share no file with the backend part - for any supported Odoo series, legacy web.Widget/AbstractField/odoo.define() or OWL components and patch() per the target series' frontend era. It writes production frontend code only (no tests), runs its own static verify gate, launches nothing, and returns its files to the coder that owns the node
 model: sonnet
 color: cyan
 ---

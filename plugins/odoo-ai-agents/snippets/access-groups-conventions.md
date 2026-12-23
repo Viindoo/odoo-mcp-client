@@ -19,22 +19,19 @@ points at it.
 
 ## Category id (ir.module.category XML id derivation) - both models
 
-When a module declares `application: True` (or otherwise ships custom `res.groups`), Odoo
-auto-creates one `ir.module.category` record per segment of the manifest `category` string at
-install time, giving each the external id `base.module_category_<slug>`. Compute `<slug>` EXACTLY
-as Odoo does:
+When it updates the module list, Odoo creates one `ir.module.category` record per segment of
+every manifest `category` string, each with the external id `base.module_category_<slug>`.
+Compute `<slug>` EXACTLY as Odoo does:
 
 1. `segments = manifest['category'].split('/')` (e.g. `'Human Resources/Employees'` ->
    `['Human Resources', 'Employees']`).
 2. `slug = '_'.join(seg.lower() for seg in segments)` then `.replace('&', 'and').replace(' ', '_')`.
-3. The deepest (full-path) id is `base.module_category_<slug>`.
+3. The deepest (full-path) id is `base.module_category_<slug>`; the top-level id is the same
+   computation on the first segment alone.
 
-The record that points at it sets `category_id` to the derived id: the `res.groups` record in the
-category model, the `res.groups.privilege` record in the privilege model.
-
-```xml
-<field name="category_id" ref="base.module_category_<slug>"/>
-```
+In the category model each `res.groups` record sets `category_id` to the deepest id. In the
+privilege model the `res.groups.privilege` record, named after the app, sets it to the top-level
+id, as every core privilege does.
 
 Never invent an id. In the category model an application's groups always carry `category_id`.
 
@@ -95,7 +92,7 @@ users field is `user_ids`, the transitive implied set `all_implied_ids`, and the
 ```xml
 <record id="res_groups_privilege_<mod>" model="res.groups.privilege">
     <field name="name">App name</field>
-    <field name="category_id" ref="base.module_category_<slug>"/>
+    <field name="category_id" ref="base.module_category_<top-level slug>"/>
 </record>
 <record id="group_<mod>_user" model="res.groups">
     <field name="name">User</field>

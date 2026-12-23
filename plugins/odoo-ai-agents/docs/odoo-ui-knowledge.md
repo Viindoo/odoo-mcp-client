@@ -49,7 +49,7 @@ it tells you what to *expect*, never what actually rendered, so always confirm t
 **Determine the frontend era first** - Legacy AMD/Widget (no OWL default render path) = v8-v14;
 OWL era (some OWL version is the default component path) = v15+ (module-system boundary: see
 `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-era-boundaries.md` row 1; OWL library major version differs
-within the OWL era - v15 is still OWL 1.x, v16+ is OWL 2.x, see row 1b - but that finer split does
+within the OWL era - v15 is still OWL 1.x, v16-v19 OWL 2.x, v20+ OWL 3.x, see row 1b - but that finer split does
 not change which break-signal class applies here). Rate a legacy-era screen against the G8 Legacy
 class below rather than force-fitting an OWL-specific class (e.g. G5 OWL white-screen presumes an
 OWL render path that does not exist pre-v15).
@@ -154,7 +154,8 @@ divergent boundary here.
 |--------------|----------------|-------------|---------------------------|
 | v8-v14 | Legacy `odoo.define()` AMD (QWeb2) | Absent as the default rendering path | Render failures show as missing DOM nodes; check `field_registry` and template names. |
 | v15 | ES6 `/** @odoo-module **/` canonical; legacy AMD still loads via a compat shim (deprecated) | OWL 1.x (global `owl.*` namespace) - a transition release; do NOT apply OWL-2 idioms (2-arg `patch`, `@odoo/owl` import) | Reactivity via `owl.hooks.useState`; confirm era before diagnosing - see era-boundaries SSOT row 1b. |
-| v16+ | ES6 only; legacy AMD module system REMOVED | OWL 2.x (`@odoo/owl` import, class-level `patch(Class, …)`) | `odoo.define` removed; registries via `registry.category(...)`; class-level patches. Confirmed through v19; verify new majors via OSM. |
+| v16-v19 | ES6 only; legacy AMD module system REMOVED | OWL 2.x (`@odoo/owl` import, class-level `patch(Class, …)`) | `odoo.define` removed; registries via `registry.category(...)`; class-level patches. |
+| v20+ | ES6 only | OWL 3.x (props through `useProps`, `signal`/`proxy` state) | A component in the OWL 2 form fails when constructed (`static props` throws, `useState` is not exported): the console names it. A template reaches component members through `this.`; a bare name renders empty. Verify new majors via OSM. |
 
 A render-then-error symptom and an empty-render symptom have different root causes - confirm which
 via a DOM snapshot before attributing the cause to JS.

@@ -49,7 +49,7 @@ t-set-slot=["\']body["\']|BLOCK|class-6: t-set-slot="body" is invalid under <Dia
 # WARN: useService("ui") without a useState() wrapper makes the result non-reactive.
 # This is intentional in v19 (service is reactive() itself), so only warn.
 # Pattern: useService followed by ("ui") with no `useState` wrapping on the same expression.
-useService[(]["\']ui["\'][)]|WARN|class-2: useService("ui") should be wrapped in useState() for reactive updates (v16-18). In v19 the service is already reactive - suppress if targeting v19 only. See OWL pitfall catalogue §2.
+useService[(]["\']ui["\'][)]|WARN|class-2: useService("ui") should be wrapped in useState() for reactive updates (v16-18). From v19 the service is already reactive: no wrapper there. See OWL pitfall catalogue §2.
 
 # ---  Class 4 - Sass functions inside calc() without #{} interpolation  ---
 # WARN: `calc(` containing `map-get(` or `min(` without LibSass #{} interpolation.

@@ -26,7 +26,7 @@ a directory are in this directory; snippet paths are under `${CLAUDE_PLUGIN_ROOT
 | `ir.model.access.csv`, an `ir.rule` record, a group | module-structure.md § File naming; xml.md § XML IDs and naming; `access-groups-conventions.md`; `odoo-version-pivots.md` § Python ORM - ACL, § Access groups |
 | `__manifest__.py`, a new module tree | module-structure.md; `new-module-manifest.md`; `odoo-version-pivots.md` § Manifest |
 | A `_()` call or a `.po` entry | python.md § Use translation method correctly, § Terminology consistency; `odoo-version-pivots.md` § gettext placeholders |
-| `.js`, an OWL template, an asset bundle entry | javascript.md; `../javascript-coding-guidelines.md`; `odoo-version-pivots.md` § JavaScript; `odoo-ui-contract.md` |
+| `.js`, an OWL template, an asset bundle entry | javascript.md; `../javascript-coding-guidelines.md`; `../../odoo-frontend-fidelity.md` § Era 1; `odoo-version-pivots.md` § JavaScript; `odoo-ui-contract.md` |
 | `.scss` | scss.md; `odoo-ui-contract.md` |
 | A test (`tests/*.py`, `static/tests/*`, a tour) | tests.md; `test-expected-log-contract.md`; the row of the language the test is written in |
 | Any comment or docstring, in every row above | `code-comment-contract.md` (it governs over the "document your code" line of python.md) |

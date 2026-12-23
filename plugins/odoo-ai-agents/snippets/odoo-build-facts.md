@@ -49,11 +49,10 @@ demo proves the `demo/` XML installs; the suite proves the code works. Where the
 demo, never test on a database holding demo (a handle whose `demo` is `true`, an acceptance or
 documentation instance): test on a fresh lease.
 
-> **A v19+ automation-test build carries NO demo data, and the test suite must not want any.** Demo
-> records are absent there, so a test that reads one fails. Every durable test authored for a v19+
-> target - Python `TransactionCase` / `HttpCase`, Python tour, JS tour - MUST create its own records
-> in `setUpClass` / `setUp` and MUST NOT reference a demo record by xmlid or by name. This holds even
-> when the test was authored while driving a demo-carrying acceptance instance: the file it leaves
+> **A v19+ automation-test build carries NO demo data, and the test suite must not want any.** Every
+> durable test authored for a v19+ target MUST create its own records in `setUpClass` / `setUp`
+> and MUST NOT reference a demo record. This holds even
+> for a test authored while driving a demo-carrying acceptance instance: the file it leaves
 > behind runs demo-less in the gate.
 
 ### Test run on an existing database - `-i` vs `-u`
@@ -61,7 +60,7 @@ documentation instance): test on a fresh lease.
 | Database state | Test build (`instance_build` op `test`) | Series |
 |---|---|---|
 | Scope modules NOT installed yet (a new database) | `test_mode` `fresh` (`-i`) | every series |
-| Scope modules ALREADY installed | `test_mode` `reuse` (`-u`) for a re-run of the scope's own tests. A suite that gates builds a new database (`fresh`): an install-time test of an updated module runs before the modules loaded after it are back in the registry, so a required column one of them added makes its inserts fail spuriously | every series; from v19 `-i` skips an installed module and runs none of its tests |
+| Scope modules ALREADY installed | `test_mode` `reuse` (`-u`) for a re-run of the scope's own tests. A suite that gates builds a new database (`fresh`): an install-time test of an updated module runs before the modules loaded after it are back in the registry, so a required column one of them added makes its inserts fail spuriously. A module's tests load only in a build that installs or updates it: a `reuse` run that leaves `web` out runs no JS unit suite (each is a test of `web`) | every series; from v19 `-i` skips an installed module and runs none of its tests |
 
 ## Framework-validation test classes (named in `--test-tags` beside module tags)
 

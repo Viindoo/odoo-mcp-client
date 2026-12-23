@@ -19,7 +19,8 @@ a directory are in this directory; snippet paths are under `${CLAUDE_PLUGIN_ROOT
 
 This series differs from earlier ones where memory is most often wrong - access rights and record
 rules are one model, a test class runs after all modules are installed unless it says otherwise,
-a binary field returns an object. The rows name where each is stated.
+a binary field returns an object, a component is written for OWL 3. The rows name where each is
+stated.
 
 | File you will write | Read first |
 |---|---|
@@ -31,7 +32,7 @@ a binary field returns an object. The rows name where each is stated.
 | `__manifest__.py`, a new module tree | module-structure.md; `new-module-manifest.md`; `odoo-version-pivots.md` § Manifest |
 | A `populate/` blueprint or generator | module-structure.md § File naming; the populate page of the developer reference (`../INDEX.md` § Developer reference of the series) |
 | A `_()` call or a `.po` entry | python.md § Use translation method correctly, § Terminology consistency; `odoo-version-pivots.md` § gettext placeholders |
-| `.js`, an OWL template, an asset bundle entry | javascript.md; `../javascript-coding-guidelines.md`; `odoo-version-pivots.md` § JavaScript; `odoo-ui-contract.md` |
+| `.js`, an OWL template, an asset bundle entry | javascript.md; `../javascript-coding-guidelines.md`; `../../odoo-frontend-fidelity.md` § Era 4; `odoo-version-pivots.md` § JavaScript; `odoo-ui-contract.md` |
 | `.scss` | scss.md; `odoo-ui-contract.md` |
 | A test (`tests/*.py`, `static/tests/*`, a tour) | tests.md; `test-expected-log-contract.md`; the row of the language the test is written in |
 | Any comment or docstring, in every row above | `code-comment-contract.md` (it governs over the "document your code" line of python.md) |

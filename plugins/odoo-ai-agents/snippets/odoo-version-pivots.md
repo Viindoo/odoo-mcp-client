@@ -40,7 +40,7 @@ Which model a group hangs on, and how to declare it: `access-groups-conventions.
 | Cycle check | `_has_cycle(field)` | v18 | `_check_recursion(field)` = alias |
 | Model backed by a query | `_table_sql()` returning `SQL` | v20 | `_table_query` **REMOVED v20**: ignored, and `test_lint` fails it |
 | Aggregation | `_read_group` in backend code, `formatted_read_group` for a formatted result | v19 | the dict-returning `read_group(domain, fields, groupby)` deprecated v19; **from v20 `read_group` is another method**, returning tuples |
-| Binary field value | a `BinaryValue` (`odoo.tools.binary`) that carries its own `filename`; write a `BinaryValue` such as `BinaryBytes(data, filename=...)`, or a base64 `str`; plain `bytes` raises, except on `raw` | v20 | base64 `bytes` and a companion filename field; `ir.attachment.datas` **REMOVED v20**: `raw` takes a `BinaryValue` or `bytes` |
+| Binary field value | a `BinaryValue` (`odoo.tools.binary`) that carries its own `filename`; write a `BinaryValue` such as `BinaryBytes(data, filename=...)`, a base64 `str`, or a dict `{'filename', 'content'}` (`content` either of the two); plain `bytes` raises, except on `raw` | v20 | base64 `bytes` and a companion filename field; `ir.attachment.datas` **REMOVED v20**: `raw` takes a `BinaryValue` or `bytes` |
 | System parameter | typed `get_str` / `get_int` / `get_float` / `get_bool` and `set_*` on `ir.config_parameter` | v20 | `get_param` / `set_param` **REMOVED v20** |
 | Current website in model code | `self.env.website` (may be empty) | v20 | `request.website`, `website.get_current_website()` **REMOVED v20** |
 | Domain building | `odoo.fields.Domain` | v19 | `odoo.osv.expression` deprecated v19, **REMOVED v20** |
@@ -97,6 +97,7 @@ Which model a group hangs on, and how to declare it: `access-groups-conventions.
 |---|---|---|---|
 | OWL experimental | OWL 1.x alongside `web.Widget` | v14 | pre-v14: `web.Widget` only |
 | OWL becomes primary for views | OWL 2.x - `Component`, `useState`, `useService`, `registry.category('fields')` | v16 | from v16 form/list/kanban/fields use `Component`; `AbstractField`/`web.field_registry` → `registry.category('fields')`; legacy `web.Widget` no longer used in core views (class lingers, declining v16→v18) |
+| OWL 3 | props through `useProps`, `proxy`/`signal` state, component members through `this.` in templates, `t-call-slot`: `skills/_shared/odoo-frontend-fidelity.md` § Era 4 | v20 | the OWL 2 forms: `static props` throws, `useState` and `useRef` are not exported, a bare template name and `t-slot` resolve to nothing |
 | JS module header | `/** @odoo-module **/` | v15 | Mandatory v15-v17; auto-detected (can omit) **from v18**; `/** @odoo-module ignore **/` to opt out |
 | Legacy AMD define | `odoo.define(name, fn)` | v9 | Shim-only (compatibility layer) from v17; do NOT write new `odoo.define` code |
 | Test framework | `@odoo/hoot` | v18 | QUnit → Hoot from v18 (Hoot primary; QUnit still present at v18 and v19, gone at v20; last 100%-QUnit is v17) |

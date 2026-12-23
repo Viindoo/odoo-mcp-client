@@ -44,11 +44,12 @@ manifest entry. A QUnit test ported from an older series is rewritten as a Hoot 
 
 > Plugin rule (not in the upstream text):
 
-- No per-module JS runner exists: a module's JS unit tests run inside `web`'s suite classes, which
-  run the JS tests of every installed module; read the module's own failures from the log. When JS
-  unit tests are in scope, tag both `/web:WebSuite.test_unit_desktop` and
-  `/web:MobileWebSuite.test_unit_mobile`: green on one proves nothing about the other. The mobile
-  suite runs at `375x667` with touch emulation.
+- A module's JS unit tests run inside two suite classes of `web`, `WebSuite` (desktop) and
+  `MobileWebSuite` (`375x667` with touch emulation), and each takes its modules from the test
+  tags: the module's own tag (`/<module>`) runs both suites on that module's tests only. A tag
+  whose module part is `web` runs the tests of `web`, not the module's. Green on one suite proves
+  nothing about the other. The suites are tests of `web`, so they run on a new database
+  (`odoo-build-facts.md` § Test run on an existing database).
 - A test titled for a device condition establishes that condition itself (`mockTouch(true)` or
   `mockTouch(false)`).
 
