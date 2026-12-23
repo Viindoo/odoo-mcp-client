@@ -13,11 +13,12 @@ First match wins.
 |---|---|---|---|
 | 1 | Launching `git-pipeline-lead` - the caller decides before launch, the lead never picks its own tier. A sonnet lead that returns BLOCKED at P3 is re-launched once at opus | `git-pipeline-lead` | opus for a port across major versions (its P3 strategy is the hard part), else sonnet |
 | 2 | Destructive history rewrite (interactive rebase, squash, split, amend, reset, filter-repo, force-with-lease push), or any integration that is resolving conflicts | `git-operator` | sonnet |
-| 3 | Bounded conflict-free integration (fetch, branch, tag, worktree, non-force push, clean cherry-pick or merge); a conflict mid-op means re-dispatch at sonnet | `git-operator` | haiku |
-| 4 | Read-only no-loss verify (tree identity, range-diff) that gates an irreversible step | `git-surveyor` | sonnet |
-| 5 | Other read-only git cognition: enumerate, map, analyze a diff, assess conflict, risk or intent | `git-surveyor` | haiku |
-| 6 | GitHub API op that judges correctness (review a PR diff and post findings) | `github-operator` | sonnet |
-| 7 | Other GitHub API op (read, list, issue triage, CI status, create PR, release or tag, fork) | `github-operator` | haiku |
+| 3 | Creating a commit: its message is written, or a supplied one judged, against the commit convention | `git-operator` | sonnet |
+| 4 | Bounded conflict-free integration (fetch, branch, tag, worktree, non-force push, clean cherry-pick or merge); a conflict mid-op means re-dispatch at sonnet | `git-operator` | haiku |
+| 5 | Read-only no-loss verify (tree identity, range-diff) that gates an irreversible step | `git-surveyor` | sonnet |
+| 6 | Other read-only git cognition: enumerate, map, analyze a diff, assess conflict, risk or intent | `git-surveyor` | haiku |
+| 7 | GitHub API op that judges correctness (review a PR diff and post findings) | `github-operator` | sonnet |
+| 8 | Other GitHub API op (read, list, issue triage, CI status, create PR, release or tag, fork) | `github-operator` | haiku |
 
 The caller passes the tier as the launch's `model` parameter. It outranks the agent's frontmatter
 `model:`, the `CLAUDE_CODE_SUBAGENT_MODEL` environment variable and the calling context's model, so
