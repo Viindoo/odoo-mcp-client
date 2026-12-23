@@ -20,6 +20,8 @@ implementation (HOW).
 - A message and a pull request body describe the NET change against the base branch - what the
   code does once merged. Steps the branch took and later undid, review rounds and earlier attempts
   are not part of it.
+- A message states only what the request or the diff says. A name, a value, a state or a behaviour
+  that neither gives is left out, never recalled or guessed.
 
 ## C2 - Length limits
 
@@ -75,10 +77,9 @@ amend it before you report. When required for an existing range: `git rebase --s
 Write the message with the `Write` tool into a file beside the findings file:
 
 ```
-<type/tag>: business-outcome subject (<= 72 chars)
+<type/tag>: business-outcome subject
 
 Body paragraph: WHY this change, the business problem it solves.
-Wrap at 72 chars.
 
 Closes #N
 ```
@@ -97,12 +98,13 @@ A one-line message may go in with `-m "<subject>"` instead.
 A caller may hand you a `commit-msg`. It is a proposal, not an instruction. Before any `git commit`:
 
 1. Detect the repo's convention (C3).
-2. Match the supplied subject against that standard's grammar. A tag or type the detected
-   standard's table does not list, including a near spelling, is a mismatch: rewrite it to the
-   table's tag and report it.
-3. Match -> use it. Mismatch -> REWRITE the subject into the detected standard from the caller's
+2. Check the supplied subject against that standard's grammar and against C1 and C2. A tag or
+   type the detected standard's table does not list, including a near spelling, fails the grammar:
+   rewrite it to the table's tag. A supplied body is checked against C1 the same way.
+3. Passes -> use it. Fails -> REWRITE the subject into the detected standard from the caller's
    stated files + business outcome, and report it in `message_rewritten:` beside
-   `commit_subject:`; never rewrite silently.
+   `commit_subject:`; never rewrite silently. A subject that is too long or is not an imperative
+   sentence is written again, never cut to fit.
 4. Neither a conforming message NOR a business outcome to rewrite from -> STOP:
    `NEEDS_CONTEXT(business-outcome)`.
 
