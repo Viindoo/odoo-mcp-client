@@ -395,6 +395,36 @@ def model_context(out: dict | None, event: str) -> str:
     return hso.get("additionalContext", "")
 
 
+# The harness writes a tool's structured result (`toolUseResult`) as an object for some tools and as
+# a string, a number, an array or null for others (the result of an Agent call the harness cancelled
+# is a plain string). One such record in the transcript must cost only itself: it never hides what
+# the other records establish.
+ODD_STRUCTURED_RESULTS = {
+    "a string": "This call has not run, because a message for you came first.",
+    "null": None,
+    "a number": 7,
+    "an array": [{"type": "text", "text": "x"}, "y"],
+    "a boolean": True,
+}
+# Whole records whose structured fields are not objects. Each carries the literal keys the hooks'
+# transcript queries select lines by (a lease_token field, a message origin and kind), so every
+# query reads it.
+_ODD_QUERY_KEYS = {"lease_token": 0, "probe": {"kind": "peer", "origin": 0}}
+ODD_RECORDS = {
+    shape: {**rec, **_ODD_QUERY_KEYS} for shape, rec in {
+        "a message that is a string": {"type": "user", "message": "text"},
+        "a message that is a number": {"type": "user", "message": 7},
+        "an origin that is a string": {"type": "user", "origin": "x",
+                                       "message": {"role": "user", "content": "x"}},
+        "an attachment that is a string": {"type": "attachment", "attachment": "x"},
+        "an origin and an attachment that are not objects": {"type": "attachment",
+                                                              "origin": ["x"], "attachment": 3},
+        "a content list holding non-blocks": {"type": "user", "message": {
+            "role": "user", "content": ["bare", 3, None, ["x"]]}},
+    }.items()
+}
+
+
 def handback_records(message: str, *, tid: str = "toolu_hb",
                      outcome: dict | None = None, denied: bool = False) -> list[str]:
     """A SubagentHandback call and the harness's answer as two transcript records: delivered (the
