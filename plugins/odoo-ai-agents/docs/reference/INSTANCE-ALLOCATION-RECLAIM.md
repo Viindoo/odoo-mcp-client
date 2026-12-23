@@ -152,7 +152,7 @@ former ports back when they are free; otherwise it is parked without ports and c
 The run that comes back gets the instance without a rebuild: `lease_find` (state `parked`, its
 `run_id`), `lease_adopt`, `instance_serve`. Parked leases keep their ports: a pool held by the
 parked leases of abandoned runs refuses `lease_acquire` with `PORT_POOL_EXHAUSTED` until those
-budgets lapse or a human releases them (`allocator.py release --force`). A parked lease's full token is shown only to its own run (`lease_find`,
+budgets lapse, a human releases them (`allocator.py release --force`) or the operator raises the row's `port_pool_size`. A parked lease's full token is shown only to its own run (`lease_find`,
 `lease_list`).
 
 ### 7.3 Two-phase reclamation and the `reclaiming` marker

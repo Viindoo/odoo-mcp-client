@@ -431,7 +431,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import instances_io  # noqa: E402  (sibling lib; resolves via the path insert above)
 import session_anchor  # noqa: E402  (sibling lib; process identity + session anchor)
 
-DEFAULT_POOL_SIZE = 10
+# Ports of a catalog row that declares no `port_pool_size`. The registry is
+# machine-wide, so every session on the machine draws on the same range, and a
+# reserved lease keeps its port while nothing listens on it. `_pick_ports` skips
+# a port that is leased, declared by a catalog row or not bindable, so ranges of
+# neighbouring rows may overlap.
+DEFAULT_POOL_SIZE = 100
 # After acquire's capacity reclaim STOPPED a server holding this pool, the freed
 # ports are re-picked every PORT_RETRY_INTERVAL_S for up to PORT_FREE_WAIT_S
 # before the pool is reported exhausted: a server that was just SIGTERMed/KILLed
@@ -3041,7 +3046,10 @@ ERROR_CODES = {
                            "remedy": "retry later, use --mode ephemeral, or ask its owner to "
                                      "release it"},
     "PORT_POOL_EXHAUSTED": {"rc": 4, "summary": "no free port in the instance's pool",
-                            "remedy": "release or park a lease you own; see `holders`",
+                            "remedy": "release or park a lease you own; see `holders`. "
+                                      "Holders of other runs: their owner releases them, "
+                                      "or the operator widens the pool (port_pool_size on "
+                                      "the instance's catalog row)",
                             # A refinement `_fail(..., reason=)` reports as
                             # fields.reason + fields.remedy: same code and exit,
                             # different cause and fix.
@@ -3674,11 +3682,10 @@ def cmd_acquire(opts):
     size = int(inst.get("port_pool_size", DEFAULT_POOL_SIZE))
     prefix = inst.get("db_name_prefix", inst.get("db_name", "odoo"))
 
-    # Pool-boundary off-by-one fix: reserve EVERY catalog-declared http_port,
-    # not just the acquiring instance's own. Declared ports step by 10
-    # (40-instance-profile.sh) while a pool spans DEFAULT_POOL_SIZE=10 ports
-    # starting at declared+1, so instance-0's pool would otherwise end AT
-    # instance-1's declared port (e.g. 8079) and could hand it out. catalog_items
+    # Reserve EVERY catalog-declared http_port, not just the acquiring
+    # instance's own: a pool starts at declared+1 and spans more ports than
+    # separate two declared ports, so it contains the declared port of the
+    # rows that follow and could otherwise hand one out. catalog_items
     # was already loaded via load_instances() in _resolve_instance() ABOVE this
     # point - i.e. before the `with _locked()` critical section below - so this
     # reserves the whole catalog with no new lock and no deadlock risk.

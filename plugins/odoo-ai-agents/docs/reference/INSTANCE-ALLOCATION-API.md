@@ -158,7 +158,7 @@ Every non-zero exit names one code with one exit code. Remedies are the CLI's; t
 | `SHARED_NOT_PARKABLE` | 3 | a shared lease cannot be parked | leave it for its readers; gc reclaims it once its server is gone |
 | `NOT_PARKED` | 3 | the lease is not parked and no live server holds it | bind the pid instead |
 | `ANCHOR_ALIVE` | 3 | that session anchor is still alive | wait for the session to end, or pass `--force` deliberately |
-| `PORT_POOL_EXHAUSTED` | 4 | no free port in the instance's pool | release or park a lease you own; see `holders`. `fields.reason` `ports-busy-outside-registry` (no lease holds one): retry shortly, find the listener, or widen the pool |
+| `PORT_POOL_EXHAUSTED` | 4 | no free port in the instance's pool | release or park a lease you own; see `holders`. Holders of other runs: their owner releases them, or the operator raises `port_pool_size` on the catalog row. `fields.reason` `ports-busy-outside-registry` (no lease holds one): retry shortly, find the listener, or widen the pool |
 | `NOT_RUNNING` | 4 | the lease is already parked, or orphaned with no server | resume it by serving it, or release the lease |
 | `WRONG_HOST` | 4 | the lease was recorded on another host | operate on it from the host that holds it |
 | `PID_NOT_ALIVE` | 4 | the named pid is not a live process here | pass the pid of the server you launched |

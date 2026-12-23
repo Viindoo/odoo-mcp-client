@@ -277,13 +277,30 @@ def test_concurrent_pooled_acquires_never_collide_with_declared_port(tmp_path):
     )
 
 
+def test_a_row_without_a_pool_size_serves_a_dozen_leases_held_at_once(tmp_path):
+    """The registry is machine-wide: every session on the machine draws on the
+    same row's pool, and a lease keeps its port until it is released. A row that
+    declares no port_pool_size must still serve a dozen leases held at once."""
+    home = tmp_path / "home"
+    home.mkdir()
+    toml = tmp_path / "instances.toml"
+    toml.write_text(INSTANCES_TOML_LEGACY, encoding="utf-8")
+    env = _env(home, toml)
+    ports = []
+    for i in range(12):
+        p = _run(env, "acquire", "--series", "16.0", "--mode", "ephemeral",
+                 "--no-create", "--ports", "1", "--run-id", f"run-{i}")
+        assert p.returncode == 0, f"lease {i + 1} of 12 was refused: {p.stderr}"
+        ports.extend(_parse_alloc(p.stdout)["ALLOC_PORTS"])
+    assert len(set(ports)) == 12, f"every held lease needs a port of its own; got {ports}"
+    assert 8069 not in ports
+
+
 # --------------------------------------------------------------------------- #
 # P2 boundary off-by-one fix (49-solution-final.md §2.3): a pooled port must
-# never be handed out to instance-0 when it is instance-1's DECLARED boundary
-# port, even though it falls inside instance-0's naive pool range. Declared
-# ports step by 10 (40-instance-profile.sh) while DEFAULT_POOL_SIZE=10, so
-# instance-0's pool [8070, 8080) naturally reaches 8079 == instance-1's
-# declared port.
+# never be handed out to instance-0 when it is instance-1's DECLARED port,
+# even though it falls inside instance-0's pool range: instance-0's pool
+# [8070, 8080) contains 8079 == instance-1's declared port.
 # --------------------------------------------------------------------------- #
 INSTANCES_TOML_TWO_INSTANCES_BOUNDARY = """\
 [[instance]]
@@ -291,6 +308,7 @@ series = "17.0"
 addons_path = ["/srv/odoo/addons-a"]
 run_mode = "source"
 http_port = 8069
+port_pool_size = 10
 db_name = "odoo_17_0_a"
 db_name_prefix = "odoo_17_0_a"
 db_host = "localhost"
@@ -309,9 +327,9 @@ db_user = "odoo"
 
 
 def test_maxed_out_pool_never_hands_out_a_sibling_instances_declared_port(tmp_path):
-    """Two catalog instances declared 8069/8079 (10-apart; no http_port_base/
-    port_pool_size overrides, so the pool derives from http_port+1..+10 = the
-    naive [8070, 8080) range). Maxing out instance-0's pool must NEVER hand out
+    """Two catalog instances declared 8069/8079 (10-apart; no http_port_base,
+    so instance-0's pool of 10 derives from http_port+1 = the naive
+    [8070, 8080) range). Maxing out instance-0's pool must NEVER hand out
     8079 - instance-1's declared http_port - even though it falls inside
     instance-0's naive pool range.
 
@@ -326,7 +344,7 @@ def test_maxed_out_pool_never_hands_out_a_sibling_instances_declared_port(tmp_pa
     toml.write_text(INSTANCES_TOML_TWO_INSTANCES_BOUNDARY, encoding="utf-8")
     env = _env(home, toml)
 
-    # Instance-0's naive pool is [8070, 8080) (DEFAULT_POOL_SIZE=10,
+    # Instance-0's naive pool is [8070, 8080) (port_pool_size=10,
     # base=declared_port+1). Drain it one port at a time until exhausted,
     # recording every port actually handed out.
     handed_out = []
