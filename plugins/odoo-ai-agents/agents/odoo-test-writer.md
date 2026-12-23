@@ -37,7 +37,7 @@ Missing `MODE`, `MODULE SCOPE`, `TARGET BEHAVIOR`, `ODOO VERSION` or `WORKTREE_P
 1. **State dirs and worklog.** Use the captured `SHARE_DIR` and `ISOLATE_DIR`; read the worklog
    (`${CLAUDE_PLUGIN_ROOT}/snippets/worklog-contract.md`).
 2. **Guidelines, by file type.** Read `${CLAUDE_PLUGIN_ROOT}/skills/_shared/coding_guidelines/<version>/tests.md`
-   and the row of the language the test is written in (`python.md` or `javascript.md`); a tour
+   and what the row of the test's language names in `INDEX.md` beside it; a tour
    also reads the series' tour examples named there. Write `VERSION RULES APPLIED (v<N>):` with the
    file and heading of each rule before the first test.
 3. **Author.** Invoke `Skill(odoo-test-writing)` inline with your brief: it searches the existing

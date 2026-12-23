@@ -1,7 +1,7 @@
 ---
 name: odoo-backend-debugger
 description: |
-  Use this agent when the main agent needs to diagnose a Python/ORM/server-side Odoo runtime failure to a PROVEN root cause - data-state bugs, Expected singleton, AccessError (ir.model.access vs ir.rule), compute/onchange/constraint/ORM-hook-order bugs, tracebacks, module-load/migration/ParseError. OSM-only (no browser). Diagnosis + fix location only; does NOT write the fix
+  Use this agent when the main agent needs to diagnose a Python/ORM/server-side Odoo runtime failure to a PROVEN root cause - data-state bugs, Expected singleton, AccessError (missing grant vs record rule), compute/onchange/constraint/ORM-hook-order bugs, tracebacks, module-load/migration/ParseError. OSM-only (no browser). Diagnosis + fix location only; does NOT write the fix
 model: sonnet
 effort: high
 color: yellow
@@ -56,8 +56,8 @@ OSM unreachable: `${CLAUDE_PLUGIN_ROOT}/snippets/disk-fallback-protocol.md`.
 
 By layer:
 
-- **AccessError.** Model access (`ir.model.access`: the group's CRUD rights) and a record rule
-  (`ir.rule`: a domain too narrow) have different fix locations; settle which before you
+- **AccessError.** A missing grant (no access row gives the user's groups the operation) and a
+  record rule (a domain too narrow) have different fix locations; settle which before you
   hypothesize. `sudo()` is a diagnostic toggle, never the fix.
 - **Expected singleton.** The frame that raises names the access; the fix is a loop or
   `ensure_one()`.

@@ -61,6 +61,8 @@ def hits(unit: str) -> list[str]:
         "The chatter element changed at 18.0.",
         "Keep the legacy widget path through 14.0 and switch after.",
         "Available from 15.0 onward.",
+        "The widget was renamed at 20.0.",
+        "Keep the shim through 31.0 and drop it after.",
     ],
 )
 def test_a_bare_series_in_prose_is_a_claim(unit):
@@ -68,6 +70,12 @@ def test_a_bare_series_in_prose_is_a_claim(unit):
 
     This is how an author writes it by hand, so it is the spelling the rule most needs to read."""
     assert hits(unit), f"bare series went undetected in: {unit!r}"
+
+
+@pytest.mark.parametrize("unit", ["The helper is named standard_viindoo_20 in the catalog.", "Use the odoo_31 prefix."])
+def test_a_series_suffixed_identifier_above_19_is_a_claim(unit):
+    """The `name_<major>` form reads every two-digit major, not a fixed upper bound."""
+    assert hits(unit), f"series-suffixed identifier went undetected in: {unit!r}"
 
 
 @pytest.mark.parametrize("unit", ["Odoo 17 renamed the tag.", "The tag changed at v18.", "Use version 15 semantics."])
@@ -84,6 +92,8 @@ def test_the_prefixed_spellings_still_fire(unit):
         "Read `${CLAUDE_PLUGIN_ROOT}/skills/_shared/coding_guidelines/17.0/naming.md` for the rules.",
         "Consult `17.0/python.md`, never memory.",
         "The per-version index lives at coding_guidelines/18.0/INDEX.md.",
+        "Read `${CLAUDE_PLUGIN_ROOT}/skills/_shared/coding_guidelines/20.0/naming.md` first.",
+        "Consult `31.0/python.md`, never memory.",
     ],
 )
 def test_a_series_inside_a_file_path_is_not_a_claim(unit):
@@ -97,6 +107,7 @@ def test_a_series_inside_a_file_path_is_not_a_claim(unit):
     [
         "Manifest `version` for the upgrade convention is the series-prefixed `17.0.1.0.0` form.",
         "Never write `18.0.1.0.0` as a scaffold default.",
+        "The scaffold default `20.0.1.0.0` carries the series prefix.",
     ],
 )
 def test_a_manifest_version_value_is_not_a_series_claim(unit):

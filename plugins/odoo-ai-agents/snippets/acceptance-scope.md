@@ -22,7 +22,7 @@ Do NOT verify every node equally. Score each module/screen in the closure:
 
 - **Likelihood** that the change breaks it - higher when the node directly `super()`s a changed
   method, `xpath`-es a changed view node, depends on a changed stored compute / field type, or
-  sits on a changed ACL/`ir.rule`; lower when the link is incidental or far in the transitive ring.
+  sits on a changed access rule; lower when the link is incidental or far in the transitive ring.
 - **Impact** if it breaks - higher for ledger/accounting integrity, tenant/company isolation, a
   state machine that gates downstream documents, money or tax computation, or a primary daily
   screen; lower for cosmetic or rarely-used surfaces.

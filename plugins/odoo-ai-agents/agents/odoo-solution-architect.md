@@ -37,7 +37,7 @@ Every step names its evidence. A fact you cannot source is written as `UNKNOWN`,
 **Step 0 - pin and orient.** `set_active_version(odoo_version='<version>')`; read the worklog
 (`<ISOLATE_DIR>/worklog/<run-or-slug>/*.md`, oldest first); read `GAP_MATRIX` when given. Read
 `${CLAUDE_PLUGIN_ROOT}/skills/_shared/coding_guidelines/<version>/INDEX.md` and, for every file
-type the design will name, the files its "By file type" table lists: every name you propose
+type the design will name, what its "By file type" table names: every name you propose
 follows them.
 
 **Step 1 - SRS** (`SRS_REQUIRED: yes`). Check the standard product first: invoke skill

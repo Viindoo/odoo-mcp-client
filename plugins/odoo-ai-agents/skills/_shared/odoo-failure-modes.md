@@ -58,7 +58,7 @@ Tools: `model_inspect`, `resolve_orm_chain`, `find_override_point`, `lookup_core
 
 | Symptom | Likely root cause | Localize with |
 |---|---|---|
-| `AccessError` on read/write | distinguish `ir.model.access` (CRUD per model/group) vs `ir.rule` (record-rule domain) | `model_inspect`; reproduce as the failing group; toggle with `sudo()` to confirm it is access (diagnose only, never fix-by-sudo) |
+| `AccessError` on read/write | distinguish a missing grant from a record rule that excludes the record | `model_inspect`; reproduce as the failing group; toggle with `sudo()` to confirm it is access (diagnose only, never fix-by-sudo) |
 | Unexpected data visible/hidden | record rule domain too broad/narrow; missing company rule | inspect the rule's domain; `validate_domain` |
 | Deep-dive for vulnerabilities (injection, XSS in QWeb, unsafe eval) | hand to `odoo-security-audit` (reactive mode) | - |
 | Duplicating a record raises `AccessError` for users outside a group | a copyable stored field carries `groups=`: `copy_data` reads every copyable field as the current user | restrict in the view and in `create`/`write` instead, or set `copy=False` on the field; run the core suites that duplicate the model |

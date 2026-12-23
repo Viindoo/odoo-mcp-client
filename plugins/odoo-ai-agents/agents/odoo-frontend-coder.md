@@ -48,7 +48,7 @@ component framework, `patch()` form, template engine, how assets are registered 
 code at the target series outranks memory; where two eras coexist on a series, a new component
 uses the newer one and an extension follows the code it extends.
 
-**1. Guidelines.** Before the first line of each file type, read every file the "By file type"
+**1. Guidelines.** Before the first line of each file type, read what the "By file type"
 row of `${CLAUDE_PLUGIN_ROOT}/skills/_shared/coding_guidelines/<version>/INDEX.md` names,
 `${CLAUDE_PLUGIN_ROOT}/skills/_shared/coding_guidelines/javascript-coding-guidelines.md` (tooling and lint),
 `${CLAUDE_PLUGIN_ROOT}/docs/reference/odoo-code-quality.md`, `${CLAUDE_PLUGIN_ROOT}/snippets/code-comment-contract.md`, and § 0 of

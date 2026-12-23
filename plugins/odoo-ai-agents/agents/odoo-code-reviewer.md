@@ -38,7 +38,7 @@ The modules of `CHANGED_SET` that live in `TARGET` are the worktree set `W` of
 ## Common ground
 
 `set_active_version`; read the worklog (`snippets/worklog-contract.md`). Open
-`skills/_shared/coding_guidelines/<version>/INDEX.md` and read every file its
+`skills/_shared/coding_guidelines/<version>/INDEX.md` and read what its
 "By file type" rows name for the file types in `CHANGED_SET`. Severity, the scenario a CRITICAL or HIGH states and the fold-in
 rule: `snippets/review-severity-rubric.md`. A finding with a literal replacement adds a
 `#### <file>:<lines>` block with the replacement lines.
@@ -58,11 +58,11 @@ guideline file with the sections checked. A question no tool result or read answ
    (`snippets/modularity-contract.md` § The check). Outside -> CRITICAL.
 4. **Currency**: each core symbol the diff calls directly is `stable` at the series and the
    changed files hold no deprecated usage; a removed or deprecated symbol -> HIGH.
-5. **Access**: a new model has its `ir.model.access.csv` row; a model with `company_id` has a
+5. **Access**: a new model has its access row; a model with `company_id` has a
    company record rule; a `res.groups` sits on the group model of the target series and
-   carries the right `implied_ids`; a group's `ir.rule` sets a `perm_*` flag (an omitted flag is
-   set) only for an operation an access row of that group, or of one it implies, grants - else
-   HIGH (`snippets/access-groups-conventions.md`).
+   carries the right `implied_ids`; a record rule or a row with a domain
+   widens no operation (`snippets/access-groups-conventions.md` § Access rows and record rules) -
+   else HIGH.
 6. **Code hygiene**, each a grep: `sudo()` without a reason comment on the same statement; a
    `_compute_*` body reading a field its `@api.depends` omits; a hardcoded locale, currency,
    company or timezone; `position="replace"` in an inherited view; a bare `inherit_id`; a

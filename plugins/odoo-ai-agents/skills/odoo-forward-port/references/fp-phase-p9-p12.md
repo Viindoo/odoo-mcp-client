@@ -78,7 +78,7 @@ NEVER narrows below the install closure; record the tag set used in `merge-log.m
 For a SUBSEQUENT commit in the SAME batch touching only a subset, re-dispatch `odoo-instance` with
 the SAME `INSTANCE_HANDLE` forwarded, `mode: reuse` (`-u` semantics) and `GATE_ROLE: node-verify`
 on the changed modules only. Once a module is installed in this DB, re-running its tests
-MUST use `reuse` (`-u`; `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-version-pivots.md` § Test run on an
+MUST use `reuse` (`-u`; `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-build-facts.md` § Test run on an
 existing database). Full rule: `${CLAUDE_PLUGIN_ROOT}/docs/reference/ODOO-TESTING.md`.
 
 Relay the returned `instance-ops` block (`log_path`, `findings_path`, `modules_installed`,

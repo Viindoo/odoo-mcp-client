@@ -132,8 +132,8 @@ If ACTION=KEEP/REWRITE(api)/REWRITE(model)/MERGE/SPLIT:
      and XML views that reference changed/removed fields. ALSO sweep:
      - `data/*.xml` - update record field values, domain attrs, and field refs
      - `demo/*.xml` - same as data/
-     - `security/*.csv` (ir.model.access.csv) - update model names if model was renamed
-     - `ir.rule` records - update domain expressions referencing renamed/removed fields
+     - the access rows under `security/` - update model names if model was renamed
+     - record rules - update domain expressions referencing renamed/removed fields
   4. Manifest `version` and `migrations/` per `${CLAUDE_PLUGIN_ROOT}/snippets/upg-conventions.md` § Convention 0 and § Convention 1 (short form kept, a series prefix converted and never bumped, `migrations/` deleted, no migration script); remedy + form: upg-classification-table.md § Manifest breaks, the Rule A row.
   4b. Set `installable: True` (flip from False) AFTER all other P4 fixes are applied, BEFORE P5
      runs - per the upg-classification-table.md manifest-break row. P5 confirms it installs.
