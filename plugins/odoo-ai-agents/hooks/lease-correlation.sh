@@ -99,30 +99,47 @@ _LEASE_TOKEN_KEYS=("${_LEASE_OBTAIN_KEYS[@]}" '"Agent"' '"Task"' odoo-local__lea
 _LEASE_VIEWS=(--view lease-obtained calls "${_LEASE_OBTAIN_KEYS[@]}"
   --view lease-handed-up calls "${_LEASE_HANDED_UP_KEYS[@]}")
 
+# The jq helpers every program below starts with. A jq path (`.a.b`) on a value that is not an
+# object is an ERROR that ends the whole program, so one odd record would make a function print
+# nothing - as if no record had established anything. The harness writes a tool's structured result
+# (`toolUseResult`) as an object for some tools and as a string, an array, a number or null for
+# others. Every structured field is therefore read through a helper that yields an object (an empty
+# one when the field is not one), and every content list through `blocks`, which yields only its
+# object blocks: an odd record costs only itself.
+_LEASE_JQ_SHAPE='
+  def obj: if type == "object" then . else {} end;
+  def tur: (.toolUseResult | obj);
+  def org: (.origin | obj);
+  def att: (.attachment | obj);
+  def msg: if (.message | type) == "object" then .message else . end;
+  def blocks: if type == "array" then .[] | objects else empty end;
+'
+
 # Shared jq prelude for the two functions above: $L = every record, $ids = this agent's own
 # Agent/Task tool_use ids, $kids = the agentIds of the children those calls launched, and
 # `peer_envelope` = a record's peer-message envelope ({from, text}) in either on-disk shape, or null.
-_LEASE_JQ_KIDS='
+_LEASE_JQ_KIDS="$_LEASE_JQ_SHAPE"'
   def blocktext: if type == "string" then . elif type == "array" then (map(.text? // "" | strings) | join("\n")) else "" end;
-  def peer_envelope: if ((.origin.kind // "") == "peer") then
-              {from: ((.origin.from // "") | tostring),
-               text: ([(.origin.body // empty), ((.message // .).content // "" | blocktext)]
+  def peer_envelope: (org) as $o | (att) as $a | ($a.origin | obj) as $ao
+            | if (($o.kind // "") == "peer") then
+              {from: (($o.from // "") | tostring),
+               text: ([($o.body // empty), (msg | .content // "" | blocktext)]
                       | map(strings) | join("\n"))}
-            elif ((.attachment.type // "") == "queued_command" and ((.attachment.origin.kind // "") == "peer")) then
-              {from: ((.attachment.origin.from // "") | tostring),
-               text: ([(.attachment.origin.body // empty), (.attachment.prompt // empty)]
+            elif (($a.type // "") == "queued_command" and (($ao.kind // "") == "peer")) then
+              {from: (($ao.from // "") | tostring),
+               text: ([($ao.body // empty), ($a.prompt // empty)]
                       | map(strings) | join("\n"))}
             else null end;
   [split("\n")[] | fromjson? | objects] as $L
   | ([ $L[]
-       | (.message // .) as $m | select((($m.role // .type) // "") == "assistant")
-       | ($m.content // []) | (if type == "array" then .[] else empty end)
+       | msg as $m | select((($m.role // .type) // "") == "assistant")
+       | ($m.content // []) | blocks
        | select(.type == "tool_use" and (((.name // "") | tostring) | test("^(Agent|Task)$")))
        | (.id // "") | select(. != "") ]) as $ids
   | ([ $L[] | . as $r
-       | (($r.message // $r).content // []) | (if type == "array" then .[] else empty end)
+       | ($r | msg | .content // []) | blocks
        | select(.type == "tool_result" and ((.tool_use_id // "") as $x | ($ids | any(. == $x))))
-       | ($r.toolUseResult.agentId // $r.toolUseResult.agent_id // empty) | strings
+       | ($r | tur | .agentId // .agent_id // empty) | strings
        | select(. != "") ]) as $kids
 '
 
@@ -130,23 +147,23 @@ _lease_owned_tokens() {
   local transcript="$1"
   command -v jq >/dev/null 2>&1 || return 0
   [[ -n "$transcript" && -r "$transcript" ]] || return 0
-  jq -rRs '
+  jq -rRs "$_LEASE_JQ_SHAPE"'
   def texts: [.. | strings];
   def tok_re: "^[A-Za-z0-9_-]{8,}$";
   def receipt($verb): scan("allocator: " + $verb + " lease ([A-Za-z0-9_-]{8,})") | .[0];
   [split("\n")[] | fromjson? | objects] as $L
   | ([ $L[]
-       | (.message // .) as $m | select((($m.role // .type) // "") == "assistant")
-       | ($m.content // []) | (if type == "array" then .[] else empty end)
+       | msg as $m | select((($m.role // .type) // "") == "assistant")
+       | ($m.content // []) | blocks
        | select(.type == "tool_use")
-       | {id: (.id // ""), name: ((.name // "") | tostring), input: (.input // {})} ]) as $uses
+       | {id: (.id // ""), name: ((.name // "") | tostring), input: (.input | obj)} ]) as $uses
   | ([ $L[] | . as $r
-       | (.message // .) as $m
-       | ($m.content // []) | (if type == "array" then .[] else empty end)
+       | msg as $m
+       | ($m.content // []) | blocks
        | select(.type == "tool_result")
        | {id: (.tool_use_id // ""), err: (.is_error == true),
           strs: ((. | texts) + (($r.toolUseResult // null) | texts)),
-          objs: [($r.toolUseResult // null) | objects]} ]) as $results
+          objs: [($r | tur | select(length > 0))]} ]) as $results
   # Each tool_use_id -> its FIRST result, indexed once, so pairing a call with its result is a
   # lookup.
   | (reduce $results[] as $x ({};
@@ -193,16 +210,16 @@ _lease_handed_up_text() {
   | ($r | peer_envelope) as $p
   | if $p != null then
       select($p.from != "" and ($kids | any(. == $p.from))) | $p.text
-    elif (($r.origin.kind // "") == "task-notification") then
-      (($r.message // $r).content // "" | blocktext) as $t
+    elif (($r | org | .kind // "") == "task-notification") then
+      ($r | msg | .content // "" | blocktext) as $t
       | ($t | [scan("<tool-use-id>([^<]+)</tool-use-id>") | .[0]]) as $tids
       | select(any($tids[]; . as $x | ($ids | any(. == $x))))
       | ($t | [scan("(?s)<result>(.*?)</result>") | .[0]] | join("\n"))
     else
-      (($r.message // $r).content // []) | (if type == "array" then .[] else empty end)
+      ($r | msg | .content // []) | blocks
       | select(.type == "tool_result" and ((.tool_use_id // "") as $x | ($ids | any(. == $x))))
       | select((.is_error == true) | not)
-      | select((($r.toolUseResult.status // "") != "async_launched") and (($r.toolUseResult.isAsync // false) != true))
+      | select((($r | tur | .status // "") != "async_launched") and (($r | tur | .isAsync // false) != true))
       | (.content // "" | blocktext)
     end
   ' "$transcript" 2>/dev/null || true
@@ -218,10 +235,10 @@ _lease_brief_text() {
   | if $p != null then
       select(($kids | any(. == $p.from)) | not) | $p.text
     else
-      select((($r.origin.kind // "") != "task-notification"))
-      | ($r.message // $r) as $m | select((($m.role // $r.type) // "") == "user")
+      select((($r | org | .kind // "") != "task-notification"))
+      | ($r | msg) as $m | select((($m.role // $r.type) // "") == "user")
       | ($m.content // "")
-      | if type == "string" then . elif type == "array" then (.[] | select(.type == "text") | (.text // "")) else empty end
+      | if type == "string" then . elif type == "array" then (.[] | objects | select(.type == "text") | (.text // "" | strings)) else empty end
     end
   ' "$transcript" 2>/dev/null || true
 }
@@ -233,15 +250,15 @@ _lease_found_text() {
   local transcript="$1"
   command -v jq >/dev/null 2>&1 || return 0
   [[ -n "$transcript" && -r "$transcript" ]] || return 0
-  jq -rRs '
+  jq -rRs "$_LEASE_JQ_SHAPE"'
   [split("\n")[] | fromjson? | objects] as $L
   | ([ $L[]
-       | (.message // .) as $m | select((($m.role // .type) // "") == "assistant")
-       | ($m.content // []) | (if type == "array" then .[] else empty end)
+       | msg as $m | select((($m.role // .type) // "") == "assistant")
+       | ($m.content // []) | blocks
        | select(.type == "tool_use" and (((.name // "") | tostring) | test("odoo-local__lease_find$")))
        | (.id // "") | select(. != "") ]) as $ids
   | $L[] | . as $r
-  | (($r.message // $r).content // []) | (if type == "array" then .[] else empty end)
+  | ($r | msg | .content // []) | blocks
   | select(.type == "tool_result" and ((.tool_use_id // "") as $x | ($ids | any(. == $x))))
   | select((.is_error == true) | not)
   | ([.. | strings] + [($r.toolUseResult // null) | .. | strings]) | join("\n")

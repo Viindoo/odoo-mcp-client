@@ -67,7 +67,8 @@ _FR_JQ_RECORDS='
                  elif type == "array" then (map(select(type == "object" and .type == "text") | (.text // "")) | join("\n"))
                  else "" end;
   [split("\n")[] | fromjson? | objects] as $L
-  | [ $L | to_entries[] | .key as $i | .value as $r | ($r.message // $r) as $m
+  | [ $L | to_entries[] | .key as $i | .value as $r
+      | (if ($r.message | type) == "object" then $r.message else $r end) as $m
       | {i: $i, role: ((($m.role // $r.type) // "") | tostring), meta: ($r.isMeta == true),
          content: ($m.content // []), tur: ($r.toolUseResult // null),
          origin: ($r.origin // ($r.attachment | objects | .origin) // null),

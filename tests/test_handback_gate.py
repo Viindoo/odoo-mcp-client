@@ -34,7 +34,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import handback_records
+from conftest import ODD_RECORDS, ODD_STRUCTURED_RESULTS, handback_records
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_enforce_teardown import _Ledger  # noqa: E402
@@ -338,6 +338,34 @@ def test_a_handback_that_forwarded_instance_handle_satisfies_the_teardown_gate(t
     tok = ledger.acquire("run-R")
     lines = [*_mcp_acquire(tok), *_handback(_report("NEEDS_NEXT", handle_tok=tok)),
              _text("Handed back.")]
+    _, out = _run_stop(tmp_path, TEARDOWN, lines, ledger=ledger)
+    assert out is None or out.get("decision") != "block"
+
+
+@pytest.mark.parametrize("shape", ODD_RECORDS)
+def test_a_record_with_non_object_fields_never_hides_the_delivered_report_from_the_teardown_gate(
+        tmp_path, ledger, shape):
+    """The forwarded handle lives in the report the agent DELIVERED, read from the transcript
+    (the stop payload carries no final message). A record whose structured fields are not objects
+    sits among the records read to find that report - one that carries the message-origin key the
+    dispatch query keeps - and must not make the gate read the wrong report and block."""
+    tok = ledger.acquire("run-R")
+    odd = json.dumps(ODD_RECORDS[shape])
+    lines = [*_mcp_acquire(tok), odd, *_handback(_report("NEEDS_NEXT", handle_tok=tok)),
+             _text("Handed back.")]
+    _, out = _run_stop(tmp_path, TEARDOWN, lines, ledger=ledger)
+    assert out is None or out.get("decision") != "block"
+
+
+@pytest.mark.parametrize("shape", ODD_STRUCTURED_RESULTS)
+def test_a_tool_result_of_any_shape_never_hides_the_delivered_report_from_the_teardown_gate(
+        tmp_path, ledger, shape):
+    tok = ledger.acquire("run-R")
+    tid, use = _use("Bash", {"command": "false"})
+    odd = json.loads(_result(tid, "failed"))
+    odd["toolUseResult"] = ODD_STRUCTURED_RESULTS[shape]
+    lines = [*_mcp_acquire(tok), use, json.dumps(odd),
+             *_handback(_report("NEEDS_NEXT", handle_tok=tok)), _text("Handed back.")]
     _, out = _run_stop(tmp_path, TEARDOWN, lines, ledger=ledger)
     assert out is None or out.get("decision") != "block"
 

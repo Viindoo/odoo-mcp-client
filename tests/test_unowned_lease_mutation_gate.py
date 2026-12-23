@@ -73,7 +73,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import assert_length_is_cheap
+from conftest import ODD_RECORDS, ODD_STRUCTURED_RESULTS, assert_length_is_cheap
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_ROOT = ROOT / "plugins" / "odoo-ai-agents"
@@ -713,6 +713,69 @@ def test_a_later_message_from_the_child_is_a_hand_up_too(tmp_path):
              _peer_user_record(_KID, _handback_body(C_TOK), handback=False)]
     _passed(_run_a4(tmp_path, lines, tool=MCP + "lease_release",
                     tool_input={"lease_token": C_TOK, "run_id": "run-R"}))
+
+
+def _odd_result_call(value):
+    """An Agent call the harness cancelled; its result carries `value` as the structured field."""
+    tid, use = _use("Agent", {"description": "break-check", "prompt": "run the tests"})
+    rec = json.loads(_result(tid, "This call has not run, because a message for you came first."))
+    rec["message"]["content"][0]["is_error"] = True
+    rec["toolUseResult"] = value
+    return [use, json.dumps(rec)]
+
+
+@pytest.mark.parametrize("shape", ODD_STRUCTURED_RESULTS)
+@pytest.mark.parametrize("kind", ["peer-handback", "task-notification"])
+def test_a_tool_result_of_any_shape_never_hides_a_lease_a_child_handed_up(tmp_path, shape, kind):
+    """A tool returned a structured result that is not an object, before and after the child's
+    launch and its hand-up. The odd record must not make the caller lose the child it launched:
+    releasing the lease the child handed up is allowed."""
+    value = ODD_STRUCTURED_RESULTS[shape]
+    use, launched, note = _async_launch()
+    if kind == "peer-handback":
+        hand_up = [_peer_user_record(_KID, _handback_body(C_TOK))]
+    else:
+        tid = json.loads(use)["message"]["content"][0]["id"]
+        hand_up = [json.dumps({"type": "user", "origin": {"kind": "task-notification"},
+                               "message": {"role": "user", "content": (
+                                   f"<task-notification>\n<tool-use-id>{tid}</tool-use-id>\n"
+                                   f"<result>lease_token: {C_TOK}</result>\n</task-notification>")}})]
+    lines = [_brief("run the pipeline"), *_odd_result_call(value), use, launched, note,
+             *_odd_result_call(value), *hand_up, *_odd_result_call(value)]
+    _passed(_run_a4(tmp_path, lines, tool=MCP + "lease_release",
+                    tool_input={"lease_token": C_TOK, "run_id": "run-R"}))
+
+
+@pytest.mark.parametrize("shape", ODD_STRUCTURED_RESULTS)
+def test_a_synchronous_child_report_is_a_hand_up_whatever_shape_other_results_have(
+        tmp_path, shape):
+    tid, use = _use("Task", {"description": "provision", "prompt": "provision"})
+    lines = [_brief("run"), *_odd_result_call(ODD_STRUCTURED_RESULTS[shape]), use,
+             _result(tid, [{"type": "text", "text": f"INSTANCE_HANDLE lease_token: {C_TOK}"}]),
+             *_odd_result_call(ODD_STRUCTURED_RESULTS[shape])]
+    _passed(_run_a4(tmp_path, lines, tool=MCP + "lease_park",
+                    tool_input={"lease_token": C_TOK, "run_id": "run-R"}))
+
+
+@pytest.mark.parametrize("shape", ODD_RECORDS)
+def test_a_record_with_non_object_fields_never_hides_a_lease_a_child_handed_up(tmp_path, shape):
+    use, launched, note = _async_launch()
+    odd = json.dumps({**ODD_RECORDS[shape], "echo": C_TOK})   # the gate reads lines naming the token
+    lines = [_brief("run the pipeline"), odd, use, launched, odd, note, odd,
+             _peer_user_record(_KID, _handback_body(C_TOK)), odd]
+    _passed(_run_a4(tmp_path, lines, tool=MCP + "lease_release",
+                    tool_input={"lease_token": C_TOK, "run_id": "run-R"}))
+
+
+@pytest.mark.parametrize("shape", ODD_STRUCTURED_RESULTS)
+def test_a_tool_result_of_any_shape_never_grants_a_lease_nobody_handed_up(tmp_path, shape):
+    """The odd record must not turn the gate into a pass-all: a token this agent neither obtained
+    nor was handed up is still refused."""
+    use, launched, note = _async_launch()
+    lines = [_forwarded_brief(), *_odd_result_call(ODD_STRUCTURED_RESULTS[shape]), use, launched,
+             note, _peer_user_record(_KID, _handback_body(C_TOK))]
+    _denied(_run_a4(tmp_path, lines, tool=MCP + "lease_release",
+                    tool_input={"lease_token": P_TOK, "run_id": "run-R"}))
 
 
 def test_a_peer_message_from_an_agent_this_caller_never_launched_is_not_a_hand_up(tmp_path):
