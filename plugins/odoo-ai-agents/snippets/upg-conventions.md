@@ -51,6 +51,12 @@ restores or updates an existing database, keeps no old field or xmlid name for d
 compatibility and never asks about existing data. A database upgrade between series needs a
 dedicated upgrade tool and repository; not this plugin - never raise, plan or offer it.
 
+**Core's rewrite scripts run first.** The target series' checkout ships code-upgrade scripts
+(`odoo/upgrade_code/`, run by its `upgrade_code` command), one per mechanical change of a
+release, the access files included. Before the first hand edit, run them on the module from the
+source series to the target, then review the result as any other diff; what they miss is
+adapted by hand.
+
 **The upgrade settles the module's debt.** A module being upgraded cannot be installed on the
 target series until the upgrade lands, so no database of that series depends on how it behaves
 today: this is the one moment its code can change freely. Every `TODO`, `FIXME`, `XXX` and `HACK`

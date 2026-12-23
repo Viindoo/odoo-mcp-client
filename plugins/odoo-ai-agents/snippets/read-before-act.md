@@ -12,7 +12,7 @@ gone: read the rows of the class in progress again before its next step.
 
 | Class of work | Read first |
 |---|---|
-| Any Odoo code (write, review, debug, adapt) | `${CLAUDE_PLUGIN_ROOT}/skills/_shared/coding_guidelines/<series>/INDEX.md` and every file its "By file type" row names for the file types touched; `odoo-platform-design-principles.md` |
+| Any Odoo code (write, review, debug, adapt) | `${CLAUDE_PLUGIN_ROOT}/skills/_shared/coding_guidelines/<series>/INDEX.md` and what its "By file type" rows name for the file types touched; `odoo-platform-design-principles.md` |
 | Module or cluster upgrade to a higher series | `upg-conventions.md`; `odoo-platform-design-principles.md` § Migrations are decided last |
 | Forward-port (code or docs) | `fp-merge-absorption.md`, `fp-installable-false.md`, `git-delegation.md` |
 | A design, a plan, an acceptance oracle or a QA pass | `odoo-platform-design-principles.md` § 0; `artifact-voice.md` |

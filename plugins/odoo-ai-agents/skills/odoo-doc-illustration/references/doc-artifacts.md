@@ -74,7 +74,7 @@ and a grounding count.
   `groups=` on a menu, button, field or setting, or a group the module defines). What a role SEES
   comes from the menu's `groups=` and those of every parent menu up to the root (a menu whose
   ancestor is `base.group_system` only is an administrator's menu, whatever the access rights
-  say); access rights (`ir.model.access.csv`) decide what it may change, never what it sees.
+  say); access rows decide what it may change, never what it sees.
   When no group gates its day-to-day surface, add one `kind: user` role for the group whose
   access rights reach its main models (else `base.group_user`). Exactly one role is `kind: admin`: the group that
   reaches configuration and settings. A role that implies another role of the map is `manager`,

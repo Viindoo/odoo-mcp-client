@@ -1,90 +1,63 @@
-# Odoo Coding Guidelines - Version Index
+# Odoo coding guidelines - where to look
 
-Per-version, self-contained extraction of the official Odoo coding guidelines
-(`contributing/development/coding_guidelines.rst`). Every Odoo engineering agent
-(coding, review, debugging - backend and frontend) MUST consult these BEFORE writing code.
+One directory per Odoo series, named after the series, each complete for that series: the
+official coding guidelines of its branch plus plugin rules, each marked
+`> Plugin rule (not in the upstream text):`. `javascript-coding-guidelines.md` beside the
+directories is shared by every series.
 
-## How agents use this directory (read-before-write)
+## Which directory
 
-1. **Resolve the Odoo version first.** Determine the target Odoo series per
-   `${CLAUDE_PLUGIN_ROOT}/snippets/project-facts-resolution.md`. This is a
-   precondition, not optional - if the series cannot be resolved, stop and resolve it first.
-2. **Open the matching version index:** `<version>/INDEX.md` (e.g. `17.0/INDEX.md`).
-3. **Read the files for every FILE TYPE you will write BEFORE writing any code.** The version
-   index has a "By file type" table that names them; the table is the gate, not a suggestion. Write code that conforms to those rules on the
-   first pass - do not write first and fix against a checklist afterwards.
+Resolve the target series first (`${CLAUDE_PLUGIN_ROOT}/snippets/project-facts-resolution.md`),
+then open `<series>/INDEX.md` and follow its "By file type" table: it names what to read before
+writing each kind of file.
 
-There is no cross-version inheritance here: each `<version>/` directory contains the COMPLETE rule
-set for that series. Always read the directory for the version you are working on - never assume one
-version's conventions carry to another.
+A series with no directory uses the nearest directory below it, or the lowest directory when
+none is below, and reads every difference from
+`${CLAUDE_PLUGIN_ROOT}/snippets/odoo-version-pivots.md` and
+`${CLAUDE_PLUGIN_ROOT}/snippets/odoo-era-boundaries.md`.
 
-## Available versions
+## Where to look
 
-| Version | Directory | Notes |
-|---|---|---|
-| Odoo 14.0 | `14.0/` | Baseline for v14+ guidelines |
-| Odoo 15.0 | `15.0/` | ES6 module system (`/** @odoo-module **/`) becomes canonical (legacy `odoo.define` still loads via compat shim); OWL library is still 1.x |
-| Odoo 16.0 | `16.0/` | OWL 2.x (`@odoo/owl`) becomes the default frontend framework; asset bundles in `__manifest__.py`; SCSS/CSS section greatly expanded; `Command` import |
-| Odoo 17.0 | `17.0/` | `tree` view type; CSS custom properties are DOM-contextual only |
-| Odoo 18.0 | `18.0/` | `_ = self.env._` translation; `<tree>` renamed to `<list>` |
-| Odoo 19.0 | `19.0/` | `<list>` view type; current series |
+The guidelines hold conventions. For everything else, take the source that owns the answer;
+memory of another series is not a source.
 
-For Odoo versions earlier than 14.0 (v8-v13), the official coding-guidelines document does not exist;
-use `14.0/` as the closest baseline and combine it with the era-specific API differences documented in
-the backend coder agent (`_columns`/`cr, uid` for v8-v9, `@api.multi` for v10-v12).
+| Question | Source |
+|---|---|
+| Does a model, field, method, view or XML id exist at the series; its signature, its override chain, its status | the Odoo Semantic index (`${CLAUDE_PLUGIN_ROOT}/snippets/osm-first-contract.md`) |
+| What a series changed in an API | `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-version-pivots.md`, then the index |
+| How a mechanism of the framework works | the developer reference of the series, below |
+| How core writes the same thing | an example of the series from the index, never one of another series |
 
-## Each version directory contains
+## Developer reference of the series
 
-- `INDEX.md` - the version's table of contents + "By file type" lookup
-- `module-structure.md` - directory layout, file naming, manifest
-- `python.md` - imports, idioms, ORM programming, translations
-- `security.md` - secure-coding pitfalls (sudo, SQL injection, XSS/t-raw, safe_eval, domain injection)
-- `naming.md` - model/class/variable/field/method naming
-- `model-ordering.md` - attribute order inside a Model class
-- `xml.md` - record/field format, XML-ID naming, view inheritance
-- `javascript.md` - version-specific JS/OWL stub (static file layout, class-case rule); points to the canonical detail file below
-- `scss.md` - SCSS/CSS conventions
-- `tests.md` - test classes, Form, HttpCase and tours, JS test runner, demo data in tests
+Odoo's own reference, one branch per series:
+`https://raw.githubusercontent.com/odoo/documentation/<series>/content/developer/reference/<page>.rst`.
+Fetch the one page the question needs and search it by heading. A page documents a class or a
+method through a directive that names it (`autoclass`, `automethod`): its text is then the
+docstring in the source, which the index returns.
 
-One file lives at the root of `coding_guidelines/` and is shared across all versions:
+| Topic | `<page>` |
+|---|---|
+| Access rights, record rules, groups, field access | `backend/security` |
+| Fields, recordsets, environment, domains, SQL | `backend/orm` |
+| What each release changed in the ORM | `backend/orm/changelog` |
+| Test classes, tags, running tests | `backend/testing` |
+| Data files: XML, CSV, `noupdate` | `backend/data` |
+| Actions | `backend/actions` |
+| Controllers and routes | `backend/http` |
+| Mixins (mail, activities, website, rating) | `backend/mixins` |
+| Manifest keys | `backend/module` |
+| Performance: profiling, batching, indexes | `backend/performance` |
+| Reports | `backend/reports` |
+| Data population blueprints | `backend/populate` |
+| Upgrade scripts | `upgrades/upgrade_scripts` |
+| View architectures and their attributes | `user_interface/view_architectures` |
+| OWL components, hooks, services, registries | `frontend/owl_components`, `frontend/hooks`, `frontend/services`, `frontend/registries` |
+| Assets and bundles, JavaScript modules, patching | `frontend/assets`, `frontend/javascript_modules`, `frontend/patching_code` |
+| QWeb | `frontend/qweb` |
+| JavaScript unit tests | `frontend/unit_testing/hoot`, `frontend/unit_testing/mock_server`, `frontend/unit_testing/web_helpers` |
+| Command line | `cli` |
 
-- `javascript-coding-guidelines.md` - canonical, version-agnostic JS/OWL reference incl. ESLint/Prettier tooling config and full linting rules. Each `<v>/javascript.md` stub points here for detail beyond the version-specific excerpt.
-
-## Mechanical gate (safety net, not a substitute)
-
-A subset of these rules that can be checked mechanically is enforced by two gates against changed
-files. The backend gate is the set of lint-class modules resolved per
-${CLAUDE_PLUGIN_ROOT}/snippets/lint-gate-modules.md, appended to `--test-tags` in the instance test
-run - same gate as Runbot (deprecated decorators, `cr.commit()`, ORM misuse, sql-injection, translation rules). See
-`${CLAUDE_PLUGIN_ROOT}/docs/reference/ODOO-TESTING.md`. `scripts/verify-frontend.sh` runs a
-three-tier check over changed `.js`/`.xml`/`.scss` files: JS lint/format via repo-pinned
-`eslint -c _eslintrc.json` (Tier 1 - the same oracle Runbot uses), static OWL/SCSS pattern scan
-via `scripts/rules/owl-pitfalls.txt` (Tier 2), and an optional runtime smoke check (Tier 3).
-The JS Tier-1 gate is tri-state: `RESULT: PASS` (exit 0) means eslint ran clean; `RESULT: FAIL`
-(exit 1) means eslint found errors; `RESULT: CANNOT-VERIFY` (exit 2) means eslint did NOT run -
-exit 2 is NOT a pass, and the agent MUST NOT declare done on it. Read the printed cause rather
-than assuming the toolchain: an unresolved target Odoo series is a common one, and its remedy is
-`verify-frontend.sh --series <X.Y>` (or `ODOO_SERIES=<series>`), not `npm install`. Every run prints a per-tier gate ledger in its
-Summary - check it before quoting any single tier's clean line as the run's verdict. Both gates catch only the mechanical subset; the semantic rules (attribute ordering, naming
-intent, structure, secure-coding patterns) are the responsibility of the agent reading these
-files up front.
-
-## Snippets catalog
-
-The per-version topic files are the upstream RST extract plus marked plugin rules - each plugin
-section opens with `> Plugin rule (not in the upstream text):`. Cross-series rules live in shared
-snippets. Read `<version>/INDEX.md` FIRST, then follow its "By file type"
-map to load only the snippets that apply to your task.
-
-| Snippet | Read when | Scope |
-|---|---|---|
-| `access-groups-conventions.md` | Adding/editing `res.groups` for an application (group model of the series, category_id derivation, implied_ids ladder) | CORE - all distributions |
-| `field-presence-resolution.md` | Writing or reviewing any field/method access | CORE - all distributions |
-| `xml-view-conventions.md` | Writing/reviewing XML views in v18+ (`<chatter/>`, `<list>`) | CORE - all distributions |
-| `odoo-version-pivots.md` | Any cross-version upgrade, or code touching a version-sensitive API | CORE - all distributions |
-| `upg-conventions.md` | Upgrading a module to a new Odoo series | CORE - all distributions |
-| `new-module-manifest.md` | Creating a new module `__manifest__.py` | CORE - all distributions |
-| `orm-performance.md` | Stored compute aggregating a relation on a high-volume model | CORE - all distributions |
-| `stored-write-survival.md` | Writing a stored/computed core field | CORE - all distributions |
-| `python-naming-conventions.md` | Naming Python variables (l/O/i ban) | CORE - all distributions |
-| `code-comment-contract.md` | Writing ANY comment or docstring, in any language - read it on every code-writing task, not only when a file-type row names it | CORE - all distributions; GOVERNS over the upstream "document your code" line in `<version>/python.md` |
+A page that does not exist on the branch: list `content/developer/reference` of that branch -
+older branches lay the same topics out under other directories, and a mechanism the series does
+not have has no page.

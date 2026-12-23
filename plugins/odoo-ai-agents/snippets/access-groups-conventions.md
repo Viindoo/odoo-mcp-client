@@ -1,8 +1,8 @@
 # Access Groups Conventions - CORE (all distributions)
 
-Core Odoo rules for declaring `res.groups` records and the record rules of a group. Which model a
-group hangs on depends on the series; the `ir.module.category` id derivation, the `implied_ids`
-mechanism and the record-rule flags do not. A new group's xml id is `group_<mod>_<name>`, the
+Core Odoo rules for declaring `res.groups` records, access rows and record rules. Which model a
+group hangs on, and which models carry access, depend on the series; the `ir.module.category`
+id derivation and the `implied_ids` mechanism do not. A new group's xml id is `group_<mod>_<name>`, the
 form core's own groups take; a group that exists keeps its id.
 
 ## Which group model the target series uses
@@ -120,7 +120,34 @@ users field is `user_ids`, the transitive implied set `all_implied_ids`, and the
   groups by how many of its own groups each implies, then `sequence`. Never wire a cycle.
 - A group name is unique within its privilege (`UNIQUE (privilege_id, name)`).
 
-## Record rules of a group
+## Access rows and record rules
+
+Which models carry them at the target series:
+`${CLAUDE_PLUGIN_ROOT}/snippets/odoo-version-pivots.md` § Python ORM - ACL / access.
+
+### One model (`ir.access`)
+
+A row of `security/ir.access.csv` grants its group the operations its `operation` letters name
+(a subset of `crud`, in that order) on every record of the model or, with a `domain`, on the
+records the domain matches. A row with no group is a restriction on every user: it grants
+nothing, and a record must match every such row of the operation.
+
+- A user's rows are OR-ed across every group the user holds, implied groups included: a domain
+  narrows an operation only when no other row of those groups grants it wider. Put the domain on
+  the row of the group that receives the operation, and give the wider group its own row.
+- `model_id` is the model's name. A domain may use `user`, `company_id`, `company_ids` and
+  `time`; the multi-company row has no group.
+- A row for every user, public visitors included, names `base.group_everyone`: `test_lint`
+  fails a row that names `base.group_public`.
+
+```csv
+id,name,model_id,group_id/id,operation,domain
+x_document_rule_reader,x.document reader,x.document,x_mod.group_x_reader,r,"[('team_id.member_ids', 'in', user.id)]"
+access_x_document_manager,x.document manager,x.document,x_mod.group_x_manager,crud,
+x_document_comp_rule,x.document multi-company,x.document,,crud,"[('company_id', 'in', company_ids)]"
+```
+
+### Separate models (`ir.model.access` and `ir.rule`)
 
 A rule with `groups` applies to an operation only where its `perm_*` flag is set, an omitted flag
 is set, and for one operation the rules of all the user's groups are OR-ed. So such a rule grants

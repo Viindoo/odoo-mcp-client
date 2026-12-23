@@ -36,7 +36,7 @@ that cannot satisfy one is a deliberate deviation: state it with its justificati
 ## 1. Multi-company and branches
 
 - A model that carries company-scoped data (peer core models declare `company_id`) is scoped by
-  design: a `company_id` field, an `ir.rule` for company isolation, and company-aware defaults
+  design: a `company_id` field, a company-isolation record rule, and company-aware defaults
   and domains. Confirm at the target series whether `company_id` exists on the model or its peers.
 - A branch is a child company - `res.company` with a parent, on the series whose `res.company`
   has that hierarchy. There is no separate branch model, and none is invented. Where a record of
@@ -91,7 +91,7 @@ A non-application module (an extension, a bridge) is exempt from this section.
   group: restrict editing in the view and in `create`/`write`, or set `copy=False` and say why.
 - **Extend, never replace.** A change to an existing view is an inherited view (`inherit_id` +
   xpath). A whole-view replacement happens only when the design names it and says why.
-- **Every new model ships its access row** in `ir.model.access.csv`. A model with `company_id`
+- **Every new model ships its access row.** A model with `company_id`
   ships a company record rule: a user sees only records of the companies they are allowed to see
   (the core convention; a module never loosens it for its own records).
 - **`@api.depends` lists every field the compute body reads** - checked against the body, not

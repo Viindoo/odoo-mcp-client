@@ -49,7 +49,7 @@ Use ALL of the following to confirm DELETE-absorbed. A single signal is insuffic
 
 Raise as a risk in `plan.md` when any of these hold:
 
-- The custom module has `ir.model.access` / `ir.rule` records beyond the core's grants.
+- The custom module has access rows or record rules beyond the core's grants.
 - External dependers OUTSIDE the cluster depend on the custom module (check `validate_depends`
   or grep the rest of the repo for `depends` containing the module name).
 

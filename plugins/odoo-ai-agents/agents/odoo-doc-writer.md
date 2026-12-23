@@ -107,7 +107,7 @@ Write the three shared files (skip each one the brief already names):
    each main form view for which state shows each header button; the analysis views, dashboards
    and printed reports a manager reads are entries of `type: report`. One entry per capability,
    `grounded` per source. Write `feature-catalog.jsonl` and `feature-catalog.md`.
-2. **Role map.** `security/ir.model.access.csv`, `ir.rule` records, `res.groups` records with
+2. **Role map.** The access rows and record rules under `security/`, `res.groups` records with
    `implied_ids`, and every `groups=` on menus, buttons, fields and settings, from disk; a
    dependency's group from that module's source when on disk, else its xmlid with the name marked
    unconfirmed. Write `role-map.json` per the schema's role and process rules.

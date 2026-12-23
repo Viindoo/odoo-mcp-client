@@ -143,7 +143,16 @@ INSTANCE_REFS = ("cli_help", "INSTANCE-LIFECYCLE", "ODOO-TESTING")
 # Engineering agents read these before writing (read-before-write); a missing index breaks the
 # version-aware lookup, so verify the root + each version index exists on disk.
 CODING_GUIDELINES_ROOT = "skills/_shared/coding_guidelines"
-CODING_GUIDELINES_VERSIONS = ("14.0", "15.0", "16.0", "17.0", "18.0", "19.0")
+CODING_GUIDELINES_SERIES_DIR = re.compile(r"^\d{1,2}\.0$")
+
+
+def coding_guidelines_series() -> list[str]:
+    """Series directories under the guidelines root, named like a series (`19.0`)."""
+    root = PLUGIN_ROOT / CODING_GUIDELINES_ROOT
+    if not root.is_dir():
+        return []
+    return sorted((p.name for p in root.iterdir() if p.is_dir() and CODING_GUIDELINES_SERIES_DIR.match(p.name)),
+                  key=lambda n: int(n.split(".")[0]))
 
 # Skills that fan-out / spawn workers which may write Odoo code → must carry OSM-first.
 OSM_REQUIRED = {"workflow-chaining", "odoo-brl"}
@@ -1101,14 +1110,14 @@ VERSION_CLAIM_RE = re.compile(
     r"(?<![A-Za-z0-9_])[vV](?!0)\d{1,2}(?:\.\d{1,2})?(?!\.?\d)(?!\w)"
     r"|(?<![A-Za-z0-9_])Odoo\s+v?(?!0)\d{1,2}(?:\.\d{1,2})?(?!\.?\d)(?!\w)"
     r"|(?<![A-Za-z0-9_])version\s+(?!0)\d{1,2}(?:\.\d{1,2})?(?!\.?\d)(?!\w)"
-    r"|(?<![A-Za-z0-9])[a-z][a-z0-9]*(?:_[a-z0-9]+)*_(?:[89]|1[0-9])(?![\d\w])"
+    r"|(?<![A-Za-z0-9])[a-z][a-z0-9]*(?:_[a-z0-9]+)*_(?:[89]|[1-9][0-9])(?![\d\w])"
     # A BARE series - `18.0` with no `v`, no `Odoo `, no `version ` in front. This is how an
     # author writes it by hand ("in versions prior to 18.0"), and the plural `versions` breaks
     # the `version\s+\d` alternative above, so the most natural spelling was the one the rule
     # could not read. Two shapes are deliberately NOT claims and the lookarounds exclude both:
     # a path segment (`coding_guidelines/17.0/naming.md` - reporting it would force an author to
     # rename a real file to satisfy a lint) and a manifest `version` value (`17.0.1.0.0`).
-    r"|(?<![A-Za-z0-9_./])(?:[89]|1[0-9])\.0(?!\.\d)(?![\d/])"
+    r"|(?<![A-Za-z0-9_./])(?:[89]|[1-9][0-9])\.0(?!\.\d)(?![\d/])"
 )
 
 # The files that ARE allowed to spell a boundary out - the SSOT rows every other file must point
@@ -1539,7 +1548,10 @@ def main(argv: list[str]) -> int:
     #     exist - otherwise a rename leaves every skill "passing" (stale substring) with a dead
     #     link. Verify the SSOT targets on disk once.
     coding_guidelines_refs = [f"{CODING_GUIDELINES_ROOT}/INDEX.md"]
-    coding_guidelines_refs += [f"{CODING_GUIDELINES_ROOT}/{v}/INDEX.md" for v in CODING_GUIDELINES_VERSIONS]
+    series_dirs = coding_guidelines_series()
+    if not series_dirs:
+        findings.append(f"[ref-target] '{CODING_GUIDELINES_ROOT}' holds no series directory")
+    coding_guidelines_refs += [f"{CODING_GUIDELINES_ROOT}/{v}/INDEX.md" for v in series_dirs]
     for rel in (f"snippets/{OSM_SNIPPET}.md", f"snippets/worker-brief.md",
                 DESIGN_DOC_PATH, "docs/reference/INSTANCE-LIFECYCLE.md",
                 "docs/reference/INSTANCE-LIFECYCLE-BUILD-CONTRACT.md",

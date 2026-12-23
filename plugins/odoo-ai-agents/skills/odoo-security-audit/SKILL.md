@@ -66,8 +66,8 @@ Resolve series, profile, and module scope per `${CLAUDE_PLUGIN_ROOT}/snippets/pr
 
 ### Round 3 - Access control verification (parallel)
 
-- `find_examples(query='ir.model.access model access csv', odoo_version='<version>')`.
-- `find_examples(query='ir.rule record rule domain', odoo_version='<version>')`.
+- `find_examples(query='model access rights csv', odoo_version='<version>')`.
+- `find_examples(query='record rule domain', odoo_version='<version>')`.
 - Cross-reference with local file scan (see Standalone fallback Tier 2) if OSM inconclusive.
 - **`res.groups` placement/hierarchy correctness** - any `res.groups` in scope: placed on the group model the target series uses (`category_id` or `privilege_id`; resolve it, never assume it), and same-ladder groups chained via `implied_ids` (not left as orphan checkboxes). Full rule: `${CLAUDE_PLUGIN_ROOT}/snippets/access-groups-conventions.md`.
 
@@ -82,7 +82,7 @@ grep -rn "\beval(\|pickle\.\|safe_eval(" --include="*.py" .
 grep -rn "password\s*=\s*['\"].\|api_key\s*=\s*['\"].\|secret\s*=\s*['\"]." --include="*.py" .
 grep -rn "auth='public'\|auth=\"public\"" --include="*.py" .
 find . -maxdepth 4 \( -name "__manifest__.py" -o -name "__openerp__.py" \) | xargs grep -l "security" | \
-  xargs -I{} dirname {} | xargs -I{} sh -c 'ls {}/security/ir.model.access.csv 2>/dev/null || echo "MISSING: {}/security/ir.model.access.csv"'
+  xargs -I{} dirname {} | xargs -I{} sh -c 'ls {}/security/ir.access.csv {}/security/ir.model.access.csv 2>/dev/null | grep -q . || echo "MISSING access file: {}/security/"'
 ```
 
 Each hit becomes a candidate finding; OSM rounds confirm exploitability and suggest the canonical safe pattern.
@@ -97,7 +97,7 @@ Full vulnerability patterns (SQL injection, XSS, access control, CSRF, unsafe de
 When OSM is unreachable, follow `${CLAUDE_PLUGIN_ROOT}/snippets/disk-fallback-protocol.md`:
 
 - **Tier 2 - Disk scan:** Run the grep commands from the Method section against the local source tree - surfaces SQL injection candidates, XSS candidates, sudo() calls, eval/pickle, public routes, and hardcoded secrets without MCP.
-- **Tier 2 - Access CSV check:** Run the `find` command to detect models missing `ir.model.access.csv`.
+- **Tier 2 - Access CSV check:** Run the `find` command to detect modules with no access file.
 - **Tier 2 - Project facts:** series, profile, and module scope per `${CLAUDE_PLUGIN_ROOT}/snippets/project-facts-resolution.md`.
 - Label output `grounded: local-source - not OSM-indexed`. OSM-enriched exploitability context (inheritance chain, exact API signature for `safe_eval`/`Markup`) unavailable - note findings as "requires OSM verification for full exploit path".
 - Escalate (`NEEDS_CONTEXT`) only if target version is genuinely unresolvable and severity grading would materially change between versions - never ask the caller to supply code or file lists that a disk scan can retrieve.

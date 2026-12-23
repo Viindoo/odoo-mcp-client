@@ -40,9 +40,9 @@ and error named; nothing is inferred.
    never "none".
 4. **Sideways, per touched symbol.** For each model, field and method in `SCOPE`: the override
    chain (`find_override_point` for the part outside `W`, plus `grep` of `W` on disk); every
-   reference in views (xpath), `ir.rule`, domains, actions, reports, crons, data files and `.po`
+   reference in views (xpath), record rules, domains, actions, reports, crons, data files and `.po`
    (`entity_lookup` outside `W`, `grep` inside); compute `depends` that cross modules; the
-   `ir.model.access.csv` rows; `company_id` handling.
+   access rows; `company_id` handling.
 5. **Already there.** `find_examples` and `entity_lookup` for an existing feature, field or
    method that already does what `SCOPE` describes; `check_module_exists` for a module of the
    same purpose; `tests_covering` plus a grep of `tests/` in `W` for the tests that guard each

@@ -40,7 +40,7 @@ untagged run IS correct, and the scoping-vs-suppression test:
 below; neither of those restates them.
 
 **Fresh DB vs re-run - `-i` vs `-u`.** The example above is the **fresh-DB** case: `-i` installs
-the not-yet-installed module and runs its `at_install` tests in one pass. To RE-RUN the suite on a
+the not-yet-installed module and runs its tests in one pass. To RE-RUN the suite on a
 DB where the module is **already installed**, use `-u <module> --test-enable` instead - it re-runs
 them on every series, while `-i` on an already-installed module runs none of its tests on recent
 series (`${CLAUDE_PLUGIN_ROOT}/snippets/odoo-build-facts.md` § Test run on an existing database). So: a fresh DB / not-yet-installed module uses
@@ -63,9 +63,10 @@ series (`${CLAUDE_PLUGIN_ROOT}/snippets/odoo-build-facts.md` § Test run on an e
 - `--stop-after-init` - exit after load+test (CI-friendly).
 - `--test-tags` - **selection syntax (newer versions only - confirm availability):**
   `[-][tag][/module][:Class][.method]`. `-` excludes; an omitted tag in include-mode
-  defaults to `standard`. Every test class is implicitly `standard` + `at_install` until
-  changed via `@tagged`. `at_install` runs right after the module installs/updates;
-  `post_install` runs after **all** modules load (`@tagged('post_install', '-at_install')`).
+  defaults to `standard`. Every test class is implicitly `standard` plus one install phase:
+  `at_install` runs right after the module installs/updates, `post_install` after **all**
+  modules load. Which phase is the default, and how a class asks for the other:
+  `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-version-pivots.md` § Python tests.
   Example: `--test-tags :TestClass.test_func,/my_module,external`.
 - `--test-file` - run a specific test file (broadly available; confirm).
 

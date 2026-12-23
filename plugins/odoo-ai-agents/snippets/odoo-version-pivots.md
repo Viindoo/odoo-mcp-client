@@ -1,4 +1,4 @@
-# Odoo Version Pivots - v8-v19 SSOT
+# Odoo version pivots - SSOT
 
 Compact canonical table. Row format: **change** | **new API / mechanism** | **from vMIN** | **old: removed or alias**.
 "alias" = old name still works but emits DeprecationWarning. "REMOVED vN" = raises AttributeError / ImportError / ValidationError at that version.
@@ -13,6 +13,9 @@ Compact canonical table. Row format: **change** | **new API / mechanism** | **fr
 | Change | New API | From | Old |
 |---|---|---|---|
 | Unified access check | `check_access(operation)` / `has_access(operation)` | v18 | `check_access_rights(operation)` + `check_access_rule(operation)` = alias (DeprecationWarning v18+) |
+| Access rights and record rules | one model, `ir.access`: a row of `security/ir.access.csv` names a group, the `operation` letters and an optional `domain` (`access-groups-conventions.md` § Access rows and record rules) | v20 | `ir.model.access` and `ir.rule` **REMOVED v20**: their CSV and records no longer load, and a model without a row logs no warning; the target checkout's `upgrade_code` script converts them |
+| Access as a domain term | `(field, 'access', operation)` on `id` or a many2one | v20 | -- |
+| Custom access logic of a model | override `_access_domain` | v20 | overriding `_check_access` deprecated v20 |
 | Record rules on new (onchange) records | call `records._origin.check_access(op)`; on new ids `check_access` / `has_access` check access rows only | v18-v19 (v20 checks the origin itself) | earlier series evaluate the rule on the new record |
 | Filtered access | `_filtered_access(mode)` | v18 | `_filter_access_rules()` / `_filter_access_rules_python()` = alias |
 | User group test - single xmlid | `user.has_group('mod.xmlid')` | v8 | -- (present since v8) |
@@ -35,6 +38,19 @@ Which model a group hangs on, and how to declare it: `access-groups-conventions.
 | Change | New API | From | Old |
 |---|---|---|---|
 | Cycle check | `_has_cycle(field)` | v18 | `_check_recursion(field)` = alias |
+| Model backed by a query | `_table_sql()` returning `SQL` | v20 | `_table_query` **REMOVED v20**: ignored, and `test_lint` fails it |
+| Aggregation | `_read_group` in backend code, `formatted_read_group` for a formatted result | v19 | the dict-returning `read_group(domain, fields, groupby)` deprecated v19; **from v20 `read_group` is another method**, returning tuples |
+| Binary field value | a `BinaryValue` (`odoo.tools.binary`) that carries its own `filename`; write a `BinaryValue` such as `BinaryBytes(data, filename=...)`, or a base64 `str`; plain `bytes` raises, except on `raw` | v20 | base64 `bytes` and a companion filename field; `ir.attachment.datas` **REMOVED v20**: `raw` takes a `BinaryValue` or `bytes` |
+| System parameter | typed `get_str` / `get_int` / `get_float` / `get_bool` and `set_*` on `ir.config_parameter` | v20 | `get_param` / `set_param` **REMOVED v20** |
+| Current website in model code | `self.env.website` (may be empty) | v20 | `request.website`, `website.get_current_website()` **REMOVED v20** |
+| Domain building | `odoo.fields.Domain` | v19 | `odoo.osv.expression` deprecated v19, **REMOVED v20** |
+| SQL constraint, index | `models.Constraint(...)` / `models.Index(...)` attribute | v19 | `_sql_constraints` ignored with a warning from v19 |
+| Cursor, user, context of a record | `self.env.cr`, `self.env.uid`, `self.env.context` | v8 | `record._cr`, `_uid`, `_context` deprecated v19 |
+| Joining recordsets | `Model.concat(iterable)` / `Model.union(iterable)` on an empty recordset | v20 | the varargs form warns from v20 |
+| "(copy)" suffix on duplicate | default of a Char field named `name` (`copy=mark_as_copy(...)` for another field) | v20 | written by hand in `copy` / `copy_data`; from v20 `test_lint` fails a `copy_data` override that sets a translated field |
+| Several languages in one write | a `{lang: value}` dict on a translated field, so `test_lint` fails a `write` override that reads a translated field from `vals` | v20 | `update_field_translations` (kept) |
+| Controller route type | `type='jsonrpc'` | v19 | `type='json'` = alias (DeprecationWarning) |
+| Data population | the `populate` addon: `populate.blueprint` records in the module's `populate/` directory | v20 | the core `populate` command of earlier series **REMOVED v20** |
 | `translate=True` on a stored field | the column is `jsonb`: every raw SQL that reads it as text breaks, so grep core and the repository for its raw readers before making a core column translatable | v16 | a text column, translations in `ir.translation` |
 | Default taxes on plain journal-entry lines | not applied unless the context carries `account_default_taxes` | v19 | v16-v18 apply the account's default taxes on create |
 | Display name | `_compute_display_name` override | v12 | `name_get()` deprecated v17, **REMOVED v18** |
@@ -68,6 +84,7 @@ Which model a group hangs on, and how to declare it: `access-groups-conventions.
 | Change | Detail | From | Notes |
 |---|---|---|---|
 | Asset bundles | `assets` key in manifest | v15 | Pre-v15: `qweb` key + bundle XML in views |
+| Translation of manifest terms | the module's own `.pot` holds its name, summary and description | v20 | Pre-v20: `base.pot` |
 | Version string | Strict `adapt_version` regex enforcement | v17 | Pre-v17: lenient; malformed version strings are rejected at install from v17 |
 | Manifest version - code upgrade | Keep short form `x.y.z`; series-prefixed value CONVERTED, never bumped | CORE | `upg-conventions.md` Convention 1 |
 | Forward-port version | C1: `max(M + 1, S)` when installable on both series; the source version when dormant at the target | CORE | `[[fp-merge-absorption]]` C1 |
@@ -82,9 +99,16 @@ Which model a group hangs on, and how to declare it: `access-groups-conventions.
 | OWL becomes primary for views | OWL 2.x - `Component`, `useState`, `useService`, `registry.category('fields')` | v16 | from v16 form/list/kanban/fields use `Component`; `AbstractField`/`web.field_registry` → `registry.category('fields')`; legacy `web.Widget` no longer used in core views (class lingers, declining v16→v18) |
 | JS module header | `/** @odoo-module **/` | v15 | Mandatory v15-v17; auto-detected (can omit) **from v18**; `/** @odoo-module ignore **/` to opt out |
 | Legacy AMD define | `odoo.define(name, fn)` | v9 | Shim-only (compatibility layer) from v17; do NOT write new `odoo.define` code |
-| Test framework | `@odoo/hoot` | v18 | QUnit → Hoot from v18 (Hoot primary; QUnit still present at v18, last 100%-QUnit is v17) |
+| Test framework | `@odoo/hoot` | v18 | QUnit → Hoot from v18 (Hoot primary; QUnit still present at v18 and v19, gone at v20; last 100%-QUnit is v17) |
 
 > Detailed per-version JS/OWL authoring rules, pitfall catalogue, and per-version applicability: `skills/_shared/odoo-frontend-fidelity.md`.
+
+## Python tests
+
+| Change | New API | From | Old |
+|---|---|---|---|
+| Install phase of a test class | `post_install` by default; a class that must run right after its module installs takes `@tagged('at_install', '-post_install')` and a comment saying why | v20 | v12-v19: `at_install` by default, `@tagged('post_install', '-at_install')` to move a class |
+| Test base classes | `odoo-era-boundaries.md` row 3 | -- | -- |
 
 ## Core test-enforced authoring rules
 
@@ -125,32 +149,17 @@ a compute reads goes in the Settings tab's application group and keeps its group
 The PoS user group implies the internal-user group only from v20: on v17-v19 a cashier fixture
 lists `base.group_user` and `point_of_sale.group_pos_user`.
 
-## gettext placeholders (named required for multi-arg; E8505 lint failure v18+)
+## gettext placeholders
 
-CORE Odoo rule enforced by a core test. Applies to ALL distributions.
-
-In `_()` / `_lt()` translation calls that interpolate MORE THAN ONE variable, use NAMED
-placeholders `%(name)s` with keyword arguments - never multiple positional `%s`. A single
-positional `%s` is acceptable.
+A `_()` / `_lt()` call that interpolates more than one variable uses named placeholders
+`%(name)s` with keyword arguments; a single positional `%s` is fine.
 
 ```python
-# v14+ correct (named, lint-clean on v18+):
 raise UserError(_("Answer to %(field)s is not valid, expected %(kind)s.", field=name, kind="int"))
-
-# v18 E8505 FAILURE (two unnamed placeholders):
-raise UserError(_("Answer to %s is not valid, expected %s.", name, "int"))
 ```
 
-- **Capability:** the multi-arg `_()` signature exists from **v14+** (verified v14, v16, v17, v18).
-  `GettextAlias.__call__` is `def __call__(self, source):` (single-arg, no `*args`/`**kwargs`) on
-  v12 AND v13 - passing extra positional/keyword args on v13 or earlier raises `TypeError`, it does
-  not lint-fail. Multi-var interpolation pre-v14 is done via `%` outside the call.
-- **v14-v17:** named placeholders are supported and preferred, but a positional multi-`%s` call
-  does NOT lint-fail.
-- **v18+:** this is a hard `test_lint` FAILURE, not a style nit - `test_lint`'s gettext AST checker
-  (`TestI18nChecks.test_gettext_placeholders`) rejects more than one unnamed placeholder: pylint
-  symbol `gettext-placeholders`, message code **E8505**. Escaped `%%s` and a single `%s` are still
-  OK. The check is NEW at v18 (absent at v16/v17).
-- Treat an E8505 finding as a BUILD FAILURE - fix by switching to named placeholders, never by
-  suppressing the lint check.
-
+- The call takes arguments from v14; on v12 and v13 they raise `TypeError`, so interpolate with
+  `%` outside the call there.
+- v14-v17: a call with several `%s` does not fail lint. v18+: `test_lint` fails it (pylint
+  `gettext-placeholders`, E8505) - a build failure, fixed by naming the placeholders, never by
+  suppressing the check.
