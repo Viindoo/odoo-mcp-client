@@ -2,6 +2,8 @@
 
 # CSS and SCSS
 
+**Contents:** Syntax and Formatting - Properties order - Naming Conventions - Use of CSS Variables
+
 ## Syntax and Formatting
 
 SCSS:

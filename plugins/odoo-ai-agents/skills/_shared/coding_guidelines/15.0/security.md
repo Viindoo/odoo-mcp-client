@@ -2,6 +2,8 @@
 
 # Security Pitfalls
 
+**Contents:** Unsafe Public Methods - Bypassing the ORM - Unescaped field content - Escaping vs Sanitizing - Evaluating content - Accessing object attributes
+
 As a developer, it is important to understand the security mechanisms and avoid
 common mistakes leading to insecure code.
 

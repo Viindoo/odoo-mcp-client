@@ -2,6 +2,8 @@
 
 # Module structure
 
+**Contents:** Directories - File naming
+
 ## Directories
 
 A module is organized in important directories. Those contain the business logic; having a look at them should make you understand the purpose of the module.

@@ -2,6 +2,8 @@
 
 # Python
 
+**Contents:** PEP8 options - Imports - `__init__.py` import order - Model name attributes are literals - Idiomatics of Programming (Python) - Programming in Odoo
+
 > Warning: Do not forget to read the Security Pitfalls section (security.md) as well to write secure code.
 
 ## PEP8 options
