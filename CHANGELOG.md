@@ -6,6 +6,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [8.22.1] - 2026-12-23
+
+### Fixed
+
+- `odoo-local`: a catalog row that declares no `port_pool_size` gets a pool of 100 ports (it
+  was 10), so several sessions working in parallel on one machine no longer run out. When leases
+  of other runs hold the whole pool, the `PORT_POOL_EXHAUSTED` remedy tells the agent to report
+  the holders to the user and names `port_pool_size` (#377).
+- Hooks: a transcript record whose structured tool result is not an object (an `Agent` call the
+  harness cancelled, for one) no longer hides a lease a child agent handed up. Before, the
+  release of that lease was denied, and the teardown and hand-back gates let an agent finish
+  with the lease still live.
+- Odoo 20 guidance, corrected against the 20.0 source after an acceptance run on a real
+  instance:
+  - `skills/_shared/odoo-frontend-fidelity.md` has the OWL 3 era of series 20 (props through
+    `useProps`, `proxy` and `signal` state, component members through `this.` in templates,
+    `t-call-slot`, and what the OWL 2 forms do there); the `.js` row of every series index
+    points at the era of its series.
+  - `coding_guidelines/20.0/tests.md`: a module's own test tag runs both JS unit suites of
+    `web` on that module's tests; tagging the suites under `web` ran the tests of `web`.
+    `snippets/odoo-build-facts.md`: a re-run on an existing database runs no JS unit suite.
+  - `snippets/access-groups-conventions.md`: a privilege points at the top-level category.
+  - `snippets/new-module-manifest.md`: the keys the manifest lint checks are read from the
+    lint's own list in the checkout, a key every sibling module states stays, and a scaffolded
+    file the series does not load is deleted.
+  - `snippets/odoo-version-pivots.md`: a Binary field also takes a `{'filename', 'content'}`
+    dict.
+- `odoo-coder` asks for its node's commit and leaves the number of commits to the repository's
+  convention; it asked for exactly one, against the Odoo convention of one module per commit.
+- `odoo-instance-ops` runs a request that follows its report as a new dispatch; it answered
+  that its run had ended.
+
 ## [8.22.0] - 2026-12-23
 
 ### Added
