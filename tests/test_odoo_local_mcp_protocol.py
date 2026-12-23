@@ -496,6 +496,9 @@ def test_port_pool_exhausted_remedy_branches_on_the_allocator_reason():
     holders_present = errors.remedy_for("PORT_POOL_EXHAUSTED", {"fields": {"holders": [{"token": "t1"}]}})
     assert holders_present == entry["default"]
     assert "release" in holders_present.lower()
+    # Holders of other runs cannot be released by the caller: the remedy names the catalog key
+    # that gives the pool more ports, so the agent can tell the user about it.
+    assert "port_pool_size" in holders_present
 
     no_diagnostics = errors.remedy_for("PORT_POOL_EXHAUSTED")
     assert no_diagnostics == entry["default"]

@@ -86,17 +86,18 @@ with no separate `http_port_base` would let the pool hand out the declared/share
 `exclusive-running` lease. Covered by `test_allocator.py::test_pooled_port_never_equals_the_declared_http_port`
 and `::test_concurrent_pooled_acquires_never_collide_with_declared_port`.
 
-**P5b - catalog-wide reservation (closes the boundary off-by-one).** The single-instance exclusion
-above is not sufficient across a MULTI-instance catalog: declared ports may step by 10 (older
-catalogs from `40-instance-profile.sh`) while a pool spans `DEFAULT_POOL_SIZE=10` ports starting at
-`declared_port + 1`, so instance 0's pool ends exactly AT instance 1's declared port (e.g. 8069's
-pool reaching 8079, a second catalog entry's declared port). `cmd_acquire` reserves EVERY
+**P5b - catalog-wide reservation.** The single-instance exclusion above is not sufficient across a
+MULTI-instance catalog: a pool starts at `declared_port + 1` and spans `DEFAULT_POOL_SIZE` ports
+(100) unless the row sets `port_pool_size`, which is more than separates two declared ports, so
+instance 0's pool contains instance 1's declared port (e.g. 8069's pool containing 8079, a second
+catalog entry's declared port). `cmd_acquire` reserves EVERY
 catalog-declared `http_port`, not only the acquiring instance's own: it reads the full catalog via
 the same `load_instances()` call already made (before the `with _locked()` critical section, so this
 adds no new lock and no deadlock risk) and passes the whole set as the `reserved` exclusion to
-`_pick_ports`. This is what closes the boundary off-by-one on an EXISTING catalog; the port step of 11 for new
-instances (`40-instance-profile.sh`) is a COSMETIC companion only - it does not touch
-already-declared ports and does not by itself prevent the collision. Covered by
+`_pick_ports`. This reservation is what keeps a declared port out of every pool; the port step of
+11 for new instances (`40-instance-profile.sh`) only spaces the declared ports. The pools of
+neighbouring rows overlap: the registry is machine-wide and `_pick_ports` skips every leased port,
+so two rows never hand out the same one. Covered by
 `test_allocator.py::test_maxed_out_pool_never_hands_out_a_sibling_instances_declared_port`.
 
 **P6 - bootstrap-race safety (two same-series projects racing to spin up first).** A `db_name`

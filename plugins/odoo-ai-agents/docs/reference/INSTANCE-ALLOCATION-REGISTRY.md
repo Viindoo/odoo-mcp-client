@@ -32,8 +32,8 @@ Per `[[instance]]`, add OPTIONAL fields (absent = derive a default; old files st
 |-------|---------|---------|
 | `profile` | `""` | short name for this instance within its series (e.g. `"community"`, `"enterprise"`); allows multiple profiles on the same series to coexist |
 | `instance_key` | `<series>:<profile>` (colon) | stable key for addressing this instance; computed at read time from `series`+`profile` when not explicit. Note: the venv DIRECTORY is `venvs/<series>-<profile>` (dash/slug) - a separate concept. |
-| `http_port_base` | `http_port` | low end of this instance's port pool |
-| `port_pool_size` | `10` | how many ports the allocator may hand out from `http_port_base` (version-agnostic numbers; the consumer maps each to a CLI flag via `cli_help`) |
+| `http_port_base` | `http_port + 1` | low end of this instance's port pool |
+| `port_pool_size` | `100` | how many ports the allocator may hand out from `http_port_base`; every session on the machine draws on the same pool, and a pool may overlap a neighbouring row's (a leased or declared port is never handed out twice) (version-agnostic numbers; the consumer maps each to a CLI flag via `cli_help`) |
 | `db_name_prefix` | `db_name` | prefix for ephemeral DBs: `<prefix>_t_<uuid8>` |
 | `db_port` | absent | optional Postgres port when the cluster is not on the libpq/`PGPORT` default; ABSENT is valid and MUST NOT be fabricated as `5432` - an emitted default would silently override `PGPORT` |
 | `odoo_root` | absent | the core checkout root that makes `import odoo` resolve for a SOURCE instance (a venv alone does not: `odoo-bin` works only because it puts the repo root on `sys.path[0]`). Recorded by `45-venv.sh` from the repo whose server launcher (`odoo-bin`, or `openerp-server` on the series whose core package is `openerp/`) passed `--version` |
