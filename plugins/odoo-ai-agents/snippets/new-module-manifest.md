@@ -6,7 +6,7 @@ The manifest of a **new Odoo module**.
 
 ## 1. Scaffold first (mandatory)
 
-When creating a new module, ALWAYS generate the skeleton with:
+Generate a new module's skeleton with:
 
 ```bash
 odoo-bin scaffold <new_module_name> <addons-dir>
@@ -17,32 +17,20 @@ checklist). Extending an EXISTING module needs no scaffold.
 
 ---
 
-## 2. Preserve scaffold output - only fill what is needed
+## 2. Fill the scaffold, keep its placeholders
 
-After scaffolding, fill in or change only the keys that the task actually requires
-(e.g. `name`, `summary`, `depends`, `data`) and `version` (§ 3). **Do NOT delete or uncomment the commented
-placeholder keys** that `odoo-bin scaffold` emits in `__manifest__.py`. For example,
-scaffold emits lines such as:
+Fill or change only the keys the task needs (`name`, `summary`, `depends`, `data`) and `version`
+(§ 3). A commented placeholder key the scaffold emits (`# 'demo': [],`) stays as generated until
+the task needs it, and so does a skeleton file not needed yet. Two things are removed:
 
-```python
-# 'category': 'Uncategorized',
-# 'depends': [],
-# 'data': [],
-# 'demo': [],
-```
-
-Keep those comment lines exactly as generated. Uncomment and fill a key only when the task
-explicitly needs it.
-
-The same principle applies to the full skeleton (`models/`, `views/`, `__init__.py`, etc.):
-fill only what is needed, preserve what is not yet needed.
-
----
-
-A key that is present with its default value (an empty `data` or `demo` list, `application:
-False`, an empty `summary`) fails the manifest lint of a series that has one, for every addon on
-the addons path: after scaffolding, delete such a live key. A commented placeholder line is not a
-key and stays.
+- A scaffolded file the target series does not load, with its commented manifest line: the access
+  file, when `coding_guidelines/<series>/module-structure.md` § File naming names another one.
+- A live key left at its default value: it fails the manifest lint of a series that has one, for
+  every addon on the addons path. The keys held to this are the `verified_keys` of
+  `odoo/addons/test_lint/tests/test_manifests.py` in the series' checkout, against
+  `_DEFAULT_MANIFEST` of `odoo/modules/module.py` (an empty `data` list, `application: False`,
+  `installable: True` where the list names it). A key every sibling module of the repository
+  states at its default stays: the repository's own lint exempts it.
 
 ## 3. Version field - data-driven, short form
 

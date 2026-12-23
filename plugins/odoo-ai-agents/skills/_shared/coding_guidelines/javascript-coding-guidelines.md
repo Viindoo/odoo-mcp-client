@@ -42,6 +42,10 @@ import { a } from "@module/file";
 
 const { Component, useState } = owl;
 ``` 
+
+> Plugin rule (not in the upstream text): the import form and the component shape of the target
+> series are those of its era in `../odoo-frontend-fidelity.md`; they govern over the example above.
+
 * Do not use the value of an assignment expression for anything, assignments should always be their own statement:
 
 Instead of: 

@@ -20,15 +20,15 @@ own steps resolved the series and the era. Read only the section of the era you 
 ## OWL workflow
 
 **Round 0.5 - OWL pitfall grounding checklist (gate).** Before emitting any OWL/JS, assert each class from `${CLAUDE_PLUGIN_ROOT}/skills/_shared/odoo-frontend-fidelity.md` ("OWL pitfall catalogue") is satisfied for the target version:
-- [ ] **t-on handlers** - no bare free-identifier arrow call (`() => onFoo()`); use `() => this.onFoo()`, the auto-bound `t-on-click="onFoo"`, or `onChange.bind="onFoo"` for props.
-- [ ] **useService reactivity** - the wrapping differs per series: copy the target series' form from `find_examples(query='useService useState', odoo_version='<version>')`.
+- [ ] **t-on handlers** - the handler form of the series' era (Class 1); never a bare free-identifier arrow call (`() => onFoo()`).
+- [ ] **useService reactivity** - the wrapping differs per series: copy the target series' form from `find_examples(query='useService', odoo_version='<version>')` (Class 2).
 - [ ] **No raw `contenteditable`** - delegate to `web_editor` Wysiwyg, lazy-loaded in `onWillStart`, with stable props built once.
 - [ ] **SCSS in `calc()`** - interpolate Sass functions: `calc(#{map-get(...)} * 2)`, never bare `map-get(`/`min(` inside `calc(`.
 - [ ] **No `--bs-*` assumptions** - Odoo sets `$variable-prefix:''`; a runtime custom property is un-prefixed, and none is defined from itself.
 - [ ] **`Dialog` body** - body content goes in the default slot; only `header`/`footer` are named slots.
 - [ ] **Inherited QWeb templates** - an xpath into a `t-if`/`t-elif` -> `t-elif`/`t-else` chain follows `${CLAUDE_PLUGIN_ROOT}/skills/_shared/coding_guidelines/<version>/xml.md` § Inheriting QWeb templates (the static gate BLOCKs a `before`/`after` that splits the chain).
 
-**Round 1 - detect OWL sub-version (parallel when porting).** The `patch()` form of the series comes from `${CLAUDE_PLUGIN_ROOT}/skills/_shared/odoo-frontend-fidelity.md`; lifecycle hooks come from `@odoo/owl` in every OWL version. The series is the one Round 0 resolved (`${CLAUDE_PLUGIN_ROOT}/snippets/project-facts-resolution.md`); never assume one. If porting between versions, call `api_version_diff` to surface breaking changes first.
+**Round 1 - detect OWL sub-version (parallel when porting).** The component shape, the imports and the `patch()` form of the series come from the series' era in `${CLAUDE_PLUGIN_ROOT}/skills/_shared/odoo-frontend-fidelity.md`. The series is the one Round 0 resolved (`${CLAUDE_PLUGIN_ROOT}/snippets/project-facts-resolution.md`); never assume one. If porting between versions, call `api_version_diff` to surface breaking changes first.
 
 **Round 2 - discover existing components + gather examples (parallel, all independent):**
 1. `module_inspect(name=<module>, method='owl', odoo_version='<version>')` - enumerate OWL components; check naming collisions.
@@ -38,7 +38,7 @@ own steps resolved the series and the era. Read only the section of the era you 
 
 Confirm currency of every core registry/service/hook API you call at the target version (JS and OWL have no core-API table: `lookup_core_api` covers Python only): `api_version_diff(symbol='<symbol>', from_version='<older>', to_version='<version>')` when the code crosses versions, plus `find_examples(query='<hook/registry usage>', odoo_version='<version>')` for real indexed usage AT the target.
 
-**Round 3 - write the component.** Write the OWL `<1.x|2.x>` component - `setup()` + lifecycle hooks + template, any `patch()` block, and the `registry.category('…').add(…)` registration - grounded in the Rounds 1-2 example snippets, registry category, and verified import paths. Reason step by step before writing when: logic crosses multiple components via `useChildSubEnv`/`useBus`; a custom service holds state surviving unmount; or a `patch` must call `super` at a position-sensitive point relative to side effects.
+**Round 3 - write the component.** Write the OWL component in the form of the series' era - `setup()` + lifecycle hooks + template, any `patch()` block, and the `registry.category('…').add(…)` registration - grounded in the Rounds 1-2 example snippets, registry category, and verified import paths. Reason step by step before writing when: logic crosses multiple components through a sub-environment or a bus; a custom service holds state surviving unmount; or a `patch` must call `super` at a position-sensitive point relative to side effects.
 
 **Round 4 - assemble complete output.**
 
@@ -47,4 +47,4 @@ Confirm currency of every core registry/service/hook API you call at the target 
 1. **JS file** - `/** @odoo-module **/` first line per `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-version-pivots.md` §JavaScript/OWL/tests row "JS module header" (and `${CLAUDE_PLUGIN_ROOT}/skills/_shared/odoo-frontend-fidelity.md`), then `import`s from verified paths, then the component class, then registry `.add()`.
 2. **XML template file** - separate file preferred for templates over ~10 lines.
 3. **Manifest assets block** - register the way the series does, in the descriptor of the agent's step 2.
-4. **OWL version notes** - briefly note any 1.x→2.x differences relevant to the generated code.
+4. **OWL version notes** - briefly note any difference between OWL majors relevant to the generated code.

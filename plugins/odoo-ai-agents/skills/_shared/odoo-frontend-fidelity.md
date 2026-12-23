@@ -1,21 +1,51 @@
 # Odoo Frontend Fidelity - era-aware OWL/JS/SCSS ground truth (SSOT)
 
+**Contents:** Era 4 - OWL 3 / ES modules (v20 onward) - FULL - Era 3 - OWL 2 / ES modules (v16-v19) - FULL - Era 2 - OWL 1 / dual system (v15 only) - Era 1 - Legacy AMD / Widget (v8-v14) - pointer only - Token reality - OWL pitfall catalogue (corrected, version-tagged)
+
 > **Ground truth = OSM + the running instance, not memory.** The rules below are stable; any
 > concrete *token name*, *signature* or *bundle path* is version-specific - confirm it for the
 > target version before relying on it.
 
 ---
 
-## Era 3 - OWL 2 / ES modules (v16 onward) - FULL
+## Era 4 - OWL 3 / ES modules (v20 onward) - FULL
+
+Components are OWL 3 imported from `@odoo/owl`; `web` also loads a compatibility layer
+(`web/static/src/owl2/`) that keeps a few OWL 2 names and rejects the rest. Era 3 code does not
+run here: take the shape from a core component of the series (`find_examples`, or
+`web/static/src/views/fields/boolean/`), never from memory. The library's reference is
+`web/static/lib/owl/owl.d.ts` in the checkout.
+
+| You write | At this era | The Era 3 form here |
+|---|---|---|
+| Props | a class field `props = useProps({...standardFieldProps, mode: t.string().optional("x")})`: entries are `t.*` types (`t` from `@odoo/owl`), a default is the argument of `.optional()`, and only declared keys reach `this.props` | `static props` or `static defaultProps`: the component throws when constructed |
+| Props another module extends | export the schema object; the extension adds keys to it (`Object.assign(xProps, {...})`), a subclass re-declares `props = useProps({...parentProps, ...})` | patching `static props` |
+| Local state | `proxy({...})`; `signal(v)` (read `s()`, write `s.set(v)`); `computed(fn)` | `useState`, `reactive`: not exported |
+| Element ref | a class field `x = signal.ref()`, `t-ref="this.x"`, read `this.x()` | `useRef("name")`: not exported |
+| Effects, listeners | `useEffect(fn)` re-runs when a signal or proxy `fn` read changes (no dependency array); `useListener(target, event, handler)`, the handler not bound to the component | the dependency-array effect is `useLayoutEffect` of `@web/owl2/utils`; `useExternalListener`, `useChildSubEnv`, `onRendered`: not exported |
+| Env, forced render | `useEnv`, `useSubEnv`, `onWillRender`, `render(component)` from `@web/owl2/utils` | the same names from `@odoo/owl`; `this.render()` |
+| Template expressions | every component member through `this.`: `this.props.x`, `this.state.y`, `t-on-click="this.onClick"`; only `t-set`, `t-foreach` and slot-scope variables are bare | a bare `props.x` or method name resolves to nothing |
+| Template directives | `t-call-slot` renders a slot, `t-out` outputs, `t-model.proxy` binds a proxy field, the `Portal` component or `t-custom-portal` | `t-slot`, `t-raw`, `t-portal`: ignored with a console warning; `t-esc`: deprecated |
+| Services | `useService("name")`, its result already reactive | `useState(useService(...))` |
+
+Unchanged from Era 3: `Component`, `xml`, `static template`, `static components`, `setup()`, the
+lifecycle hooks (`onWillStart`, `onMounted`, `onPatched`, `onWillUnmount`, `onWillUpdateProps`),
+`patch(Target.prototype, {...})`, `registry.category(...)` and the shape of what it registers,
+`t-component`, `t-props`, `t-key`, `t-call`, `t-set-slot`, `t-slot-scope`, `t-att-*`.
+
+Tests: `mountWithCleanup`, `mockService` and `getService` keep their names; the test environment
+comes from `makeTestApp` (`web/static/tests/_framework/app_test_helpers.js`), and `makeMockEnv`
+is gone.
+
+---
+
+## Era 3 - OWL 2 / ES modules (v16-v19) - FULL
 
 Module system is native `import` / `export` (the `/** @odoo-module */` pragma still accepted);
 components are OWL 2 (2.8.x) imported from `@odoo/owl`. Resolve the exact OWL minor and any
 token/signature via OSM per target version.
 
-### Baseline (v16 onward, identical unless a sub-row says otherwise)
-
-> For a target newer than the last sub-row, verify the OWL minor, `patch()` arity and service
-> reactivity for that version via OSM before relying on these defaults.
+### Baseline (v16-v19, identical unless a sub-row says otherwise)
 
 - **Imports:** `import { Component, useState, useService, onWillStart } from "@odoo/owl";`
   (registry, hooks and core utilities from their own modules, e.g.
@@ -112,7 +142,8 @@ Each class has its symptom, root cause, correct pattern and the series it applie
   at render time.
 - **Correct pattern:** `t-on-click="onFoo"` (method) or `t-on-click="() => this.onFoo(ev)"`;
   for slot scope use the slot variable. Never `() => onFoo()` against a free identifier.
-- **Version applicability:** v16+ (verify new majors via OSM).
+- **Version applicability:** v16-v19. At Era 4 every handler goes through `this.`
+  (`t-on-click="this.onFoo"`, `() => this.onFoo(ev)`): a bare method name resolves to nothing.
 
 ### Class 2 - non-reactive `useService` in templates
 
@@ -124,7 +155,8 @@ Each class has its symptom, root cause, correct pattern and the series it applie
 - **Correct pattern:** resolve per target version + per service. v16-v18: wrap non-reactive
   services in `useState(useService("..."))`. v19: plain `useService("...")` for services that
   are `reactive()`; confirm which via OSM.
-- **Version applicability:** required v16; canonical v17/v18; dropped v19 (per-service).
+- **Version applicability:** required v16; canonical v17/v18; dropped v19 (per-service); no
+  wrapper at v20, where `useService` returns a reactive object and `useState` is not exported.
 
 ### Class 3 - raw `contenteditable` instead of the editor
 
@@ -181,4 +213,5 @@ Each class has its symptom, root cause, correct pattern and the series it applie
 - **Root cause / ground truth:** OWL checks component props only when the app runs in dev mode,
   so reading the compiled XML, a manual check or a screenshot in normal mode cannot catch a wrong
   prop.
-- **Version applicability:** all v16+ (verify new majors via OSM).
+- **Version applicability:** all v16+. At Era 4 the framework's test app runs with dev mode off,
+  so the debug-mode acceptance run is the one that checks props.
