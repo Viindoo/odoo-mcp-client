@@ -26,3 +26,14 @@ Attributions
        https://odoo-semantic.viindoo.com
 
    Sign up for an API key at https://odoo-semantic.viindoo.com/install/
+
+3. Odoo documentation
+
+   The files under plugins/odoo-ai-agents/skills/_shared/coding_guidelines/
+   reproduce and adapt parts of the Odoo documentation
+   (https://github.com/odoo/documentation), Copyright (c) Odoo S.A., licensed
+   under the Creative Commons Attribution-ShareAlike 4.0 International License
+   (https://creativecommons.org/licenses/by-sa/4.0/). Each file names the page
+   it comes from; text marked "Plugin rule" is an addition of this project.
+   Those files are distributed under that same license, not under the MIT
+   License.
