@@ -6,6 +6,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [8.22.0] - 2026-12-23
+
+### Added
+
+- Odoo 20 coding guidelines (`skills/_shared/coding_guidelines/20.0/`), from Odoo's 20.0
+  guidelines: access rights and record rules as rows of `ir.access.csv`, the `populate/`
+  directory, and the series' test rules (a test class runs after all modules are installed unless
+  it says otherwise; Hoot is the only JavaScript runner).
+- `snippets/odoo-version-pivots.md` records what series 20 changed, each row checked against the
+  20.0 source: the single access model `ir.access`, `_table_sql`, `BinaryValue`, typed
+  system-parameter getters, `env.website`, the install phase of a test class, and what it removed
+  (`ir.model.access`, `ir.rule`, `odoo.osv`, `ir.attachment.datas`, `get_param`,
+  `SingleTransactionCase`, QUnit). `snippets/access-groups-conventions.md` covers the single
+  access model.
+- `skills/_shared/coding_guidelines/INDEX.md` § Where to look: which source answers which
+  question, and Odoo's developer reference by topic on the branch of the series. A series with no
+  guideline directory uses the nearest one below it.
+- `snippets/upg-conventions.md`: a series upgrade runs the target checkout's `upgrade_code`
+  scripts before the first hand edit.
+
+### Changed
+
+- Every series index (`coding_guidelines/<series>/INDEX.md`) names the sections to read for a
+  file type (`python.md § Imports, § Programming in Odoo`) where it named whole files, and a
+  guideline file over 100 lines opens with a Contents line. Writing a model now reads about
+  23 kB of guidance where it read about 62 kB.
+- Agents, skills and snippets that named `ir.model.access`, `ir.rule` or an at-install test
+  default state the rule in a form that holds on every series (`odoo-coder`,
+  `odoo-code-reviewer`, `odoo-backend-debugger`, `odoo-doc-writer`, `odoo-impact-recon`,
+  `odoo-security-audit`, `odoo-platform-design-principles.md`, `ODOO-TESTING.md`,
+  `odoo-era-boundaries.md`).
+- `snippets/xml-view-conventions.md` holds only its own rule, what an inherited view anchors on,
+  and every series index names it.
+- The orchestration lint reads the guideline series from the directories, so a new series needs
+  no code change, and its version-claim rule covers series past 19.
+- `NOTICE` credits the Odoo documentation the coding guidelines reproduce (CC BY-SA 4.0).
+- git-toolkit 0.11.7 -> 0.11.8: commits in an Odoo repository follow Odoo's git guidelines - one
+  module per commit unless the parts work only together, a lowercase subject sentence that
+  carries the reason, a body that names the affected part and explains why, the guideline's four
+  reference forms, and each tag with the guideline's meaning. The shared convention no longer
+  asks to capitalize a subject.
+
+### Fixed
+
+- Series indexes pointed at sections of `odoo-version-pivots.md` under names no heading has; a
+  test now fails an index that names a missing file or section.
+- `odoo-forward-port` (`references/fp-phase-p9-p12.md`) named the wrong snippet for the rule on
+  a test run on an existing database.
+
 ## [8.21.0] - 2026-12-22
 
 ### Added
