@@ -187,17 +187,36 @@ _project_dir_nongit_key() {
     _project_dir_hash12 "$marker"
 }
 
-# repo-key: sha256(realpath(git rev-parse --git-common-dir))[:12]. Falls back
-# to the non-git marker key when there is no git-common-dir (outside any repo,
-# or git itself is unavailable) - `git rev-parse --git-common-dir` prints the
-# SAME shared .git dir for every linked worktree of one repo, so this key
-# converges across worktrees and isolates across repos.
-_project_dir_repo_key() {
+# repo SOURCE: realpath(git rev-parse --git-common-dir), else the non-git
+# marker root walked up from $PWD. The repo-key is sha256(source)[:12];
+# `git rev-parse --git-common-dir` prints the SAME shared .git dir for every
+# linked worktree of one repo, so the key converges across worktrees and
+# isolates across repos. Returns 1 when neither exists.
+_project_dir_repo_source() {
     local common real
-    common="$(git rev-parse --git-common-dir 2>/dev/null)" || { _project_dir_nongit_key; return; }
+    common="$(git rev-parse --git-common-dir 2>/dev/null)" || { _project_dir_marker_root "$PWD"; return; }
     real="$(_project_dir_realpath_dir "$common")" || return 1
     [ -n "$real" ] || return 1
-    _project_dir_hash12 "$real"
+    printf '%s\n' "$real"
+}
+
+# Record, in SHARE dir $1, the path $2 its key was derived from (file
+# `.source-path`, the path and a newline - tools/project_state.py reads it).
+# Same record from every resolution route (paths.py mirrors this). Written only
+# when absent or different, through a temp file and an atomic rename, so
+# concurrent resolutions never leave a torn or half-written record. Best
+# effort: a failure here never fails a resolution.
+_project_dir_record_source() {
+    local dir="$1" src="$2" cur="" tmp
+    [ -f "$dir/.source-path" ] && cur="$(cat "$dir/.source-path" 2>/dev/null)"
+    [ "$cur" = "$src" ] && return 0
+    tmp="$(mktemp "$dir/.source-path.tmp.XXXXXX" 2>/dev/null)" || return 0
+    if printf '%s\n' "$src" > "$tmp" 2>/dev/null; then
+        mv -f "$tmp" "$dir/.source-path" 2>/dev/null || rm -f "$tmp"
+    else
+        rm -f "$tmp"
+    fi
+    return 0
 }
 
 # A worktree NAME an agent may pick for a new checkout (mirrors paths.py
@@ -262,14 +281,15 @@ resolve_project_dir_share() {
         printf '%s\n' "$override"
         return 0
     fi
-    local home key dir
+    local home src key dir
     home="$(_project_dir_home)" || return 1
-    key="$(_project_dir_repo_key)" || {
+    src="$(_project_dir_repo_source)" && key="$(_project_dir_hash12 "$src")" || {
         printf 'resolve_project_dir: not inside a git repo and no project marker (__manifest__.py, __openerp__.py, or .odoo-ai-root) found walking up from %s. Set $ODOO_AI_PROJECT_DIR to an explicit absolute path.\n' "$PWD" >&2
         return 1
     }
     dir="${home%/}/projects/${key}"
     mkdir -p "$dir" || return 1
+    _project_dir_record_source "$dir" "$src"
     printf '%s\n' "$dir"
 }
 

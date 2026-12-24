@@ -128,6 +128,17 @@ session holds (`lease_list` scope `all`, `age_s`) with the `lease_gc` remedy. Th
   change applies to Claude Code sessions started afterwards: say so. From then on, each session
   end removes what a session left there once nothing in it changed for `SWEEP_MAX_AGE_DAYS`
   days. Honours `ODOO_AI_NO_CLAUDE_TMP=1`.
+- **38-project-state** - shows which per-repository state folders (`$ODOO_AI_HOME/projects/<key>`)
+  belong to a repository that is gone, and removes the ones the operator chooses (a folder that
+  holds no file is cleared without it, at a session end a day later). Run
+  `"$STEPS_DIR/38-project-state.sh" propose`: it prints the counts (`COUNT`, `EMPTY`, `GONE`,
+  `MAYBE_UNMOUNTED`, `UNKNOWN`), one `PROJECT=` row per folder (key, status, files, bytes, the
+  repository path it was made for) and a `QUESTION`. Put the question to the user with the rows:
+  `gone` means the repository is not found on this machine now, `maybe-unmounted` that its disk may
+  be unplugged, `unknown` that the folder predates the record. A folder holds the designs, plans
+  and worklogs of that repository and a removal is not undone: say so. Run `apply --yes` with
+  `--empty`, `--gone` or one `--key <key>` per folder the user named - an `unknown` or
+  `maybe-unmounted` folder goes only by its key; with no yes, run nothing.
 - **40-instance-profile** - writes `$ODOO_AI_HOME/instances.toml` as
   `[[instance]]` array-of-tables entries from the confirmed spec passed via
   `ODOO_AI_PROFILE_SPEC` (a JSON array of instance objects). Step `40` does

@@ -47,6 +47,9 @@ Reusable across the worktrees and runs of a repo:
 | `visual/baselines/`, `visual/doc/` | visual-regression baselines, the doc-illustration screenshot cache |
 | `brand-tokens.json`, `mockups/`, `glossary.yml`, `cost-config.json` | project-declared inputs: brand tokens, mockups, the curated glossary, the cost override of `odoo-brl` |
 
+A project folder also holds `.source-path`, the path its key was derived from, so that
+`/odoo-ai-agents:odoo-setup state` can list the folders whose repository is gone.
+
 ## Tier-2 ISOLATE list
 
 State of one run or one worktree:

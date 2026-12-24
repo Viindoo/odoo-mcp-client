@@ -6,7 +6,7 @@
 Under <state root>/projects (paths.state_root(), $ODOO_AI_HOME) a folder is removed when its whole
 tree holds only directories and nothing in it changed within the last day. The rule applies first
 to each per-worktree folder (projects/<p>/worktrees/<w>), then to each project folder
-(projects/<p>), judged on the tree as it was before the sweep so a project whose only content was
+(projects/<p>; its source record, `.source-path`, does not count as content), judged on the tree as it was before the sweep so a project whose only content was
 empty per-worktree folders goes in the same run. Any other kind of entry anywhere in a tree - a
 file, a symlink (never followed), a socket - keeps that whole folder, as does a tree that cannot be
 read in full. Directories are removed with rmdir only, deepest first, so a folder that gained
@@ -29,7 +29,9 @@ WORKTREES = "worktrees"
 
 def idle_empty_tree(path, cutoff):
     """The directories of the tree at `path`, deepest first, when it holds only real directories
-    and none changed since `cutoff`; None otherwise (including a tree that cannot be read)."""
+    and none changed since `cutoff`; None otherwise (including a tree that cannot be read).
+    A source record (a regular file `paths.SOURCE_RECORD` directly in `path`) is not content: it
+    says where a project folder came from and holds nothing of value."""
     found = []
     stack = [path]
     while stack:
@@ -39,6 +41,9 @@ def idle_empty_tree(path, cutoff):
                 return None
             with os.scandir(current) as it:
                 for entry in it:
+                    if (current == path and entry.name == paths.SOURCE_RECORD
+                            and entry.is_file(follow_symlinks=False)):
+                        continue
                     if not entry.is_dir(follow_symlinks=False):
                         return None
                     stack.append(entry.path)
@@ -56,12 +61,18 @@ def _children(path):
         return []
 
 
-def _remove(dirs):
+def _remove(dirs, record_dir=None):
     """rmdir each directory in order; the number removed. A refusal keeps that directory, and so
-    every directory above it, which rmdir refuses in turn."""
+    every directory above it, which rmdir refuses in turn. `record_dir`'s source record is
+    unlinked only when everything below it went."""
     removed = 0
     for directory in dirs:
         try:
+            if directory == record_dir and removed == len(dirs) - 1:
+                try:
+                    os.unlink(os.path.join(directory, paths.SOURCE_RECORD))
+                except FileNotFoundError:
+                    pass
             os.rmdir(directory)
         except OSError:
             continue
@@ -79,7 +90,7 @@ def sweep(root=None, now=None, min_age_s=MIN_AGE_S):
     for project in _children(projects):
         whole = idle_empty_tree(project, cutoff)
         if whole is not None:
-            removed += _remove(whole)
+            removed += _remove(whole, record_dir=project)
             continue
         worktrees = os.path.join(project, WORKTREES)
         if os.path.islink(worktrees):

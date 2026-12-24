@@ -270,3 +270,25 @@ def test_the_session_end_worker_runs_the_sweep(tmp_path):
     assert res.returncode == 0, res.stderr
     assert res.stdout == ""
     assert not (world.projects / "p1").exists() and (keep / "f.txt").exists()
+
+
+def test_a_project_folder_holding_only_its_source_record_and_directories_is_removed_with_it(world):
+    keep = world.dir("p2")
+    (keep / ".source-path").write_text("/x\n")
+    (keep / "state.json").write_text("{}")
+    only = world.dir("p1/worktrees/w1")
+    (world.projects / "p1" / ".source-path").write_text("/y\n")
+    world.settle()
+    world.sweep()
+    assert not (world.projects / "p1").exists()
+    assert (keep / ".source-path").exists() and (keep / "state.json").exists()
+    assert not only.exists()
+
+
+def test_a_record_that_is_not_a_regular_file_does_not_count_as_a_record(world):
+    p = world.dir("p1")
+    (p / ".source-path").mkdir()
+    (p / ".source-path" / "f").write_text("x")
+    world.settle()
+    world.sweep()
+    assert (p / ".source-path" / "f").exists()
