@@ -6,6 +6,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [8.23.2] - 2026-12-24
+
+### Fixed
+
+- Session start: the hooks that keep the Claude settings in step with the plugin (state-root
+  permissions, browser permissions, auto-mode entries) finish in under half a second. Each
+  started one process per rule, entry or repository, so its cost grew with the cached plugin
+  versions and the catalog: with several versions cached the state-root hook ran 26 s against
+  its 8 s limit, was cancelled at every session start, and the permission rules and auto-mode
+  labels of a new plugin version were never written. Each hook now does its job in one process
+  and writes the settings file at most once; a start with nothing to write takes no lock.
+- Settings backups no longer pile up: one write makes one backup, and a backup the plugin made
+  is removed once it is older than 30 days and beyond the five newest. A backup made by another
+  tool or by the user is never touched, and an existing backup is never overwritten.
+- A session opened outside a project, or in a home directory that is itself a repository, gets
+  no error line from the state migration hook, and the state root is never migrated into itself
+  as if it were a project's old state folder.
+- CI: a pull request ended red whenever GitHub assigned no hosted macOS runner to one of its jobs
+  in time. A run asks for at most two macOS arm64 runners at a time, and a macOS test job no
+  runner picked up is started again on the other arm64 macOS image, not on the one that had no
+  machine. The browser-deps verification for macOS 15 and macOS 26 on arm64 rides on the macOS
+  test jobs, each on the image its job runs on.
+- git-toolkit 0.11.11 -> 0.11.12: one rule for the findings file (an agent writes one only at a
+  path the brief names; otherwise its result block carries the result) where the instruction
+  files contradicted each other; a launcher is told that a child's result arrives as a notice,
+  between its tool calls or on a wake; a CI job log is read per job through the API.
+
 ## [8.23.1] - 2026-12-24
 
 ### Fixed
