@@ -1,6 +1,6 @@
 ---
 name: odoo-setup
-argument-hint: "[all|browser|runtime|permissions|auto-mode|listing|tmp|instance|venv|refresh|docs-site|author|voice|youtube] [--version X.Y] [--profile P] [--extra SPEC] [--override FILE]"
+argument-hint: "[all|browser|runtime|permissions|auto-mode|listing|tmp|state|instance|venv|refresh|docs-site|author|voice|youtube] [--version X.Y] [--profile P] [--extra SPEC] [--override FILE]"
 description: >-
   Sets up browser MCP, permissions and local Odoo instances
 ---
@@ -38,13 +38,14 @@ step scripts under `scripts/setup-steps/`, each exposing `describe | check | app
 
 | Arg | Runs steps |
 |---|---|
-| `all` | Preflight (Gate #1 + Gate #2) then every step in `scripts/setup-steps/` EXCEPT `47-instance-reset`, `60-docs-site`, `65-author-profile`, `70-speech` and `75-youtube` |
+| `all` | Preflight (Gate #1 + Gate #2) then every step in `scripts/setup-steps/` EXCEPT `38-project-state`, `47-instance-reset`, `60-docs-site`, `65-author-profile`, `70-speech` and `75-youtube` |
 | `browser` | Preflight (Gate #1 soft, Gate #2) then `10-browser-mcp` + `12-browser-mcp-optin` + `20-browser-deps` |
 | `runtime` | Preflight (Gate #1 soft) then `10-browser-mcp` + `12-browser-mcp-optin` (opt-in browser-family wiring only) |
 | `permissions` | `30-permissions` + `32-permissions-state-root` (no preflight - config file only) |
 | `auto-mode` | `34-auto-mode` only: `propose` (facts from the catalog and the git remotes), show it, `apply` on consent (no preflight) |
 | `listing` | `35-skill-listing-budget` only (no preflight - measures and, with consent, edits the user settings file) |
 | `tmp` | `36-claude-tmpdir` only (no preflight - offers to move Claude Code's temporary directory into the state root and, with consent, edits the user settings file) |
+| `state` | `38-project-state` only (no preflight): `propose` lists the per-repository state folders, ask which to remove, `apply --yes` with what the operator chose |
 | `instance` | Preflight (Gate #1 + Gate #2) then AI-1..AI-6 + `40-instance-profile` + optional `45-venv` + `46-server-wide` + `48-db-local-auth` + `50-instance-spinup`. SKIPS `47` |
 | `refresh` | Preflight (Gate #1 soft) then Refresh mode (`instance-cluster.md` § Refresh mode) for the declared rows, narrowed by a trailing `--version X.Y` and/or `--profile P`: `45-venv` `record-env` + `suggest`, then AI-6 (`46-server-wide`), then `35-skill-listing-budget`. Declares nothing new. |
 | `docs-site` | `60-docs-site` only (no preflight): `propose`, ask the policy questions, `record` on confirmation |
@@ -132,8 +133,8 @@ Map: page 1 = `instance`, `venv`, `browser`, `auto-mode`; page 2 = `docs-site` +
    engine's list; the operator sees the plan of "How this command asks": per goal the decisions with their
    sources, the open questions, what will be written, installed and started, and the consent lines to come. Map
    the filter to the scripts (table above). Exclude `47-instance-reset` from `all` and `instance` listings, and
-   `60-docs-site`, `65-author-profile`, `70-speech`, `75-youtube` - they run only via `docs-site`, `author`,
-   `voice`, `youtube`.
+   `38-project-state`, `60-docs-site`, `65-author-profile`, `70-speech`, `75-youtube` - they run only via
+   `state`, `docs-site`, `author`, `voice`, `youtube`.
 2. **Instance cluster** (filter `all` or `instance`; precedes `40`/`45`/`46`/`48`/`50` and drives them with
    confirmed data; `references/odoo-setup/instance-cluster.md`). Each CONFIRM is a block of the one plan:
    AI-1 OSM version + profile probe (#1; OSM down = user-declared path, label output "no OSM grounding -
@@ -161,7 +162,7 @@ Map: page 1 = `instance`, `venv`, `browser`, `auto-mode`; page 2 = `docs-site` +
 ## Step notes (what each `apply` does)
 
 Read the note of a step before running it: `steps-core.md` for `10-browser-mcp`, `12-browser-mcp-optin`,
-`20-browser-deps`, `30-permissions`, `32-permissions-state-root`, `34-auto-mode`, `35-skill-listing-budget`, `36-claude-tmpdir`,
+`20-browser-deps`, `30-permissions`, `32-permissions-state-root`, `34-auto-mode`, `35-skill-listing-budget`, `36-claude-tmpdir`, `38-project-state`,
 `40-instance-profile`, `45-venv` (rebuild and create), `46-server-wide`, `47-instance-reset` (only via `--reset`),
 `48-db-local-auth`, `50-instance-spinup`; `steps-publishing.md` for `60-docs-site`, `65-author-profile`,
 `70-speech`, `75-youtube`. Fork resolution (steps `34-auto-mode`, `60-docs-site` and AI-3): `instance-cluster.md`

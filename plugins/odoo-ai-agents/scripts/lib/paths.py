@@ -141,17 +141,48 @@ def _nongit_key(cwd: str | None = None) -> str | None:
     return _hash12(marker)
 
 
-def _repo_key(cwd: str | None = None) -> str | None:
+def _repo_source(cwd: str | None = None) -> str | None:
+    """The path the repo-key is derived from: the real path of git's common dir, else the
+    non-git marker root. None when neither exists."""
     common = _git(["rev-parse", "--git-common-dir"], cwd=cwd)
     if common is None:
-        return _nongit_key(cwd)
+        return _marker_root(cwd or os.getcwd())
     # `--git-common-dir` is CWD-RELATIVE from a main-checkout root/subdir (".git",
     # "../.git") and only absolute from some worktree layouts - anchor a relative
     # result on `cwd` (the directory git actually ran in), never on this process's
     # own os.getcwd(), which can differ once a caller passes an explicit `cwd`.
     if not os.path.isabs(common):
         common = os.path.join(cwd or os.getcwd(), common)
-    return _hash12(os.path.realpath(common))
+    return os.path.realpath(common)
+
+
+SOURCE_RECORD = ".source-path"
+
+
+def _record_source(share: str, source: str) -> None:
+    """Record in SHARE dir `share` the path its key came from (file `.source-path`: the path and
+    a newline). Mirrors resolve_project_dir.sh `_project_dir_record_source`: written only when
+    absent or different, via a temp file and an atomic rename, best effort."""
+    target = os.path.join(share, SOURCE_RECORD)
+    try:
+        with open(target, encoding="utf-8") as fh:
+            if fh.read().rstrip("\n") == source:
+                return
+    except OSError:
+        pass
+    tmp = None
+    try:
+        tmp = os.path.join(share, "%s.tmp.%d.%s" % (SOURCE_RECORD, os.getpid(), os.urandom(4).hex()))
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(source + "\n")
+        os.replace(tmp, target)
+    except OSError:
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
 
 
 _WORKTREE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
@@ -176,7 +207,7 @@ def _wt_key(cwd: str | None = None, share: str | None = None) -> str | None:
     if top is None:
         return _nongit_key(cwd)
     # --show-toplevel is documented-absolute, but anchor defensively for the
-    # same reason as _repo_key above - keeps both helpers symmetric.
+    # same reason as _repo_source above - keeps both helpers symmetric.
     if not os.path.isabs(top):
         top = os.path.join(cwd or os.getcwd(), top)
     top = os.path.realpath(top)
@@ -231,12 +262,13 @@ def share_dir(root: str | None = None, create: bool = True) -> str:
         return d
     if root is not None and not os.path.isdir(root):
         raise ProjectDirError(f"resolve_project_dir: --root {root} is not a directory.")
-    key = _repo_key(root)
-    if key is None:
+    source = _repo_source(root)
+    if source is None:
         raise ProjectDirError(_no_marker_message("ODOO_AI_PROJECT_DIR", root))
-    d = os.path.join(_home(), "projects", key)
+    d = os.path.join(_home(), "projects", _hash12(source))
     if create:
         os.makedirs(d, exist_ok=True)
+        _record_source(d, source)
     return d
 
 
