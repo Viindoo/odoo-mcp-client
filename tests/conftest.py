@@ -549,8 +549,64 @@ SERIAL_TESTS = (
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(config, items):
-    """Mark every test in `SERIAL_TESTS` `serial`, before `-m` selects by mark."""
+    """Mark every test in `SERIAL_TESTS` `serial`, before `-m` selects by mark; then keep the `--shard` files."""
     from fnmatch import fnmatchcase
     for item in items:
         if any(fnmatchcase(item.nodeid, pattern) for pattern in SERIAL_TESTS):
             item.add_marker(pytest.mark.serial)
+    _apply_shard(config, items)
+
+
+# ---------------------------------------------------------------------------
+# Shards: `--shard=<i>/<n>` keeps only the test files of shard i of n (1 <= i <= n).
+# A file is never split (module-scoped fixtures, fixed ports) and belongs to exactly one shard,
+# chosen by its repository-relative POSIX path alone, so Linux, macOS and every run agree.
+# ---------------------------------------------------------------------------
+def parse_shard(value):
+    """Return (index, count) for `<i>/<n>` with 1 <= i <= n; raise ValueError otherwise."""
+    try:
+        index_text, count_text = str(value).split("/")
+        index, count = int(index_text), int(count_text)
+    except ValueError:
+        raise ValueError(f"--shard must be <i>/<n> with whole numbers, got {value!r}") from None
+    if not 1 <= index <= count:
+        raise ValueError(f"--shard must satisfy 1 <= i <= n, got {value!r}")
+    return index, count
+
+
+def shard_of(relative_path, count):
+    """The shard (1..count) of a test file, a pure function of its repository-relative path."""
+    import zlib
+    return zlib.crc32(relative_path.encode("utf-8")) % count + 1
+
+
+def pytest_addoption(parser):
+    parser.addoption("--shard", default=None, metavar="I/N",
+                     help="run only the test files of shard I of N (a file is never split)")
+
+
+def pytest_configure(config):
+    """Refuse an invalid `--shard` before anything is collected."""
+    value = config.getoption("--shard", default=None)
+    if value is not None:
+        try:
+            parse_shard(value)
+        except ValueError as exc:
+            raise pytest.UsageError(str(exc)) from None
+
+
+def _apply_shard(config, items):
+    value = config.getoption("--shard")
+    if value is None:
+        return
+    try:
+        index, count = parse_shard(value)
+    except ValueError as exc:
+        raise pytest.UsageError(str(exc)) from None
+    kept, dropped = [], []
+    for item in items:
+        relative = Path(str(item.path)).resolve().relative_to(Path(str(config.rootpath)).resolve()).as_posix()
+        (kept if shard_of(relative, count) == index else dropped).append(item)
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+        items[:] = kept

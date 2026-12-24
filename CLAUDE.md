@@ -61,12 +61,16 @@ runs alone after the parallel pass. Distribution is by file, so a module-scoped 
 once per file and a fixed port belongs to one file only. `requirements.txt` is read by `make setup`
 and by CI only; nothing in it is installed on a plugin user's machine.
 
-CI (`.github/workflows/validate.yml`) runs the same two test passes (`make test-run`) on Linux and on macOS,
-`check_deps.py`, the gen-idempotency check, and the orchestration + workflow-schema lints (both
-STRICT/enforced) on every PR. Match these locally with `make validate` before pushing. A newer
-push to a pull request cancels the run of the push before it; a job no hosted runner picked up is
-started again by `.github/workflows/rerun-unassigned.yml`, twice at most (the rule:
-`scripts/ci_rerun_decision.py`).
+CI (`.github/workflows/validate.yml`) runs the suite on Linux and on macOS, each as three
+concurrent jobs (the serial pass, and the parallel pass as two shards split by test file:
+`make test-run TEST_PART=<serial|parallel> TEST_SHARD=<i>/<n>`), plus `check_deps.py`, the
+gen-idempotency check, and the orchestration + workflow-schema lints (both STRICT/enforced) on
+every PR. Match these locally with `make validate` before pushing. A newer push to a pull request
+cancels the run of the push before it; a job no hosted runner picked up is started again by
+`.github/workflows/rerun-unassigned.yml`, twice at most (the rule: `scripts/ci_rerun_decision.py`).
+`pin-sha.yml` publishes a master commit to the marketplace only after its `validate` run ended
+green, when plugin content changed since the commit pinned now, and never moves the pin backwards
+(`scripts/ci_pin_decision.py`).
 
 ## Architecture you must understand before editing
 

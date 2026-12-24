@@ -71,7 +71,7 @@ on `PATH`. To share one venv between worktrees, pass `make test VENV=/path/to/.v
 
 ```bash
 make validate    # plugin schema check + tests/test_plugin_schema.py + test_skill_format.py + workflow schema
-make test        # full pytest suite (tests/): a parallel pass, then the timing-sensitive tests alone - CI runs the same two passes
+make test        # full pytest suite (tests/): a parallel pass, then the timing-sensitive tests alone - CI runs the same tests as three concurrent jobs per OS
 make gen-check   # regenerate SSOT artifacts, then fail if any diff remains
 ```
 
@@ -287,10 +287,12 @@ sign-off will be asked to amend.
 
 ## Release & marketplace pipeline (maintainers)
 
-The plugin is published through the `Viindoo/claude-plugins` marketplace. A push to
-`master` that touches plugin content triggers `.github/workflows/pin-sha.yml`, which
-opens an auto-merge PR on the marketplace repo pinning both split plugins' `source.sha`
-(`odoo-ai-agents` and `odoo-semantic-mcp`) to the new commit.
+The plugins are published through the `Viindoo/claude-plugins` marketplace. When the
+`validate` run of a `master` commit ends green, `.github/workflows/pin-sha.yml` opens an
+auto-merge PR on the marketplace repo pinning the `source.sha` of `odoo-ai-agents`,
+`odoo-semantic-mcp` and `git-toolkit` to that commit - only when plugin content changed since
+the commit pinned now, and never to a commit behind it. A red `validate` run publishes nothing:
+re-run its failed jobs, or start `pin-sha.yml` by hand.
 
 ### Required secret: `CLAUDE_PLUGINS_PAT`
 
@@ -316,7 +318,7 @@ plugins** with independent version numbers: the `odoo-ai-agents` plugin's
 `odoo-semantic-mcp` and `git-toolkit` plugins version independently. Tagging `v*`
 should bump `VERSION` together with the skills plugin's `plugin.json.version`; bump another
 plugin's version, in its own `plugin.json`, only when its own contents change. `pin-sha.yml`
-updates `source.sha` for every plugin on every qualifying push; each marketplace entry's
+updates `source.sha` for every plugin each time it pins; each marketplace entry's
 `source.version` tracks its respective `plugin.json.version`.
 
 **Bumping.** Prefer `make bump`, which **auto-classifies** the level from the commits

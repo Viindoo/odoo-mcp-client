@@ -3,17 +3,15 @@ name: Pin SHA in claude-plugins
 permissions:
   contents: read
 
+# A master commit is published to marketplace users only after its `validate` run ended in
+# success (an attempt that succeeds after a re-run counts). `workflow_run` runs this file as it is
+# on the default branch and never checks out the code of a pull request: the job below only takes
+# runs of a push to master. A person can still start it by hand (workflow_dispatch).
 on:
-  push:
-    branches: [master]
-    # Allowlist: only functional plugin content re-pins the marketplace SHA.
-    # NOTE: a `paths-ignore: ['**.md']` denylist would be WRONG here - skills are
-    # SKILL.md files, so it would suppress re-pinning on skill content changes.
-    # After the v2 split, all functional content lives under plugins/<name>/.
-    paths:
-      - 'plugins/odoo-ai-agents/**'
-      - 'plugins/odoo-semantic-mcp/**'
-      - 'plugins/git-toolkit/**'
+  workflow_run:
+    workflows: [validate]
+    types: [completed]
+  workflow_dispatch:
 
 # Cancel in-flight pin run when a newer qualifying commit lands.
 concurrency:
@@ -22,15 +20,23 @@ concurrency:
 
 jobs:
   pin-sha:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'master')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v6
-
       - name: Get SHA
         id: info
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=${{ github.event.workflow_run.head_sha || github.sha }}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ steps.info.outputs.sha }}
 
       - name: Check kill-switch (BLOCKED_VERSIONS.md)
         id: killswitch
@@ -56,23 +62,31 @@ jobs:
           token: ${{ secrets.CLAUDE_PLUGINS_PAT }}
           path: claude-plugins
 
-      - name: Check if already pinned
+      # Pin only a commit AHEAD of the one the marketplace pins now (a pin never moves backwards,
+      # a manual start included), and only when plugin content differs between the two: it covers
+      # every commit of a push and every earlier master commit whose run never went green.
+      # tools: scripts/ci_pin_decision.py (tests/test_ci_pin_decision.py).
+      - name: Check ahead of the pinned commit with plugin content changed
         id: check
         if: steps.killswitch.outputs.blocked == 'false'
         env:
           HEAD_SHA: ${{ steps.info.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          # Both split plugins must already be at HEAD for us to skip.
-          ALL_PINNED=$(python3 -c "
-          import json, os
-          head = os.environ['HEAD_SHA']
-          names = {'odoo-ai-agents', 'odoo-semantic-mcp', 'git-toolkit'}
+          PINNED=$(python3 -c "
+          import json
           m = json.load(open('claude-plugins/.claude-plugin/marketplace.json'))
-          seen = {p['name']: p['source'].get('sha', '') for p in m['plugins'] if p['name'] in names}
-          ok = names.issubset(seen) and all(seen[n] == head for n in names)
-          print('true' if ok else 'false')
+          print(next(p['source'].get('sha', '') for p in m['plugins'] if p['name'] == 'odoo-ai-agents'))
           ")
-          [ "$ALL_PINNED" = "true" ] && echo "skip=true" >> "$GITHUB_OUTPUT" || echo "skip=false" >> "$GITHUB_OUTPUT"
+          echo "marketplace pins ${PINNED:0:7}; this commit is ${HEAD_SHA:0:7}"
+          gh api "repos/${GITHUB_REPOSITORY}/compare/${PINNED}...${HEAD_SHA}" --paginate \
+            --jq '{status, files: [.files[].filename]}' > compare.json
+          if python3 scripts/ci_pin_decision.py < compare.json; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          else
+            [ $? -eq 1 ] || exit 1
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Update marketplace.json
         if: steps.killswitch.outputs.blocked == 'false' && steps.check.outputs.skip == 'false'
