@@ -551,3 +551,80 @@ def test_leftover_of_a_killed_run_is_removed_even_after_another_run_published(tm
 
     assert (share_dir / "glossary.yml").read_text(encoding="utf-8") == "published\n"
     assert not leftover.exists()
+
+
+HOOK = ROOT / "plugins" / "odoo-ai-agents" / "hooks" / "migrate-project-state.sh"
+
+
+def _run_hook(cwd: Path, home: Path) -> subprocess.CompletedProcess:
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home),
+           "ODOO_AI_HOME": str(home / ".odoo-ai")}
+    return subprocess.run(["bash", str(HOOK)], capture_output=True, text=True, env=env, cwd=str(cwd))
+
+
+def test_session_outside_any_project_gets_no_output_and_migrates_nothing(tmp_path):
+    """A session opened in the home directory (no repository, no project marker; its
+    `.odoo-ai/` is the state root itself) ends the hook silently with nothing written."""
+    home = tmp_path / "home"
+    (home / ".odoo-ai" / "plans").mkdir(parents=True)
+    (home / ".odoo-ai" / "plans" / "p.md").write_text("x")
+    before = sorted(p.relative_to(home) for p in home.rglob("*"))
+
+    proc = _run_hook(home, home)
+
+    assert proc.returncode == 0
+    assert proc.stdout == "" and proc.stderr == ""
+    assert sorted(p.relative_to(home) for p in home.rglob("*")) == before
+
+
+def test_session_inside_a_project_still_migrates_its_legacy_tree(tmp_path):
+    repo = _init_repo(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    (repo / ".odoo-ai" / "plans").mkdir(parents=True)
+    (repo / ".odoo-ai" / "plans" / "p.md").write_text("x")
+
+    proc = _run_hook(repo, home)
+
+    assert proc.returncode == 0
+    assert list((home / ".odoo-ai" / "projects").glob("*/plans/p.md"))
+
+
+def _snapshot(root: Path):
+    return sorted(str(p.relative_to(root)) for p in root.rglob("*"))
+
+
+def test_state_root_that_is_the_cwd_dot_odoo_ai_is_not_migrated_when_home_is_a_repository(tmp_path):
+    """Home is itself a git repository (dotfiles); a session opened there copies nothing
+    and prints nothing, because `~/.odoo-ai` is the state root, not a legacy tree."""
+    home = tmp_path / "home"
+    home.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=home, check=True)
+    (home / ".odoo-ai" / "plans").mkdir(parents=True)
+    (home / ".odoo-ai" / "plans" / "p.md").write_text("x")
+    before = _snapshot(home)
+
+    proc = _run_hook(home, home)
+
+    assert proc.returncode == 0
+    assert proc.stdout == "" and proc.stderr == ""
+    assert _snapshot(home) == before
+
+
+def test_state_root_set_through_odoo_ai_home_is_not_migrated_from_the_cwd(tmp_path):
+    """ODOO_AI_HOME pointing at the working directory's own `.odoo-ai` (a project root
+    holding the state root) copies nothing; the same layout with another state root migrates."""
+    repo = _init_repo(tmp_path)
+    (repo / ".odoo-ai" / "plans").mkdir(parents=True)
+    (repo / ".odoo-ai" / "plans" / "p.md").write_text("x")
+    before = _snapshot(repo)
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(tmp_path / "h"),
+           "ODOO_AI_HOME": str(repo / ".odoo-ai")}
+
+    proc = subprocess.run(["bash", str(HOOK)], capture_output=True, text=True, env=env, cwd=str(repo))
+
+    assert proc.returncode == 0
+    assert proc.stdout == "" and proc.stderr == ""
+    assert _snapshot(repo) == before
+    lib = _run_migration(repo, tmp_path / "other")
+    assert lib.returncode == 0 and list((tmp_path / "other" / ".odoo-ai" / "projects").glob("*/plans/p.md"))
