@@ -32,16 +32,22 @@
 # in a marker directory keyed by the window; a caller that does not claim accepts a few copies once
 # per context window, not one per call.
 
+# shellcheck source=/dev/null
+declare -F _can_reverse >/dev/null 2>&1 || . "${BASH_SOURCE[0]%/*}/transcript-lines.sh" 2>/dev/null || true
+declare -F _can_reverse >/dev/null 2>&1 || _can_reverse() { return 1; }
+declare -F _reverse_lines >/dev/null 2>&1 || _reverse_lines() { return 1; }
+
 # The records of the current context window, in ANY order: from the end of the transcript back to
-# the last compact_boundary record (tac reads backwards and stops there), else - no tac - forward
-# from that record. The boundary is matched on its raw record key: inside any message text the same
-# characters are JSON-escaped (\"subtype\"), so quoted text never looks like a boundary.
+# the last compact_boundary record (_reverse_lines reads backwards and stops there), else - a host
+# that cannot read backwards - forward from that record. The boundary is matched on its raw record
+# key: inside any message text the same characters are JSON-escaped (\"subtype\"), so quoted text
+# never looks like a boundary.
 _ADVICE_BOUNDARY_RE='"subtype"[[:space:]]*:[[:space:]]*"compact_boundary"'
 _advice_window() {
   local transcript="$1" n
   [[ -n "$transcript" && -r "$transcript" ]] || return 0
-  if command -v tac >/dev/null 2>&1; then
-    tac -- "$transcript" 2>/dev/null | sed "/${_ADVICE_BOUNDARY_RE}/q" 2>/dev/null
+  if _can_reverse; then
+    _reverse_lines "$transcript" | sed "/${_ADVICE_BOUNDARY_RE}/q" 2>/dev/null
   else
     n="$(grep -n -e "$_ADVICE_BOUNDARY_RE" -- "$transcript" 2>/dev/null | tail -n 1 | cut -d: -f1)"
     tail -n +"${n:-1}" -- "$transcript" 2>/dev/null

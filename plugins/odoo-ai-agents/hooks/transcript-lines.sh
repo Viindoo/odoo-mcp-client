@@ -19,6 +19,12 @@
 # _result_lines <file> <ids>
 #   Prints, in order, every line that holds the result of one of the tool_use ids (one per line).
 #
+# _reverse_lines <file>
+#   Prints every line of <file>, last to first, and stops reading when its reader closes the pipe -
+#   the tail of a tens-of-MB transcript costs the tail, not the file. `tac` where the host has one
+#   (stock macOS has none), else hooks/transcript_lines.py. Returns 1, printing nothing, on a host
+#   with neither (_can_reverse is the test): the caller reads the file forwards.
+#
 # _tl_prepare <transcript> (--view <name> <mode> <arg>...)...
 #   Answers several queries with one read of the transcript and keeps the answers until the hook
 #   exits (a mode is one of hooks/transcript_lines.py). _tl_view <name> <transcript> then prints
@@ -33,6 +39,19 @@
 _TL_PY="${BASH_SOURCE[0]%/*}/transcript_lines.py"
 _TL_DIR=""
 _TL_OF=""
+
+_can_reverse() { _tl_python || command -v tac >/dev/null 2>&1; }
+
+_reverse_lines() {
+  [[ -n "${1:-}" && -r "$1" ]] || return 1
+  if command -v tac >/dev/null 2>&1; then
+    tac -- "$1" 2>/dev/null
+  elif _tl_python; then
+    python3 -S -E "$_TL_PY" reverse "$1" 2>/dev/null
+  else
+    return 1
+  fi
+}
 
 _tl_python() { command -v python3 >/dev/null 2>&1 && [[ -r "$_TL_PY" ]]; }
 

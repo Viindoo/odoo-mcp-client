@@ -8,6 +8,9 @@
         contains a probe; otherwise the --else keys do.
     transcript_lines.py results FILE ID...
         Every line that holds the result of one of the tool_use IDs.
+    transcript_lines.py reverse FILE
+        Every line of FILE, last to first (what `tac` prints), read from the end in blocks: a reader
+        that stops early (a closed pipe) has read only the tail it asked for.
     transcript_lines.py views DIR FILE (--view NAME MODE ARG...)...
         Several of the queries above answered by one read of FILE: what `MODE ARG...` prints is
         written to DIR/NAME.
@@ -181,9 +184,36 @@ def _views(args):
     return 0
 
 
+def _reverse(path, out, block=1 << 20):
+    """Write the lines of `path` to `out`, last to first, each ended by a newline."""
+    with open(path, "rb") as f:
+        at = f.seek(0, os.SEEK_END)
+        carry, first = b"", True
+        while at > 0:
+            step = min(block, at)
+            at -= step
+            f.seek(at)
+            parts = (f.read(step) + carry).split(b"\n")
+            if first and parts[-1] == b"":
+                parts.pop()
+            first = False
+            carry = parts[0]
+            for line in reversed(parts[1:]):
+                out.write(line + b"\n")
+        if not first:
+            out.write(carry + b"\n")
+
+
 def main(argv):
     if argv[:1] == ["views"]:
         return _views(argv[1:])
+    if argv[:1] == ["reverse"] and len(argv) == 2:
+        try:
+            _reverse(argv[1], sys.stdout.buffer)
+            sys.stdout.buffer.flush()
+        except BrokenPipeError:
+            sys.stderr.close()
+        return 0
     if len(argv) < 2:
         return 2
     mode, args = argv[0], argv[1:]
