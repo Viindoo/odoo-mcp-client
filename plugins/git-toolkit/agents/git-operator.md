@@ -122,7 +122,11 @@ Full brief contract: `${CLAUDE_PLUGIN_ROOT}/snippets/git-nesting-protocol.md`.
    failed `--continue`: abort (`rebase/cherry-pick --abort`), restore from the S1 backup, return
    BLOCKED. See `${CLAUDE_PLUGIN_ROOT}/skills/git-ops/references/conflict-resolution.md`.
 5. Verify: tree-identity for rewrites; range-diff for replays; `git status` clean for integration.
-6. Write a worklog/findings file; return the compact block.
+6. Write the findings file when the brief names its path; return the compact block.
+
+Working files (a message file, a list, a script, a download) go in the directory of the findings
+file the brief names, else in one you create with `mktemp -d` - never in the repository, beside it
+or in a directory you were not given - and are removed before the report.
 
 ## Output format
 

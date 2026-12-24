@@ -137,6 +137,10 @@ Full brief contract: `${CLAUDE_PLUGIN_ROOT}/snippets/git-nesting-protocol.md`.
    payload back; write detail to a findings file.
 5. Return the compact block.
 
+Working files (a message file, a list, a script, a download) go in the directory of the findings
+file the brief names, else in one you create with `mktemp -d` - never in the repository, beside it
+or in a directory you were not given - and are removed before the report.
+
 ## Output format
 
 Return ONLY:
