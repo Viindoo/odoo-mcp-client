@@ -527,17 +527,18 @@ def test_the_check_runs_on_every_pull_request_and_every_push_to_master():
     spec = _workflow("validate.yml")
     assert _triggers(spec)["pull_request"]["branches"] == ["master"]
     assert _triggers(spec)["push"]["branches"] == ["master"]
-    assert "if" not in spec["jobs"]["tests"]
+    assert "if" not in spec["jobs"]["tests-linux"] and "if" not in spec["jobs"]["tests-macos"]
 
 
 def test_the_install_check_is_a_step_of_the_serial_test_job_of_both_oses_and_runs_after_a_test_failure():
-    spec = _workflow("validate.yml")["jobs"]["tests"]
-    steps = [s for s in spec["steps"] if "install-check" in s.get("run", "")]
-    assert len(steps) == 1
-    assert "matrix.test_part == 'serial'" in steps[0]["if"] and "!cancelled()" in steps[0]["if"]
-    serial = {e["os"] for e in spec["strategy"]["matrix"]["include"] if e["test_part"] == "serial"}
-    assert serial == {"ubuntu-latest", "macos-latest"}
-    assert any("claude-code" in r for r in _runs(spec))
+    for name, prefix in (("tests-linux", "ubuntu"), ("tests-macos", "macos")):
+        spec = _workflow("validate.yml")["jobs"][name]
+        steps = [s for s in spec["steps"] if "install-check" in s.get("run", "")]
+        assert len(steps) == 1
+        assert "matrix.test_part == 'serial'" in steps[0]["if"] and "!cancelled()" in steps[0]["if"]
+        serial = {e["os"] for e in spec["strategy"]["matrix"]["include"] if e["test_part"] == "serial"}
+        assert serial and all(os_.startswith(prefix) for os_ in serial)
+        assert any("claude-code" in r for r in _runs(spec))
 
 
 def test_the_install_check_asks_for_no_runner_of_its_own_so_no_macos_runner_is_added():
@@ -549,8 +550,9 @@ def test_the_install_check_asks_for_no_runner_of_its_own_so_no_macos_runner_is_a
                   spec.get("strategy", {}).get("matrix", {}).get("os", []) + [spec["runs-on"]]
         if any("macos" in str(r) for r in runners):
             on_macos.add(name)
-    assert on_macos == {"tests", "browser-deps"}
-    assert not [n for n, s in jobs.items() if n != "tests" and any("install-check" in r or "install_check" in r for r in _runs(s))]
+    assert on_macos == {"tests-macos", "browser-deps"}
+    owners = {"tests-linux", "tests-macos"}
+    assert not [n for n, s in jobs.items() if n not in owners and any("install-check" in r or "install_check" in r for r in _runs(s))]
     assert not (ROOT / "tests" / "test_install_e2e.sh").exists()
 
 

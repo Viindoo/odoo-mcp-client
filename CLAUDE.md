@@ -63,15 +63,18 @@ once per file and a fixed port belongs to one file only. `requirements.txt` is r
 and by CI only; nothing in it is installed on a plugin user's machine.
 
 CI (`.github/workflows/validate.yml`) runs the suite on Linux and on macOS, each as three
-concurrent jobs (the serial pass, and the parallel pass as two shards split by test file:
-`make test-run TEST_PART=<serial|parallel> TEST_SHARD=<i>/<n>`), plus `check_deps.py`, the
+jobs (the serial pass, and the parallel pass as two shards split by test file:
+`make test-run TEST_PART=<serial|parallel> TEST_SHARD=<i>/<n>`) - concurrent on Linux, at most two
+macOS arm64 runners at a time, with the macOS arm64 browser-deps checks riding on those test
+jobs - plus `check_deps.py`, the
 gen-idempotency check, and the orchestration + workflow-schema lints (both STRICT/enforced) on
 every PR. Match these locally with `make validate` before pushing. Every PR also installs the
 plugins of its own commit in Claude Code and fails when one does not load
 (`scripts/install_check.py`; the install settings are the live catalog's of `Viindoo/claude-plugins`,
 never a copy kept here), and prints what the marketplace pin would decide for it. A newer push to a pull request
 cancels the run of the push before it; a job no hosted runner picked up is started again by
-`.github/workflows/rerun-unassigned.yml`, twice at most (the rule: `scripts/ci_rerun_decision.py`).
+`.github/workflows/rerun-unassigned.yml`, twice at most (the rule: `scripts/ci_rerun_decision.py`),
+and a macOS test job alternates between the two arm64 macOS images from one attempt to the next.
 `pin-sha.yml` publishes a master commit to the marketplace only after its `validate` run ended
 green, when plugin content changed since the commit pinned now, and never moves the pin backwards
 (`scripts/ci_pin_decision.py`); it then installs the published plugins and fails, with the

@@ -71,7 +71,7 @@ on `PATH`. To share one venv between worktrees, pass `make test VENV=/path/to/.v
 
 ```bash
 make validate    # plugin schema check + tests/test_plugin_schema.py + test_skill_format.py + workflow schema
-make test        # full pytest suite (tests/): a parallel pass, then the timing-sensitive tests alone - CI runs the same tests as three concurrent jobs per OS
+make test        # full pytest suite (tests/): a parallel pass, then the timing-sensitive tests alone - CI runs the same tests as three jobs per OS
 make gen-check   # regenerate SSOT artifacts, then fail if any diff remains
 make install-check   # with the `claude` CLI installed: this checkout's plugins install and load in Claude Code (a configuration directory of its own; yours is not touched)
 ```
