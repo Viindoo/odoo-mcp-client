@@ -51,8 +51,8 @@ Python modules directly:
     python3 plugin_mcp_servers.py routine
         Print the full tool-call name of every tool the local servers register except the
         human-decided ones (``lease_gc``, ``youtube_upload``, ``youtube_set_privacy``,
-        ``youtube_delete``), one per line. `32-permissions-state-root.sh` writes each as an exact
-        `permissions.allow` rule.
+        ``youtube_delete``), one per line. Setup step 32 (state_root_permissions.py `apply`) writes
+        each as an exact `permissions.allow` rule.
 
     python3 plugin_mcp_servers.py rule-covered <settings.json> <tool_name>
         Exit 0 if the settings file's `permissions.allow` already grants <tool_name>: the exact

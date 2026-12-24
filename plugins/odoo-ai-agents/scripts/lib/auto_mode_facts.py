@@ -29,6 +29,20 @@ CLAUDE_SETTINGS, ODOO_AI_HOME, ODOO_AI_INSTANCES):
   revision           Print the rules revision of this plugin version (see below).
   wording <settings> Exit 0 when the rules revision recorded with the approved entries equals this
                      version's; exit 1 when it differs or none is recorded.
+  apply <settings>   The write of setup step 34 (the step owns the opt-out): print the proposal,
+                     ask [Y/n] per group when stdin is a terminal (otherwise every group is a
+                     yes), then write every chosen group not owned by a newer version in ONE
+                     locked write with at most one backup: each array is pruned of this plugin's
+                     tags and gets the current entries, "$defaults" first. Exit 0; 1 when
+                     nothing can be derived or the write fails; 2 when the settings file is not
+                     valid JSON (it is never written then).
+  converge <settings>
+                     What the SessionStart hook does, in one process with one derivation. Prints
+                     one word: `unapproved` (no approval marker, or no readable settings: nothing
+                     written), `current` (in sync, or nothing to derive), `wording` (out of sync
+                     and the recorded rules revision is not this version's: nothing written) or
+                     `updated` (every group converged as `apply` writes it). Exit 0, or 1/2 as
+                     `apply` when the write fails.
 
 Ownership across plugin versions. Sessions of several plugin versions share one settings file and
 each converges it at start. An entry is tagged `odoo-ai-agents@<version>: ` with the version of the
@@ -164,6 +178,22 @@ def catalog_repos(catalog: str = "") -> list[str]:
     return _dedup([_git_root(e) for e in entries if os.path.isdir(e)])
 
 
+def _read_repo(repo: str) -> tuple[dict, str, list[str]]:
+    """(fork facts, default branch, local and remote-tracking ref names) of one repository."""
+    found = fork_facts.scan(repo)
+    refs = _git(repo, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes").splitlines()
+    return found["facts"], found["default"], refs
+
+
+def _read_repos(repos: list[str]) -> list[tuple[dict, str, list[str]]]:
+    if len(repos) < 2:
+        return [_read_repo(r) for r in repos]
+    from concurrent.futures import ThreadPoolExecutor  # noqa: PLC0415
+
+    with ThreadPoolExecutor(max_workers=min(8, len(repos))) as pool:
+        return list(pool.map(_read_repo, repos))
+
+
 def derive() -> dict:
     """Facts of this machine. Keys: catalog, rows, roots, repos, orgs, forks, branches, fork_status,
     fork (the fork_facts summary of those repositories, grouped by origin)."""
@@ -176,15 +206,14 @@ def derive() -> dict:
     orgs: list[str] = []
     branches: list[str] = []
     fork_status: list[dict] = []
-    for repo in repos:
-        found = fork_facts.fork_facts(repo)
+    # The repositories are read concurrently (each read is a git process; the threads only wait
+    # on them), and the results are used in catalog order.
+    for found, default, refs in _read_repos(repos):
         fork_status.append(found)
-        default = fork_facts.default_branch(repo)
         if found["origin"]:
             orgs.append(found["origin"]["owner"])
         if default:
             branches.append(default)
-        refs = _git(repo, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes").splitlines()
         for ref in refs:
             if ref.startswith("refs/heads/"):
                 short = ref[len("refs/heads/"):]
@@ -388,6 +417,176 @@ def in_sync(data: dict, entries: dict) -> bool:
     return True
 
 
+# The groups `apply` asks about, in order: (name, arrays it writes, the array whose newer-version
+# entries leave the group alone, question, written, skipped, left alone).
+_GROUPS = (
+    ("allow", ("autoMode.allow",), "autoMode.allow",
+     "Write the routine-development entries (autoMode.allow) to {settings}?",
+     "ok autoMode.allow updated", "Skipped autoMode.allow.",
+     "Left autoMode.allow alone: a newer plugin version wrote it."),
+    ("guard", ("autoMode.soft_deny", "permissions.ask"), "autoMode.soft_deny",
+     "Write the protected-branch guard (autoMode.soft_deny and permissions.ask) to {settings}?",
+     "ok autoMode.soft_deny and permissions.ask updated", "Skipped the protected-branch guard.",
+     "Left autoMode.soft_deny and permissions.ask alone: a newer plugin version wrote them."),
+    ("environment", ("autoMode.environment",), "autoMode.environment",
+     "Write the environment description (autoMode.environment) to {settings}?",
+     "ok autoMode.environment updated", "Skipped autoMode.environment.",
+     "Left autoMode.environment alone: a newer plugin version wrote it."),
+)
+
+
+class SettingsError(Exception):
+    """The settings file cannot be written: `code` 2 = not valid JSON / wrong shape, 1 = I/O."""
+
+    def __init__(self, code: int, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+def _read_settings(path: str) -> dict:
+    if not os.path.exists(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except ValueError:
+        raise SettingsError(2, f"x {path} is not valid JSON. Fix it by hand (or restore a .bak.*) "
+                               "and re-run.") from None
+    except OSError as exc:
+        raise SettingsError(1, f"x cannot read {path}: {exc}") from None
+    if not isinstance(data, dict):
+        raise SettingsError(2, f"x {path} is not a JSON object.")
+    return data
+
+
+def write_groups(path: str, entries: dict, groups) -> dict:
+    """Write `groups` (names from _GROUPS) of `entries` into the settings file at `path`, in one
+    read-modify-write with at most one backup, under the settings lock only when something
+    changes; a group whose newer-version array holds an
+    entry of a newer plugin version is left alone. Returns {group: "written" | "newer"}. Raises
+    SettingsError."""
+    import config_merge  # noqa: PLC0415  (sibling lib: lock, backup, atomic write, prune core)
+
+    wanted = {
+        "autoMode.allow": (_TAG_RE.match, ["$defaults"] + entries["autoMode"]["allow"]),
+        "autoMode.soft_deny": (_TAG_RE.match, ["$defaults"] + entries["autoMode"]["soft_deny"]),
+        "autoMode.environment": (_TAG_RE.match, ["$defaults"] + entries["autoMode"]["environment"]),
+        "permissions.ask": (re.compile(ASK_PATTERN).match, list(entries["ask"])),
+    }
+    def plan(data: dict) -> tuple[dict, bool]:
+        """Apply the groups to `data` in memory: ({group: "written" | "newer"}, changed)."""
+        done, changed = {}, False
+        for name, arrays, newer_path, *_texts in _GROUPS:
+            if name not in groups:
+                continue
+            if owned_by_newer(data, newer_path):
+                done[name] = "newer"
+                continue
+            for dotted in arrays:
+                tagged, added = wanted[dotted]
+                outcome, _removed = config_merge.prune_tagged_array(data, dotted, tagged, added)
+                if outcome == "not-an-array":
+                    raise SettingsError(2, f"x {dotted} is not an array in {path}.")
+                changed = changed or outcome == "changed"
+            done[name] = "written"
+        return done, changed
+
+    # Decide on a plain read; take the settings lock only to write, and decide again under it.
+    try:
+        done, changed = plan(_read_settings(path))
+        if changed:
+            with config_merge.locked_target(path):
+                data = _read_settings(path)
+                done, changed = plan(data)
+                if changed:
+                    if os.path.exists(path):
+                        print(f"backup -> {config_merge._backup(path)}")
+                    config_merge._write_json(path, data)
+    except OSError as exc:
+        raise SettingsError(1, f"x failed to update {path}: {exc}") from None
+    done["changed"] = changed
+    return done
+
+
+def _ask(question: str) -> bool:
+    """Yes unless the answer on a terminal is no; a stdin that is not a terminal counts as yes."""
+    if not sys.stdin.isatty():
+        return True
+    print(f"{question} [Y/n] ", end="", flush=True)
+    try:
+        reply = input().strip() or "Y"
+    except EOFError:
+        reply = "Y"
+    return reply not in ("n", "N", "no", "No", "NO", "skip")
+
+
+def cmd_apply(path: str) -> int:
+    try:
+        data = _read_settings(path)
+    except SettingsError as exc:
+        print(str(exc), file=sys.stderr)
+        return exc.code
+    facts = derive()
+    if not facts["roots"]:
+        print(_nothing_to_derive(facts), file=sys.stderr)
+        return 1
+    entries = build_entries(facts)
+    print(propose_text(facts, entries))
+    print()
+    chosen, lines = [], {}
+    for name, _arrays, newer_path, question, _written, skipped, left in _GROUPS:
+        if owned_by_newer(data, newer_path):
+            lines[name] = left
+        elif _ask(question.format(settings=path)):
+            chosen.append(name)
+        else:
+            lines[name] = skipped
+    try:
+        done = write_groups(path, entries, chosen) if chosen else {}
+    except SettingsError as exc:
+        print(str(exc), file=sys.stderr)
+        return exc.code
+    for name, _arrays, _newer, _question, written, _skipped, left in _GROUPS:
+        if name in done:
+            lines[name] = written if done[name] == "written" else left
+        print(lines[name])
+    print("i  auto mode reads these entries when a session starts - start a new session for them "
+          "to take effect.")
+    return 0
+
+
+def cmd_converge(path: str) -> int:
+    data = _load(path)
+    if data is None or not any(entry_version(e) is not None
+                               for e in _array(data, "autoMode.environment")):
+        print("unapproved")
+        return 0
+    facts = derive()
+    if not facts["roots"]:
+        print("current")
+        return 0
+    entries = build_entries(facts)
+    if in_sync(data, entries):
+        print("current")
+        return 0
+    if recorded_revision(data) != rules_revision():
+        print("wording")
+        return 0
+    try:
+        done = write_groups(path, entries, [g[0] for g in _GROUPS])
+    except SettingsError as exc:
+        print(str(exc), file=sys.stderr)
+        return exc.code
+    print("updated" if done["changed"] else "current")
+    return 0
+
+
+def _nothing_to_derive(facts: dict) -> str:
+    return ("nothing to derive: the instance catalog "
+            f"({facts['catalog']}) has no row with an addons_path. Declare an instance first "
+            "(/odoo-ai-agents:odoo-setup instance), then re-run.")
+
+
 def main(argv: list[str]) -> int:
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__)
@@ -406,13 +605,16 @@ def main(argv: list[str]) -> int:
     if cmd == "newer":
         data = _load(argv[1]) if len(argv) > 2 else None
         return 0 if data is not None and owned_by_newer(data, argv[2]) else 1
+    if cmd in ("apply", "converge"):
+        if len(argv) != 2:
+            print(f"usage: auto_mode_facts.py {cmd} <settings>", file=sys.stderr)
+            return 2
+        return cmd_apply(argv[1]) if cmd == "apply" else cmd_converge(argv[1])
     facts = derive()
     if not facts["roots"]:
         if cmd == "check":
             return 0
-        print("nothing to derive: the instance catalog "
-              f"({facts['catalog']}) has no row with an addons_path. Declare an instance first "
-              "(/odoo-ai-agents:odoo-setup instance), then re-run.")
+        print(_nothing_to_derive(facts))
         return 1
     entries = build_entries(facts)
     if cmd == "propose":

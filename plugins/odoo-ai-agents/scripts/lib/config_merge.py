@@ -24,10 +24,14 @@ Subcommands:
       array of strings; KEY[]= is the empty array). Unknown keys, comments and
       other blocks are kept byte for byte; atomic write. See its docstring.
 
-  json-ensure-allow <settings.json> <prefix>
-      Idempotently append a permission prefix into permissions.allow[].
-      Mirrors the exact logic from odoo-semantic-mcp/commands/connect.md
+  json-ensure-allow <settings.json> <prefix> [<prefix> ...]
+      Idempotently append permission prefixes into permissions.allow[], in ONE
+      write. Mirrors the exact logic from odoo-semantic-mcp/commands/connect.md
       step 5: setdefault, backup, refuse invalid JSON (exit 2), idempotent.
+
+  json-has-allow <settings.json> <rule> [<rule> ...]
+      Read-only. Exit 0 when every <rule> is exactly in permissions.allow[];
+      exit 1 when one is missing or the file is missing or unreadable.
 
   json-prune-tagged <settings.json> <dotted.array.path> <prefix> [--regex] [--add]
       Remove every STRING entry of the array at <dotted.array.path> (for example
@@ -99,6 +103,11 @@ Subcommands:
       flag next to its replacement. Backup before write, refuse invalid JSON
       (exit 2), "unchanged" (no write, no backup) when already identical.
 
+Backups: every write keeps a copy of the file as it was, `<target>.bak.<unix time>`; a copy of
+that name that already exists is never overwritten. A copy this code made is removed only when
+it is older than BACKUP_MAX_AGE_DAYS and not among the BACKUPS_KEPT newest; a file of any other
+name is never touched.
+
 Exit codes:
   0  success / no change needed
   1  general error (I/O, parse failure for input, etc.)
@@ -152,12 +161,54 @@ def _backup_ts() -> int:
     return int(time.time())
 
 
+# Backups of one target this code made are removed only when they are BOTH older than
+# BACKUP_MAX_AGE_DAYS (by file time) AND not among the BACKUPS_KEPT newest of them, so a file
+# written at every session start keeps its copies bounded without losing, within a month, the copy
+# from before the plugin first touched it. Only names of the exact shape _backup writes,
+# `<target>.bak.<ten-digit unix time>`, are ever considered; any other file is never touched.
+BACKUPS_KEPT = 5
+BACKUP_MAX_AGE_DAYS = 30
+
+
 def _backup(path: str) -> str:
-    """Copy path to <path>.bak.<ts> and return the backup path."""
+    """Copy path to <path>.bak.<ts> and return the backup path. A backup of that name that
+    already exists is kept as it is (it holds the older state); then the backups of path this
+    code made that are both old and beyond the newest few are removed (see BACKUPS_KEPT)."""
     ts = _backup_ts()
     dst = f"{path}.bak.{ts}"
-    shutil.copy2(path, dst)
+    if not os.path.lexists(dst):
+        shutil.copy2(path, dst)
+        os.utime(dst, None)  # the backup's own time is when it was made
+    _drop_old_backups(path, keep=dst)
     return dst
+
+
+def _drop_old_backups(path: str, keep: str = "") -> None:
+    """Remove the backups of path this code made (`<path>.bak.<ten digits>`) that are older
+    than BACKUP_MAX_AGE_DAYS and not among the BACKUPS_KEPT newest of them, by file time;
+    `keep` is never removed."""
+    directory = os.path.dirname(os.path.abspath(path))
+    pattern = re.compile(re.escape(os.path.basename(path)) + r"\.bak\.[0-9]{10}$")
+    try:
+        names = [n for n in os.listdir(directory) if pattern.match(n)]
+    except OSError:
+        return
+    found = []
+    for name in names:
+        full = os.path.join(directory, name)
+        try:
+            found.append((os.lstat(full).st_mtime, full))
+        except OSError:
+            continue
+    found.sort(reverse=True)
+    cutoff = time.time() - BACKUP_MAX_AGE_DAYS * 86400
+    keep_real = os.path.abspath(keep) if keep else ""
+    for mtime, full in found[BACKUPS_KEPT:]:
+        if mtime < cutoff and os.path.abspath(full) != keep_real:
+            try:
+                os.unlink(full)
+            except OSError:
+                pass
 
 
 def _deep_merge(base: dict, fragment: dict) -> dict:
@@ -840,36 +891,50 @@ def cmd_toml_upsert_instance_keys(args: list[str]) -> int:
 # ---------------------------------------------------------------------------
 
 def cmd_json_ensure_allow(args: list[str]) -> int:
-    """json-ensure-allow <settings.json> <prefix>
+    """json-ensure-allow <settings.json> <prefix> [<prefix> ...]
 
-    Idempotently append <prefix> into permissions.allow[] in settings.json.
+    Idempotently append every <prefix> into permissions.allow[] in settings.json,
+    in one write.
     Mirrors the logic from odoo-semantic-mcp/commands/connect.md step 5:
       - setdefault permissions / allow
       - backup before any write
       - refuse to overwrite invalid JSON (exit 2)
-      - idempotent: if prefix already present, print message and exit 0
+      - idempotent: a prefix already present is reported and left; nothing
+        missing means no write and no backup
     """
     if not args or args[0] in ("-h", "--help"):
         print(cmd_json_ensure_allow.__doc__)
         return 0
-    if len(args) != 2:
+    if len(args) < 2:
         print(
-            "Usage: config_merge.py json-ensure-allow <settings.json> <prefix>",
+            "Usage: config_merge.py json-ensure-allow <settings.json> <prefix> [<prefix> ...]",
             file=sys.stderr,
         )
         return 1
 
     settings_path = args[0]
-    prefix = args[1]
+    prefixes = args[1:]
 
     # Load existing settings (exits 2 on invalid JSON)
     data = _load_json_target(settings_path)
+    if not isinstance(data, dict):
+        print(f"x {settings_path} is not a JSON object.", file=sys.stderr)
+        return 2
 
     perms = data.setdefault("permissions", {})
-    allow = perms.setdefault("allow", [])
+    allow = perms.setdefault("allow", []) if isinstance(perms, dict) else None
+    if not isinstance(allow, list):
+        print(f"x permissions.allow is not an array in {settings_path}.", file=sys.stderr)
+        return 2
 
-    if prefix in allow:
-        print(f"ok {prefix} already in allow-list - no change.")
+    added = []
+    for prefix in prefixes:
+        if prefix in allow:
+            print(f"ok {prefix} already in allow-list - no change.")
+        else:
+            allow.append(prefix)
+            added.append(prefix)
+    if not added:
         return 0
 
     # Backup before modifying
@@ -877,12 +942,31 @@ def cmd_json_ensure_allow(args: list[str]) -> int:
         bak = _backup(settings_path)
         print(f"backup -> {bak}")
 
-    allow.append(prefix)
-
-    os.makedirs(os.path.dirname(os.path.abspath(settings_path)), exist_ok=True)
     _write_json(settings_path, data)
-    print(f"ok Added {prefix} to permissions.allow in {settings_path}.")
+    for prefix in added:
+        print(f"ok Added {prefix} to permissions.allow in {settings_path}.")
     return 0
+
+
+def cmd_json_has_allow(args: list[str]) -> int:
+    """json-has-allow <settings.json> <rule> [<rule> ...]
+
+    Read-only (never writes). Exit 0 when every <rule> is exactly in permissions.allow[];
+    exit 1 when one is missing, or the file is missing or unreadable."""
+    if not args or args[0] in ("-h", "--help"):
+        print(cmd_json_has_allow.__doc__)
+        return 0
+    if len(args) < 2:
+        print("Usage: config_merge.py json-has-allow <settings.json> <rule> [<rule> ...]",
+              file=sys.stderr)
+        return 1
+    try:
+        with open(args[0], encoding="utf-8") as fh:
+            data = json.load(fh)
+        allow = (data.get("permissions") or {}).get("allow") or []
+    except Exception:
+        return 1
+    return 0 if all(rule in allow for rule in args[1:]) else 1
 
 
 # ---------------------------------------------------------------------------
@@ -906,6 +990,37 @@ def _array_parent(data: dict, dotted: str, create: bool):
     return node, keys[-1]
 
 
+def prune_tagged_array(data: dict, dotted: str, tagged, added: list) -> tuple[str, int]:
+    """Prune and add in memory, the core of json-prune-tagged.
+
+    Remove from the array at `dotted` every entry `tagged(entry)` is true for (never the literal
+    "$defaults" and never a non-string entry), then append each entry of `added` the array does not
+    hold, "$defaults" among them first (the path is created when `added` is not empty). Returns
+    (outcome, removed): outcome "changed", "unchanged", or "not-an-array" (the path holds something
+    else and `added` is not empty)."""
+    parent, key = _array_parent(data, dotted, create=bool(added))
+    arr = parent.get(key) if parent is not None else None
+    if added and arr is None and parent is not None:
+        arr = []
+    if not isinstance(arr, list):
+        return ("not-an-array", 0) if added else ("unchanged", 0)
+
+    def _doomed(entry) -> bool:
+        return isinstance(entry, str) and entry != "$defaults" and bool(tagged(entry))
+
+    kept = [e for e in arr if not _doomed(e)]
+    removed = len(arr) - len(kept)
+    for entry in added:
+        if entry not in kept:
+            kept.append(entry)
+    if "$defaults" in added:
+        kept = ["$defaults"] + [e for e in kept if e != "$defaults"]
+    if kept == parent.get(key):
+        return "unchanged", 0
+    parent[key] = kept
+    return "changed", removed
+
+
 def cmd_json_prune_tagged(args: list[str]) -> int:
     """json-prune-tagged <settings.json> <dotted.array.path> <prefix> [--regex] [--add]
 
@@ -926,13 +1041,15 @@ def cmd_json_prune_tagged(args: list[str]) -> int:
               "[--regex] [--add]", file=sys.stderr)
         return 1
     settings_path, dotted, prefix = rest
-    matcher = None
     if use_regex:
         try:
-            matcher = re.compile(prefix)
+            tagged = re.compile(prefix).match
         except re.error as exc:
             print(f"x invalid regex: {exc}", file=sys.stderr)
             return 1
+    else:
+        def tagged(entry):
+            return entry.startswith(prefix)
 
     added = []
     if use_add:
@@ -949,35 +1066,15 @@ def cmd_json_prune_tagged(args: list[str]) -> int:
     if not isinstance(data, dict):
         print(f"x {settings_path} is not a JSON object.", file=sys.stderr)
         return 2
-    parent, key = _array_parent(data, dotted, create=bool(added))
-    arr = parent.get(key) if parent is not None else None
-    if added and arr is None and parent is not None:
-        arr = []
-    if not isinstance(arr, list):
-        if added:
-            print(f"x {dotted} is not an array in {settings_path}.", file=sys.stderr)
-            return 2
-        print("ok nothing to prune - no change.")
-        return 0
-
-    def _tagged(entry) -> bool:
-        if not isinstance(entry, str) or entry == "$defaults":
-            return False
-        return bool(matcher.match(entry)) if matcher is not None else entry.startswith(prefix)
-
-    kept = [e for e in arr if not _tagged(e)]
-    removed = len(arr) - len(kept)
-    for entry in added:
-        if entry not in kept:
-            kept.append(entry)
-    if "$defaults" in added:
-        kept = ["$defaults"] + [e for e in kept if e != "$defaults"]
-    if kept == parent.get(key):
+    outcome, removed = prune_tagged_array(data, dotted, tagged, added)
+    if outcome == "not-an-array":
+        print(f"x {dotted} is not an array in {settings_path}.", file=sys.stderr)
+        return 2
+    if outcome == "unchanged":
         print("ok nothing to prune or add - no change.")
         return 0
     if os.path.exists(settings_path):
         print(f"backup -> {_backup(settings_path)}")
-    parent[key] = kept
     _write_json(settings_path, data)
     print(f"ok pruned {removed} entr{'y' if removed == 1 else 'ies'} from {dotted} in {settings_path}.")
     return 0
@@ -1040,6 +1137,7 @@ def _rule_is_covered(allow: list[str], rule: str) -> tuple[bool, str]:
     """Core matcher for json-rule-covered. Returns (covered, reason). See the
     module docstring's json-rule-covered entry for the exact enumerated forms
     and the conservative bias driving this function: when in doubt, False."""
+    allow = [entry for entry in allow if isinstance(entry, str)]
     if rule in allow:
         return True, "exact duplicate already in allow[]"
 
@@ -1320,6 +1418,7 @@ SUBCOMMANDS = {
     "toml-append-array-item": cmd_toml_append_array_item,
     "toml-upsert-instance-keys": cmd_toml_upsert_instance_keys,
     "json-ensure-allow": cmd_json_ensure_allow,
+    "json-has-allow": cmd_json_has_allow,
     "json-prune-tagged": cmd_json_prune_tagged,
     "json-ensure-first": cmd_json_ensure_first,
     "json-rule-covered": cmd_json_rule_covered,

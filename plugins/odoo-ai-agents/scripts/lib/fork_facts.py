@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -80,18 +81,61 @@ def repo_name(url: str) -> str:
     return name[:-4] if name.endswith(".git") else name
 
 
+def _remote_urls(repo: str) -> dict[str, str]:
+    """{name: fetch URL} of every remote, in git's order, from ONE `git remote -v` (the URL
+    `git remote get-url <name>` prints; '' for a remote without one)."""
+    urls: dict[str, str] = {}
+    for line in git(repo, "remote", "-v").splitlines():
+        name, _, rest = line.partition("\t")
+        if not name:
+            continue
+        urls.setdefault(name, "")
+        if rest.endswith(" (fetch)") and not urls[name]:
+            urls[name] = rest[:-len(" (fetch)")]
+    return urls
+
+
+def _push_logged(repo: str, remotes: list[str]) -> set[str]:
+    """Names among `remotes` with a remote-tracking reflog entry written by a push ("update by
+    push"; a fetch logs "fetch"). The reflog files are read directly; a repository whose refs
+    live in a reftable is asked through `git log -g`."""
+    if not remotes:
+        return set()
+    common = git(repo, "rev-parse", "--git-common-dir")
+    if not common:
+        return set()
+    common = os.path.join(repo, common)
+    pushed: set[str] = set()
+    if os.path.exists(os.path.join(common, "reftable")):
+        log = git(repo, "log", "-g", "--glob=refs/remotes/*", "--format=%gD%x09%gs")
+        for line in log.splitlines():
+            ref, _, subject = line.partition("\t")
+            if not subject.startswith("update by push"):
+                continue
+            for name in remotes:
+                if ref.startswith(f"refs/remotes/{name}/"):
+                    pushed.add(name)
+        return pushed
+    for name in remotes:
+        base = os.path.join(common, "logs", "refs", "remotes", *name.split("/"))
+        for dirpath, _dirs, files in os.walk(base):
+            if name in pushed:
+                break
+            for fname in files:
+                try:
+                    with open(os.path.join(dirpath, fname), "rb") as fh:
+                        if any(line.partition(b"\t")[2].startswith(b"update by push") for line in fh):
+                            pushed.add(name)
+                            break
+                except OSError:
+                    continue
+    return pushed
+
+
 def pushed_remotes(repo: str, remotes: list[str], protected: set[str]) -> set[str]:
     """Names among `remotes` the user pushes to, from this clone's own records (git READ only)."""
-    pushed: set[str] = set()
     # 1. A push rewrites the remote-tracking ref and logs "update by push"; a fetch logs "fetch".
-    log = git(repo, "log", "-g", "--glob=refs/remotes/*", "--format=%gD%x09%gs")
-    for line in log.splitlines():
-        ref, _, subject = line.partition("\t")
-        if not subject.startswith("update by push"):
-            continue
-        for name in remotes:
-            if ref.startswith(f"refs/remotes/{name}/"):
-                pushed.add(name)
+    pushed = _push_logged(repo, remotes)
     # 2 and 3. Explicit push targets, and branches that `git push -u` bound to a feature branch.
     track: dict[str, dict[str, str]] = {}
     config = git(repo, "config", "--get-regexp",
@@ -120,19 +164,19 @@ def default_branch(repo: str) -> str:
     return head[len("origin/"):] if head.startswith("origin/") else ""
 
 
-def fork_facts(repo: str) -> dict:
-    """{repo, origin: {owner, repo} | None, remotes: [{name, owner, repo, pushed}], status, question}.
-
-    `repo` is the root of a clone. `remotes` lists every remote except origin."""
-    origin_url = git(repo, "remote", "get-url", "origin")
+def scan(repo: str) -> dict:
+    """The fork facts of a clone (see `fork_facts`) plus its `default` branch, from a fixed,
+    small number of git reads whatever the number of remotes."""
+    urls = _remote_urls(repo)
+    origin_url = urls.get("origin", "")
     origin = ({"owner": owner(origin_url), "repo": repo_name(origin_url)}
               if origin_url else None)
-    names = [r for r in git(repo, "remote").split() if r != "origin"]
+    names = [r for r in urls if r != "origin"]
     default = default_branch(repo)
     pushed = pushed_remotes(repo, names, {default} - {""})
     remotes = []
     for name in names:
-        url = git(repo, "remote", "get-url", name)
+        url = urls[name]
         remotes.append({"name": name, "owner": owner(url), "repo": repo_name(url),
                         "pushed": name in pushed})
     if any(r["pushed"] for r in remotes):
@@ -146,8 +190,16 @@ def fork_facts(repo: str) -> dict:
         question = ("Which GitHub account holds your fork of %s/%s? Answer an account name, "
                     "or none when you use no GitHub fork workflow."
                     % (origin["owner"], origin["repo"]))
-    return {"repo": repo, "origin": origin, "remotes": remotes, "status": status,
-            "question": question}
+    return {"facts": {"repo": repo, "origin": origin, "remotes": remotes, "status": status,
+                      "question": question},
+            "default": default}
+
+
+def fork_facts(repo: str) -> dict:
+    """{repo, origin: {owner, repo} | None, remotes: [{name, owner, repo, pushed}], status, question}.
+
+    `repo` is the root of a clone. `remotes` lists every remote except origin."""
+    return scan(repo)["facts"]
 
 
 def pairs(facts: dict) -> list[tuple[str, str]]:

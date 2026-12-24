@@ -22,8 +22,11 @@
 #     non-interactively, then one line naming the update.
 #   - Drifted and the rules revision differs from the approved one -> write nothing; one advice
 #     line to run /odoo-ai-agents:odoo-setup auto-mode.
-#   - A settings file that is not valid JSON is never written (the step refuses it).
-#   - CLAUDE_SETTINGS, ODOO_AI_HOME and ODOO_AI_INSTANCES are honoured by the step.
+#   - A settings file that is not valid JSON is never written (it reads as not approved).
+#   - CLAUDE_SETTINGS, ODOO_AI_HOME and ODOO_AI_INSTANCES are honoured.
+#   - Every decision above and the write are one python process
+#     (scripts/lib/auto_mode_facts.py `converge`, the same write as the step's `apply`): the
+#     machine facts are derived once and the settings file is written at most once.
 set -uo pipefail
 
 if [ "${ODOO_AI_NO_AUTO_PERMS:-0}" = "1" ]; then
@@ -47,25 +50,24 @@ _emit() {
   fi
 }
 
-if ! python3 "${_facts}" marker "${_settings}" >/dev/null 2>&1; then
-  _emit "odoo-ai-agents: auto mode is not configured for this machine yet - run /odoo-ai-agents:odoo-setup auto-mode once to review and approve the entries (routine development stays unblocked, protected branches keep a human gate)."
-  exit 0
-fi
-
-if bash "${_step}" check >/dev/null 2>&1; then
-  exit 0
-fi
-
-if ! python3 "${_facts}" wording "${_settings}" >/dev/null 2>&1; then
-  _emit "odoo-ai-agents: this plugin version changed the wording of the auto-mode rules; nothing was written - run /odoo-ai-agents:odoo-setup auto-mode to review the changed entries."
-  exit 0
-fi
-
-_out="$(bash "${_step}" apply </dev/null 2>&1)"
+_out="$(python3 "${_facts}" converge "${_settings}" </dev/null 2>&1)"
 _rc=$?
+# The outcome is the last line (a write prints its backup line before it).
+_nl='
+'
 if [ "${_rc}" -eq 0 ]; then
-  _emit "odoo-ai-agents: the auto-mode entries in Claude settings were updated to this plugin version; start a new session for them to take effect."
-else
-  _emit "odoo-ai-agents: could not update the auto-mode entries (rc=${_rc}); run /odoo-ai-agents:odoo-setup auto-mode. Detail: ${_out}"
+  case "${_out##*${_nl}}" in
+    current) exit 0 ;;
+    unapproved)
+      _emit "odoo-ai-agents: auto mode is not configured for this machine yet - run /odoo-ai-agents:odoo-setup auto-mode once to review and approve the entries (routine development stays unblocked, protected branches keep a human gate)."
+      exit 0 ;;
+    wording)
+      _emit "odoo-ai-agents: this plugin version changed the wording of the auto-mode rules; nothing was written - run /odoo-ai-agents:odoo-setup auto-mode to review the changed entries."
+      exit 0 ;;
+    updated)
+      _emit "odoo-ai-agents: the auto-mode entries in Claude settings were updated to this plugin version; start a new session for them to take effect."
+      exit 0 ;;
+  esac
 fi
+_emit "odoo-ai-agents: could not update the auto-mode entries (rc=${_rc}); run /odoo-ai-agents:odoo-setup auto-mode. Detail: ${_out}"
 exit 0
