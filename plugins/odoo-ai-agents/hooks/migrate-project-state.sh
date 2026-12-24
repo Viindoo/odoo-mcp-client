@@ -12,7 +12,8 @@
 # internal failure. Fast no-op (single `-d` test, no resolver call, no git
 # invocation) when no legacy `.odoo-ai/` exists under $PWD - the common case
 # for a project that has fully converged on Tier-2, or one that never had a
-# project-local tree to begin with.
+# project-local tree to begin with. A session opened outside any project
+# prints nothing and migrates nothing.
 set -uo pipefail
 
 _plugin_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)"
@@ -24,6 +25,10 @@ if [ -n "${_plugin_root}" ] && [ -f "${_lib}" ]; then
     # Log lines (if any subpath actually migrates) go to stderr only - never
     # stdout, which SessionStart hooks may reserve for structured JSON context
     # injection elsewhere in this hook group.
+    #
+    # Only a project's own legacy tree migrates: a directory that is no project,
+    # or whose `.odoo-ai/` is the state root itself, ends here silently.
+    migrate_project_state_applies "${PWD}" || exit 0
     migrate_project_state "${PWD}" >&2 || true
   fi
 fi

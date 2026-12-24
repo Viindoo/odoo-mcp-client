@@ -217,9 +217,31 @@ _tier2_migrate_visual() {
     done
 }
 
+# True when directory $1 is the machine-global state root itself (the home
+# directory's own `.odoo-ai/`, or wherever $ODOO_AI_HOME places it): never a
+# project's legacy tree, whatever directory the session was opened in.
+_tier2_is_state_root() {
+    local state_root dir_real root_real
+    state_root="$(_project_dir_home 2>/dev/null)" || return 1
+    dir_real="$(_project_dir_realpath_dir "$1")" || return 1
+    root_real="$(_project_dir_realpath_dir "$state_root")" || return 1
+    [ -n "$dir_real" ] && [ "$dir_real" = "$root_real" ]
+}
+
+# True when $1 (default $PWD) holds a legacy `.odoo-ai/` tree that belongs to a
+# project: the directory exists, is not the state root, and a project resolves
+# for it. Prints nothing; a session outside any project simply has none.
+migrate_project_state_applies() {
+    local project_dir="${1:-$PWD}"
+    [ -d "${project_dir%/}/.odoo-ai" ] || return 1
+    _tier2_is_state_root "${project_dir%/}/.odoo-ai" && return 1
+    ( cd "$project_dir" && resolve_project_dir_share >/dev/null 2>&1 )
+}
+
 # Idempotent, GUARDED, one-shot-per-subpath migration of every legacy
 # project-local ./.odoo-ai/<subpath> artifact into its resolved Tier-2 home.
-# $1 = project dir (default $PWD). Fast no-op (single -d test, no resolver
+# $1 = project dir (default $PWD); a `.odoo-ai/` that is the state root itself
+# is not a legacy tree and is left alone. Fast no-op (single -d test, no resolver
 # call, no mkdir) when no legacy .odoo-ai/ exists - the common case once a
 # project has fully converged on Tier-2, and the expected state for a
 # never-migrated fresh checkout.
@@ -227,6 +249,8 @@ migrate_project_state() {
     local project_dir="${1:-$PWD}"
     local legacy="${project_dir%/}/.odoo-ai"
     [ -d "$legacy" ] || return 0
+
+    _tier2_is_state_root "$legacy" && return 0
 
     local share_dir isolate_dir
     share_dir="$(cd "$project_dir" && resolve_project_dir_share)" || return 1
