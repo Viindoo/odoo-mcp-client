@@ -1,0 +1,54 @@
+name: Browser deps install and launch
+description: >-
+  Proves scripts/setup-steps/20-browser-deps.sh installs a working Chromium (pinned binary and
+  system libraries), passes its readiness check, and launches headless. The caller has checked out
+  the repository. Used by the browser-deps job and by the macOS test jobs that carry the check.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v6
+      with:
+        node-version: '22'
+    - name: Install browser deps (pinned Playwright Chromium + system libs)
+      shell: bash
+      run: bash plugins/odoo-ai-agents/scripts/setup-steps/20-browser-deps.sh apply
+    - name: Install ffmpeg on Linux (pagecast recording dep)
+      if: runner.os == 'Linux'
+      shell: bash
+      # The script advises ffmpeg but never installs it (no silent sudo). The readiness check
+      # requires it, and hosted runner images no longer ship ffmpeg, so install it here -
+      # mirroring what a real user does.
+      run: sudo apt-get update && sudo apt-get install -y ffmpeg
+    - name: Install ffmpeg on macOS (pagecast recording dep)
+      if: runner.os == 'macOS' && runner.arch != 'X64'
+      shell: bash
+      run: brew list ffmpeg >/dev/null 2>&1 || brew install ffmpeg
+    - name: Install ffmpeg on Intel macOS (pagecast recording dep)
+      if: runner.os == 'macOS' && runner.arch == 'X64'
+      shell: bash
+      # Homebrew has no prebuilt ffmpeg for Intel macOS and builds it and its dependencies from
+      # source, which takes over an hour; the readiness check only needs an `ffmpeg` on PATH, so
+      # this runner takes a prebuilt binary.
+      run: |
+        npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/ffmpeg" ffmpeg-static@5.3.0
+        echo "$RUNNER_TEMP/ffmpeg/node_modules/ffmpeg-static" >> "$GITHUB_PATH"
+    - name: Readiness check must pass
+      shell: bash
+      run: bash plugins/odoo-ai-agents/scripts/setup-steps/20-browser-deps.sh check
+    - name: Launch headless Chromium (proves the browser actually runs)
+      shell: bash
+      run: |
+        case "$RUNNER_OS" in
+          Linux) cache="$HOME/.cache/ms-playwright" ;;
+          macOS) cache="$HOME/Library/Caches/ms-playwright" ;;
+          *) echo "unsupported runner OS: $RUNNER_OS"; exit 1 ;;
+        esac
+        # Target chrome-headless-shell: `playwright install chromium` always ships it and its
+        # binary name is identical on Linux + macOS (the full build differs - chrome-linux64/chrome
+        # vs a Chrome for Testing .app). `find -print -quit` avoids both the missing-glob and
+        # pipefail/SIGPIPE traps. Launching it loads every linked lib, so a missing system lib
+        # surfaces here.
+        bin="$(find "$cache" -type f -name 'chrome-headless-shell' -print -quit 2>/dev/null)"
+        test -n "$bin" || { echo "chrome-headless-shell not found after install"; exit 1; }
+        "$bin" --no-sandbox --version

@@ -36,27 +36,27 @@ def _decide(payload):
 def test_a_run_whose_only_red_jobs_never_got_a_runner_is_started_again():
     proc = _decide([_job("plugin schema + skill format", "success"),
                     _job("e2e install", "skipped", runner=False, steps=0),
-                    _never_started("tests (macos-latest)"),
-                    _never_started("browser deps install (macos-26)")])
+                    _never_started("tests (macos, serial + install check)"),
+                    _never_started("tests (macos, parallel 2/2 + browser deps)")])
     assert proc.returncode == RERUN, proc.stdout + proc.stderr
-    assert "tests (macos-latest)" in proc.stdout and "browser deps install (macos-26)" in proc.stdout
+    assert "tests (macos, serial + install check)" in proc.stdout and "tests (macos, parallel 2/2 + browser deps)" in proc.stdout
 
 
 def test_a_job_that_ran_and_failed_keeps_the_run_from_being_started_again():
     proc = _decide([_job("plugin schema + skill format", "failure"),
-                    _never_started("browser deps install (macos-26)")])
+                    _never_started("tests (macos, parallel 2/2 + browser deps)")])
     assert proc.returncode == LEAVE, proc.stdout + proc.stderr
     assert "plugin schema + skill format" in proc.stdout
 
 
 def test_a_job_cancelled_while_it_ran_is_not_one_no_runner_picked_up():
-    proc = _decide([_job("tests (macos-latest)", "cancelled", runner=True, steps=3)])
+    proc = _decide([_job("tests (macos, serial + install check)", "cancelled", runner=True, steps=3)])
     assert proc.returncode == LEAVE, proc.stdout + proc.stderr
 
 
 def test_a_job_that_timed_out_on_a_runner_is_not_started_again():
-    proc = _decide([_job("tests (macos-latest)", "timed_out"),
-                    _never_started("browser deps install (macos-15)")])
+    proc = _decide([_job("tests (macos, serial + install check)", "timed_out"),
+                    _never_started("browser deps install (macos-15-intel)")])
     assert proc.returncode == LEAVE, proc.stdout + proc.stderr
 
 
@@ -67,7 +67,7 @@ def test_a_run_with_no_red_job_is_left_alone():
 
 
 def test_the_jobs_are_read_in_every_shape_the_api_and_its_pager_give():
-    jobs = [_job("plugin schema + skill format", "success"), _never_started("tests (macos-latest)")]
+    jobs = [_job("plugin schema + skill format", "success"), _never_started("tests (macos, serial + install check)")]
     for payload in (json.dumps(jobs), json.dumps({"total_count": 2, "jobs": jobs}), jobs):
         assert _decide(payload).returncode == RERUN, payload
 

@@ -100,10 +100,13 @@ def test_every_job_of_the_workflow_has_a_time_limit(name):
 
 
 def test_the_suite_runs_on_both_oses_as_a_serial_job_and_two_parallel_shards():
-    include = _workflow("validate.yml")["jobs"]["tests"]["strategy"]["matrix"]["include"]
-    assert {(e["os"], e["test_part"], e["test_shard"]) for e in include} == {
-        (o, p, sh) for o in ("ubuntu-latest", "macos-latest")
-        for p, sh in (("serial", ""), ("parallel", "1/2"), ("parallel", "2/2"))}
+    jobs = _workflow("validate.yml")["jobs"]
+    for name, prefix in (("tests-linux", "ubuntu"), ("tests-macos", "macos")):
+        include = jobs[name]["strategy"]["matrix"]["include"]
+        assert {(e["test_part"], e["test_shard"]) for e in include} == {
+            ("serial", ""), ("parallel", "1/2"), ("parallel", "2/2")}
+        assert len(include) == 3 and all(e["os"].startswith(prefix) for e in include)
+        assert all(image.startswith(prefix) for e in include for image in e.get("runners", [e["os"]]))
 
 
 def test_the_marketplace_pin_waits_for_a_successful_validate_run_of_a_master_push():
