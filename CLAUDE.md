@@ -36,6 +36,7 @@ make validate           # claude plugin validate (if CLI present) + schema/forma
 make gen                # regenerate SSOT-derived artifacts (see "SSOT generator" below)
 make gen-check          # run gen, then fail if it produced any diff (CI idempotency gate)
 make deps-check         # assert every skill->tool reference points at a live tool
+make install-check      # install this checkout's plugins into a throwaway Claude Code configuration and require each to load (needs the `claude` CLI and network; CATALOG=<file> reads a catalog file, INSTALL_CHECK_SOURCE=published checks the marketplace)
 make sync-budgets       # after trimming instruction files: lower the recorded size budgets to the real sizes (never raises one)
 make workflows-check    # validate workflows/*.workflow.yaml against the schema (warn-first standalone; WORKFLOWS_STRICT=1 to enforce locally - `make validate` always runs it strict)
 make orchestration-check # capability/contract lint (warn-first standalone; ORCH_STRICT=1 to enforce locally - `make validate` always runs it strict)
@@ -65,12 +66,16 @@ CI (`.github/workflows/validate.yml`) runs the suite on Linux and on macOS, each
 concurrent jobs (the serial pass, and the parallel pass as two shards split by test file:
 `make test-run TEST_PART=<serial|parallel> TEST_SHARD=<i>/<n>`), plus `check_deps.py`, the
 gen-idempotency check, and the orchestration + workflow-schema lints (both STRICT/enforced) on
-every PR. Match these locally with `make validate` before pushing. A newer push to a pull request
+every PR. Match these locally with `make validate` before pushing. Every PR also installs the
+plugins of its own commit in Claude Code and fails when one does not load
+(`scripts/install_check.py`; the install settings are the live catalog's of `Viindoo/claude-plugins`,
+never a copy kept here), and prints what the marketplace pin would decide for it. A newer push to a pull request
 cancels the run of the push before it; a job no hosted runner picked up is started again by
 `.github/workflows/rerun-unassigned.yml`, twice at most (the rule: `scripts/ci_rerun_decision.py`).
 `pin-sha.yml` publishes a master commit to the marketplace only after its `validate` run ended
 green, when plugin content changed since the commit pinned now, and never moves the pin backwards
-(`scripts/ci_pin_decision.py`).
+(`scripts/ci_pin_decision.py`); it then installs the published plugins and fails, with the
+notification, when one does not load.
 
 ## Architecture you must understand before editing
 

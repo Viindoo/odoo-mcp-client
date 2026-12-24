@@ -26,7 +26,7 @@ jobs:
        github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.head_branch == 'master')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
@@ -142,6 +142,20 @@ jobs:
           done
           echo "::error::failed to enable auto-merge for ${PR_URL} after 5 attempts"
           exit 1
+
+      # The pin is published once the marketplace as Claude Code fetches it shows it. Add the
+      # marketplace in a configuration directory of its own, refresh it until its catalog pins this
+      # commit (a pin that never shows up fails apart from a plugin that does not load), then install
+      # the plugins and require each to load (scripts/install_check.py --source published). A run
+      # that published nothing (blocked, or nothing to pin) skips this; a failure fails the job, so
+      # the notification below fires.
+      - name: Wait for the published pin and check the plugins load
+        if: steps.killswitch.outputs.blocked == 'false' && steps.check.outputs.skip == 'false'
+        env:
+          PINNED_SHA: ${{ steps.info.outputs.sha }}
+        run: |
+          npm install -g @anthropic-ai/claude-code@latest
+          python3 scripts/install_check.py --source published --expect-pin "$PINNED_SHA" --wait 300
 
       - name: Notify on failure
         if: failure()

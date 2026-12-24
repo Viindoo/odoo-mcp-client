@@ -73,6 +73,7 @@ on `PATH`. To share one venv between worktrees, pass `make test VENV=/path/to/.v
 make validate    # plugin schema check + tests/test_plugin_schema.py + test_skill_format.py + workflow schema
 make test        # full pytest suite (tests/): a parallel pass, then the timing-sensitive tests alone - CI runs the same tests as three concurrent jobs per OS
 make gen-check   # regenerate SSOT artifacts, then fail if any diff remains
+make install-check   # with the `claude` CLI installed: this checkout's plugins install and load in Claude Code (a configuration directory of its own; yours is not touched)
 ```
 
 What each gate enforces:
@@ -82,6 +83,7 @@ What each gate enforces:
 | `make validate` | Malformed plugin.json, bad skill frontmatter, a skill listing over its budget or a non-English description, workflow schema violations |
 | `make test` | All pytest tests including `test_version_consistency.py` (VERSION == plugin.json), naming rules, routing-sync checks, disambiguation contract |
 | `make gen-check` | Generated artifacts (gemini-extension.json, skill `## MCP tools` sections, IDE snippets, orchestration map) not committed after a change to their SSOT |
+| `make install-check` | A plugin that installs but does not load in Claude Code: a dependency that is not installed with it, a manifest or component Claude Code rejects, a version that differs from its `plugin.json` |
 
 `make test` exits non-zero when either pass fails; `make test TEST_WORKERS=4` lowers the worker
 count. When you write a test:
@@ -292,7 +294,14 @@ The plugins are published through the `Viindoo/claude-plugins` marketplace. When
 auto-merge PR on the marketplace repo pinning the `source.sha` of `odoo-ai-agents`,
 `odoo-semantic-mcp` and `git-toolkit` to that commit - only when plugin content changed since
 the commit pinned now, and never to a commit behind it. A red `validate` run publishes nothing:
-re-run its failed jobs, or start `pin-sha.yml` by hand.
+re-run its failed jobs, or start `pin-sha.yml` by hand. After the pin, the same run installs the
+plugins from the marketplace and requires each to load: a red `pin-sha` run after a merged pin
+means users get plugins that do not load - read its log for the plugin and the error.
+
+A dependency on a plugin of another marketplace (`name@marketplace` in a `plugin.json`) installs
+for users only when that marketplace is listed in `allowCrossMarketplaceDependenciesOn` at the
+root of the catalog in `Viindoo/claude-plugins`; the install check of a PR fails, naming the
+missing entry, until the catalog lists it.
 
 ### Required secret: `CLAUDE_PLUGINS_PAT`
 
