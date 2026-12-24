@@ -6,6 +6,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [8.23.1] - 2026-12-24
+
+### Fixed
+
+- CI: every pull request installs the plugins of its own commit in Claude Code and fails when one
+  does not load (`make install-check`, `scripts/install_check.py`), on Linux and on macOS. The
+  job it replaces ran only after a merge, installed the commit the marketplace already pinned
+  and passed when a plugin was listed, also one that failed to load. The install settings are
+  read from the live catalog of the marketplace, so a dependency on a plugin of another
+  marketplace that the catalog does not allow fails the check and names the missing entry.
+- CI: after `pin-sha.yml` publishes a commit, it waits until Claude Code's own copy of the
+  catalog shows the pin, installs the published plugins and fails, with the notification, when
+  one does not load.
+- CI: a pull request shows what the marketplace pin would decide for it once merged
+  (`scripts/ci_pin_preview.py`, read-only).
+- git-toolkit 0.11.10 -> 0.11.11, and the install instructions: the `github` plugin that
+  `git-toolkit` depends on is installed with it only on a machine that knows the
+  `claude-plugins-official` marketplace; the README says how to add it where it is missing.
+
 ## [8.23.0] - 2026-12-24
 
 ### Added
