@@ -10,8 +10,8 @@ else. Examples: `mcp__plugin_github_github__pull_request_read`,
 `mcp__plugin_github_github__create_pull_request`, `mcp__plugin_github_github__issue_write`,
 `mcp__plugin_github_github__search_code`. Any other spelling is a bug.
 
-These ship from the `github` plugin (declared as a dependency, auto-installed from the default
-`claude-plugins-official` marketplace). The server is an HTTP endpoint
+These ship from the `github` plugin of the `claude-plugins-official` marketplace, a declared
+dependency. The server is an HTTP endpoint
 (`https://api.githubcopilot.com/mcp/`) and is Copilot-gated.
 
 ## G2 - Precedence

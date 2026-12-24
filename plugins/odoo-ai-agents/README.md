@@ -767,7 +767,7 @@ Inside Claude Code, run:
 
 ```
 /plugin marketplace add Viindoo/claude-plugins   # one-time, if not already registered
-/plugin install odoo-ai-agents@viindoo-plugins   # auto-pulls odoo-semantic-mcp
+/plugin install odoo-ai-agents@viindoo-plugins   # auto-pulls odoo-semantic-mcp, git-toolkit and github
 /odoo-semantic-mcp:connect
 ```
 

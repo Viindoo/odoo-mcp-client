@@ -122,8 +122,8 @@ intentionally out of scope here.
 
 ## Dependency
 
-`git-toolkit` declares `"dependencies": ["github"]`. The `github` plugin (default
-`claude-plugins-official` marketplace) auto-installs and provides the
-`mcp__plugin_github_github__*` tool surface. It authenticates with `GITHUB_PERSONAL_ACCESS_TOKEN`;
+`git-toolkit` declares `"dependencies": ["github@claude-plugins-official"]`. The `github` plugin
+is installed with it where the `claude-plugins-official` marketplace is registered (README
+§ Dependency + auth) and provides the `mcp__plugin_github_github__*` tool surface. It authenticates with `GITHUB_PERSONAL_ACCESS_TOKEN`;
 when that is absent, `github-operator` falls back to the `gh` CLI (its own auth). See
 `${CLAUDE_PLUGIN_ROOT}/snippets/github-mcp-first.md`.
