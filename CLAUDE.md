@@ -63,7 +63,10 @@ and by CI only; nothing in it is installed on a plugin user's machine.
 
 CI (`.github/workflows/validate.yml`) runs the same two test passes (`make test-run`) on Linux and on macOS,
 `check_deps.py`, the gen-idempotency check, and the orchestration + workflow-schema lints (both
-STRICT/enforced) on every PR. Match these locally with `make validate` before pushing.
+STRICT/enforced) on every PR. Match these locally with `make validate` before pushing. A newer
+push to a pull request cancels the run of the push before it; a job no hosted runner picked up is
+started again by `.github/workflows/rerun-unassigned.yml`, twice at most (the rule:
+`scripts/ci_rerun_decision.py`).
 
 ## Architecture you must understand before editing
 
