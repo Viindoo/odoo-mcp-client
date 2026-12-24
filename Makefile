@@ -1,4 +1,4 @@
-.PHONY: validate test test-run gen gen-check deps-check workflows-check orchestration-check sync-budgets help setup bump bump-dry bump-patch bump-minor bump-major FORCE
+.PHONY: validate test test-run install-check gen gen-check deps-check workflows-check orchestration-check sync-budgets help setup bump bump-dry bump-patch bump-minor bump-major FORCE
 
 VENV ?= .venv
 PYTHON ?= $(VENV)/bin/python
@@ -10,6 +10,7 @@ PYTEST ?= $(PYTHON) -m pytest
 help:
 	@echo "make validate        - validate plugin.json + skill frontmatter + workflows (claude plugin validate + pytest); ENFORCES workflows-check + orchestration-check in strict mode"
 	@echo "make test            - run the plugin test suite: the tests in parallel (TEST_WORKERS=<n|auto>), then the timing-sensitive set (SERIAL_TESTS in tests/conftest.py) alone"
+	@echo "make install-check    - install this repository's plugins in Claude Code (a configuration directory of its own) and require each to load: the checkout by default, INSTALL_CHECK_SOURCE=published for the published marketplace, CATALOG=<file> for another catalog"
 	@echo "make gen             - regenerate skill ## MCP tools sections + IDE snippets + orchestration map"
 	@echo "make gen-check       - run gen then assert git diff is empty (CI idempotency check)"
 	@echo "make deps-check      - check skill ↔ tool dependencies (no broken/removed tool refs)"
@@ -79,6 +80,16 @@ test-run:
 	$(PYTEST) tests/ -q -m serial || { [ $$rc -ne 0 ] || rc=$$?; }; \
 	fi; \
 	exit $$rc
+
+# Install check: needs `claude` on PATH, stdlib python only, and the network. It runs in a temporary
+# configuration directory and never reads or changes the one of the person running it.
+#   make install-check                                  the plugins of this checkout, catalog settings from the live catalog
+#   make install-check CATALOG=<file>                   the same with the settings of a catalog file
+#   make install-check INSTALL_CHECK_SOURCE=published   the published marketplace
+INSTALL_CHECK_SOURCE ?= checkout
+CATALOG ?=
+install-check:
+	python3 scripts/install_check.py --source $(INSTALL_CHECK_SOURCE) $(if $(CATALOG),--catalog $(CATALOG),)
 
 # SSOT generator: read generator/server-surface.json → emit skill sections + snippets + orchestration map.
 # Also regenerates Codex CLI + Gemini CLI MCP manifests from .mcp.json SSOT.

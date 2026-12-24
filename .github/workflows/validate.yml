@@ -45,6 +45,19 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements.txt
       - run: make test-run PYTEST="python -m pytest --durations=25" TEST_PART="${{ matrix.test_part }}" TEST_SHARD="${{ matrix.test_shard }}"
+      # The install check rides on the serial job of each OS, after its tests ran alone: it needs no
+      # runner of its own (macOS runners are scarce) and it runs even when a test failed, so one
+      # red run shows both results. It installs the plugins of THIS commit into a configuration
+      # directory of its own (scripts/install_check.py) and fails when one does not load.
+      - if: ${{ !cancelled() && matrix.test_part == 'serial' }}
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - if: ${{ !cancelled() && matrix.test_part == 'serial' }}
+        run: npm install -g @anthropic-ai/claude-code@latest
+      - name: Plugins of this commit install and load in Claude Code
+        if: ${{ !cancelled() && matrix.test_part == 'serial' }}
+        run: make install-check
 
   deps-check:
     name: Skill ↔ Tool dependency check
@@ -138,23 +151,23 @@ jobs:
           fetch-depth: 0
       - run: ./scripts/bump-version.sh auto --dry-run || true
 
-  e2e-install:
-    name: e2e install (${{ matrix.os }})
-    # Network + global npm install + live marketplace state - keep it off every PR
-    # to avoid flaky external-dependency failures; run on master + manual dispatch.
-    if: github.event_name != 'pull_request'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+  pin-preview:
+    name: Will the marketplace publish this pull request once merged? (read-only)
+    # Shows, on the pull request, what scripts/ci_pin_decision.py decides for the pull request AS
+    # MERGED into its base (GitHub's merge commit of it) against the commit the live marketplace
+    # pins now (scripts/ci_pin_preview.py). `pin`, `leave` and `unknown` (no merged commit to
+    # compare) all pass; a pull request or comparison that cannot be read fails. It publishes
+    # nothing and uses no repository secret: the run's own read-only token reads the public API,
+    # which also serves a pull request from a fork.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '22'
-      - run: bash tests/test_install_e2e.sh
+      - run: python3 scripts/ci_pin_preview.py "$PR_NUMBER"
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
 
   browser-deps:
     name: browser deps install (${{ matrix.os }})
