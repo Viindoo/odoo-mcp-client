@@ -134,7 +134,7 @@ Full brief contract: `${CLAUDE_PLUGIN_ROOT}/snippets/git-nesting-protocol.md`.
    neither.
 3. Resolve via MCP first; on error/unavailability, fall back to `gh`.
 4. For unbounded reads (a PR body, file contents, a full diff), summarize - do not echo the whole
-   payload back; write detail to a findings file.
+   payload back; detail goes to the findings file when the brief names its path.
 5. Return the compact block.
 
 Working files (a message file, a list, a script, a download) go in the directory of the findings
@@ -157,11 +157,9 @@ findings_file: <absolute path or n/a>
 summary: <one line>
 ```
 
-Never paste a full PR body, diff, or issue thread into the return - summarize, link the findings
-file.
+Never paste a full PR body, diff, or issue thread into the return - summarize.
 
-Write the findings file first; this result block (plus the findings-file path and status) is your
-completion report - deliver it once, alone in a message of its own
+This result block is your completion report - deliver it once, alone in a message of its own
 after every other result is read, never by sending it to anyone:
 `${CLAUDE_PLUGIN_ROOT}/snippets/completion-reporting.md`.
 

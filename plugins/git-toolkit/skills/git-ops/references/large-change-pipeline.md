@@ -9,7 +9,8 @@ Each leaf brief the lead writes states the phase's request and expected result, 
 or flags: the leaf owns that know-how (the commands are in the recipes named below).
 
 Findings live under `.git-toolkit/<run-slug>/` (gitignore it). Every dispatch is a cold spawn with
-a self-contained brief; every return is a 5-line summary + a findings-file path.
+a self-contained brief that names the leaf's findings-file path there; every return is a 5-line
+summary + that path.
 
 ## P1 - MAP (git-surveyor, parallel x N)
 

@@ -15,8 +15,8 @@ risk, never by step count. Goal: keep the caller's context clean, including for 
 | Large or complex change per `${CLAUDE_PLUGIN_ROOT}/snippets/git-scale-protocol.md` M2 | `git-pipeline-lead` | runs P1-P5 below the caller |
 
 Each is a cold spawn with a self-contained brief that states the request and the expected result
-(`${CLAUDE_PLUGIN_ROOT}/snippets/git-nesting-protocol.md` N1, N5): it works in its own context,
-writes a findings file, and returns a 5-line summary + path.
+(`${CLAUDE_PLUGIN_ROOT}/snippets/git-nesting-protocol.md` N1, N5): it works in its own context
+and returns a compact result.
 
 ## Which tier
 
@@ -37,7 +37,7 @@ executes -> verifies, and returns only the final compact result.
 
 ## Compact-return contract
 
-Every delegated worker returns ONLY a 5-line summary + the absolute findings-file path - never diff
-hunks, file contents, or stack traces. The caller ingests the conclusion, not the churn. A context
-that cannot launch agents returns `NEEDS_CONTEXT` instead (N4 in
-`${CLAUDE_PLUGIN_ROOT}/snippets/git-nesting-protocol.md`).
+Every delegated worker returns ONLY its compact result block - never diff hunks, file contents,
+or stack traces. Detail the caller wants kept on disk goes to a findings file at a path the brief
+names; with no path named there is no file. A context that cannot launch agents returns
+`NEEDS_CONTEXT` instead (N4 in `${CLAUDE_PLUGIN_ROOT}/snippets/git-nesting-protocol.md`).

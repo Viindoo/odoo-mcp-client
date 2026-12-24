@@ -73,12 +73,12 @@ flowchart TD
     L[launcher about to start a leaf] --> T{which agent-launch tool<br/>does this context hold?}
     T -->|launch tool absent: at the nesting cap| F[run nothing<br/>return NEEDS_CONTEXT: needs a context that can launch git-ops agents]
     T -->|launch tool has a run_in_background parameter| B[launch with run_in_background false<br/>independent leaves in ONE message<br/>every result returns in this turn<br/>never end the turn while a leaf runs]
-    T -->|launch tool has no run_in_background parameter| A[launch, then END THE TURN<br/>woken once per leaf<br/>re-check who is still outstanding on every wake]
+    T -->|launch tool has no run_in_background parameter| A[launch, go on only with work that needs no leaf result, then end the turn<br/>one completion notice per leaf<br/>re-check who is still outstanding on every notice]
 ```
 
 A launch that still hands back an asynchronous receipt while the parameter is held is waited out
 inside the same turn with tool calls, never by ending the turn. Cold-spawn (stateless brief in,
-findings file out) is the DEFAULT and always-correct baseline - robust at any caller depth, no roster
+compact result out) is the DEFAULT and always-correct baseline - robust at any caller depth, no roster
 needed. Every agent hands its completion report back once, as the last act of its dispatch, per
 `${CLAUDE_PLUGIN_ROOT}/snippets/completion-reporting.md` - there is no addressed upward channel, so
 the leaves' allowlists grant no messaging tool at all and cannot fan out.

@@ -4,7 +4,7 @@ Agent-facing: `github-operator` cites this file; no dispatcher does, and a brief
 it. All GitHub ops follow `${CLAUDE_PLUGIN_ROOT}/snippets/github-mcp-first.md`: the
 `mcp__plugin_github_github__*` tools are PRIMARY; `gh` is the fallback; never both for one op; note
 `DONE_WITH_CONCERNS` when `gh` was used. Unbounded reads (a PR body, a diff, a long issue thread)
-are summarized to a findings file - never echoed whole to the caller.
+are summarized - never echoed whole to the caller.
 
 **Bare URL default:** when handed a PR or issue URL with no further instruction, `github-operator`
 returns a compact digest only (number, title, author, state, CI, +/- lines for PRs; title, state,
@@ -66,8 +66,13 @@ git push origin v1.2.3
 ```bash
 gh pr checks <n>
 gh run list --limit 5
-gh run view <run-id> --log-failed     # only failed step logs
+gh run view <run-id> --json jobs      # the run's jobs: id, name, conclusion, steps
+gh api repos/<owner>/<repo>/actions/jobs/<job-id>/logs    # one job's log
 ```
+
+A log is read per job through the API line above, never with `gh run view --log` or
+`--log-failed`: those leave a zip per run in the system temp directory and print nothing for a
+run whose zip was cached empty.
 
 ## Fork -> PR upstream
 

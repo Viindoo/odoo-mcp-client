@@ -1,12 +1,14 @@
 # Completion Reporting (SSOT)
 
 Your launcher receives your completion report ONCE, as the last act of your dispatch: your
-structured result/findings block plus the absolute path of the findings file you produced. Write
-the findings file first and finish every other step; the report goes out last.
+structured result block. Finish every other step first; the report goes out last.
+
+A findings file exists only when the brief names its path: write it at exactly that path before
+the report and give the path in the block. With no path named, write none - the block carries
+the result.
 
 Before the report, remove every working file you created (your agent file says where they go);
-the findings file and what the brief asked you to produce stay. A file the brief asks for is
-written at the exact path it names. A tree is never made to look clean by changing the
+a file the brief asked for stays. A tree is never made to look clean by changing the
 repository's ignore rules, hooks or configuration: a file that should not be there is moved or
 removed.
 
@@ -30,8 +32,8 @@ work is not a request and needs no new report.
 `SubagentHandback` takes no address, so it is not a send. Apart from it and that one case, never
 send the report to anyone: no agent can address the context that dispatched it, the sender an
 inbound message shows is a type label and not an address, and a send that reports success went
-to the root conversation, not to your caller. Keep the report compact: a summary, the status, and the
-findings-file path; never diff hunks or file contents.
+to the root conversation, not to your caller. Keep the report compact: the status, a summary and
+what the brief asked back; never diff hunks or file contents.
 
 The only tool call a turn may end on is `SubagentHandback`, alone in its own message;
 NEVER end on plain text without the report - either way your caller would have nothing to read.

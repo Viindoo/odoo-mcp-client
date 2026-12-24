@@ -51,8 +51,8 @@ Before an integration op (merge, rebase, cherry-pick) the working tree is clean:
 git status --porcelain
 ```
 
-Any output: STOP and return BLOCKED (`gate_hit: S4 dirty tree`) with that output in the findings
-file. Never stash - `refs/stash` is one stack shared by every worktree of the repository - and
+Any output: STOP and return BLOCKED (`gate_hit: S4 dirty tree`) with that output in the report.
+Never stash - `refs/stash` is one stack shared by every worktree of the repository - and
 never commit, discard or move changes that are not yours: the caller decides.
 
 A commit of the paths a brief names is not an integration op: other modified or untracked paths
@@ -229,7 +229,7 @@ git -C <absolute worktree> <subcommand> <args>
   GIT_EDITOR=true GIT_SEQUENCE_EDITOR=true git -C <worktree> rebase <args>
   ```
 
-  and noted in the findings file. The environment form outranks every config level; never
+  and noted in the report. The environment form outranks every config level; never
   `-c core.editor=true`, never `git config --local`.
 
 ## S13 - A work branch has no upstream until its first push

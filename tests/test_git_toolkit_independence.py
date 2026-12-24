@@ -197,7 +197,8 @@ def test_git_toolkit_leaf_allowlists_grant_no_messaging_tool():
 # (passing `false` blocks and returns the child's result in-turn at any depth, several such launches
 # in one message run concurrently, and a subagent that ends its turn while a child runs is NOT woken
 # - the child's notice goes to the main conversation) or has NO such parameter (every launch is
-# asynchronous and a launcher that ends its turn IS woken once per child, at any depth). The main
+# asynchronous; a result that completes while the launcher still works reaches it between its tool
+# calls, and a launcher that ends its turn IS woken once per child, at any depth). The main
 # conversation is notified of every completion in both cases. The rule therefore keys the move on
 # the launch tool the agent itself holds - a fact it can read off its own tool surface.
 # ---------------------------------------------------------------------------
