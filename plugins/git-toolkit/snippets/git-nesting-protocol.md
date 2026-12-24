@@ -15,10 +15,11 @@ result reaches you:
   your turn. Independent children go in one message as several calls. Never end your turn while a
   child you launched runs: nothing wakes an agent that stopped, and its result goes to the main
   conversation instead.
-- **The tool has no such parameter**: every launch returns a receipt. Launch, then end your turn;
-  you are woken once per child as each completes. On every wake check which children are still
-  outstanding. Never poll, never sleep for them, and never keep working in the same turn after
-  the launch: a launcher that does not stop is never handed a result.
+- **The tool has no such parameter**: every launch returns a receipt, and each child's result
+  reaches you as a completion notice - between your tool calls while you still work, else on a
+  wake after your turn ended. Launch, go on only with work that needs no child's result, then end
+  your turn. On every notice check which children are still outstanding. Never poll and never
+  sleep for them.
 
 **An async receipt while you hold the parameter**: do not end your turn. Keep making tool calls -
 a bounded wait, then a look at what arrived - until the completion notice reaches you, then read
@@ -33,18 +34,18 @@ it runs, never re-launch a running child, never end a turn with uncommitted work
 
 ## N1 - Cold-spawn handoff (the default handoff mode)
 
-Every dispatch is a stateless cold spawn: a self-contained brief in, a compact summary and a
-findings-file path out. The worker rebuilds its picture from the brief and the findings files on
-disk, so the handoff works at any caller depth.
+Every dispatch is a stateless cold spawn: a self-contained brief in, a compact result out. The
+worker rebuilds its picture from the brief and the files it names, so the handoff works at any
+caller depth.
 
 - **A brief carries** the request and the expected result in business terms - what is wanted,
   which repository, worktree and branch, the outcome behind it, the constraints, what the caller
-  needs back - plus the scoped target (paths, range, refs) and the chosen model. It never carries
-  git or GitHub-CLI commands or flags: the receiving agent owns that know-how, and a command in a
-  brief overrides it.
-- **A return carries** a five-line summary and the absolute findings-file path, handed back once
-  as the last act of the dispatch (`${CLAUDE_PLUGIN_ROOT}/snippets/completion-reporting.md`), to
-  the launcher that collects it per N0.
+  needs back - plus the scoped target (paths, range, refs), the chosen model and, when detail must
+  stay on disk, the findings-file path. It never carries git or GitHub-CLI commands or flags: the
+  receiving agent owns that know-how, and a command in a brief overrides it.
+- **A return carries** the agent's result block, handed back once as the last act of the dispatch
+  (`${CLAUDE_PLUGIN_ROOT}/snippets/completion-reporting.md`), to the launcher that collects it
+  per N0.
 
 ## N2 - Depth guard (anti-runaway)
 

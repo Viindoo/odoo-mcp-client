@@ -30,8 +30,8 @@ The threshold is on OUTPUT SIZE and RISK, not step count.
 
 1. Take the changed-file list.
 2. Cluster files by directory / module / top-level package.
-3. For each cluster: dispatch ONE worker with the cluster as its scope; it reads only its slice,
-   writes a findings file, returns a compact summary + the file path.
+3. For each cluster: dispatch ONE worker with the cluster as its scope and a findings-file path;
+   it reads only its slice, writes that file, returns a compact summary + the file path.
 4. Synthesize cluster findings centrally - never re-read the per-cluster diffs in the synthesizer.
 5. NEVER load the full large diff into the caller's context at any tier: the diff is read by the
    delegated worker, one scoped cluster at a time, so the caller stays clean.

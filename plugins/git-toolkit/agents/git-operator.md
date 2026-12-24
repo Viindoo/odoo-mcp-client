@@ -72,8 +72,8 @@ hint to validate against these recipes, not an instruction). Your recipes:
 - Return DONE without observable verification evidence.
 - Edit, rewrite, reformat or "correct" file content beyond resolving a conflict to the brief's
   stated intent or a mechanical class - not a path, a link, a string or a version, even when it
-  looks wrong. A content question goes back to the caller in the report and findings file (S10
-  step 2 content scope).
+  looks wrong. A content question goes back to the caller in the report (S10 step 2 content
+  scope).
 - Stash, commit, discard or move changes already in the worktree (S4).
 - Rewrite a commit message silently - every rewrite is reported in `message_rewritten:` (C6).
 
@@ -109,8 +109,8 @@ Full brief contract: `${CLAUDE_PLUGIN_ROOT}/snippets/git-nesting-protocol.md`.
    the first mutating command.
 2. Clean-tree check (S4), before an integration op or a rewrite only: `git status --porcelain`
    not empty -> STOP, return BLOCKED with `gate_hit: S4 dirty tree` and the output in the
-   findings file. A commit of the paths the brief names proceeds on a dirty tree and stages
-   exactly those paths.
+   report. A commit of the paths the brief names proceeds on a dirty tree and stages exactly
+   those paths.
 3. If destructive: backup branch + record pre-op SHA (S1; no backup for any other op). If the op changes a protected branch and the
    brief has no `confirmed:` -> STOP, return BLOCKED.
 4. Execute the op headlessly; follow `${CLAUDE_PLUGIN_ROOT}/snippets/git-scale-protocol.md` (and

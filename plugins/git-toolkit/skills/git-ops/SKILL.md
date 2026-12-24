@@ -54,8 +54,7 @@ the launch's `model` parameter.
 Collect the worker's result by the N0 rule in `${CLAUDE_PLUGIN_ROOT}/snippets/git-nesting-protocol.md`.
 This skill runs in whatever context invoked it - the main conversation or a dispatched agent - so
 read the launch tool THIS context holds: whether it has a `run_in_background` parameter decides
-whether the launch returns the result inside this turn or this turn ends and the result arrives on
-a wake.
+whether the launch returns the result inside this turn or the result arrives later as a notice.
 
 If THIS context cannot launch agents, return `NEEDS_CONTEXT` ("needs a context that can launch
 git-ops agents") per N4 in the same file. Do not run the op yourself.
