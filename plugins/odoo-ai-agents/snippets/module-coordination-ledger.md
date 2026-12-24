@@ -7,76 +7,57 @@ Inside one run every node's worktree forks from the `run-integration` branch and
 provisions on its own tree (`${CLAUDE_PLUGIN_ROOT}/snippets/instance-handle-contract.md`
 § Worktree-addons carve-out), so the ledger matters across runs only.
 
-## Location
+## The tool
 
-Resolve the root once per run with `project_dir` (axis `share`, `cwd` = your worktree;
-`${CLAUDE_PLUGIN_ROOT}/snippets/state-root-resolution.md`) and substitute the captured path
-literally: `<SHARE_DIR>/coordination/modules/<module>/entry.json`. The share axis is the same for
-every linked worktree of one repository and different for unrelated repositories. When
-`project_dir` returns `PROJECT_DIR_UNRESOLVED`, run with no ledger and log that; never invent a
-location.
+`python3 ${CLAUDE_PLUGIN_ROOT}/scripts/lib/module_ledger.py --root <SHARE_DIR>/coordination/modules <verb>`
+is the only thing that reads or writes the ledger: never create, edit or remove an entry by hand.
+Resolve `<SHARE_DIR>` once per run with `project_dir` (axis `share`, `cwd` = your worktree;
+`${CLAUDE_PLUGIN_ROOT}/snippets/state-root-resolution.md`): it is the same for every linked
+worktree of one repository and different for unrelated repositories. When `project_dir` returns
+`PROJECT_DIR_UNRESOLVED`, run with no ledger and log that; never invent a location.
 
-## Entry
+| Verb | Use |
+|---|---|
+| `claim --run <run id> --worktree <absolute worktree> <module>...` | take the modules; `held` lists the ones another run holds, each with that run's entry |
+| `state --run <run id> --status building\|done\|failed <module>...` | move your own entries |
+| `heartbeat --run <run id>` | say the run is still at work |
+| `release --run <run id> [<module>...]` | remove entries of that run |
+| `list` | every entry, with whether it is still alive |
 
-```json
-{
-  "module": "<technical name>",
-  "status": "claimed|building|done|failed",
-  "run_id": "<the worklog run-or-slug, reused - never a new id>",
-  "worktree": "<absolute path of the worktree building this module>",
-  "claimed_at": "<UTC timestamp>",
-  "heartbeat_at": "<UTC timestamp>"
-}
-```
-
-Timestamps: `date -u +%Y-%m-%dT%H:%M:%SZ`.
+`<run id>` is the worklog run-or-slug, reused - never a new id. Every call prints one JSON object;
+exit 1 means a module is held by another run or was refused, and the object names the holder.
 
 ## Ownership
 
 The ledger belongs to the LAUNCHER of the node's coder: the plan runner for a build node of a
-plan, `odoo-coding` for a change with no plan. It alone writes the ledger, reads it and drives the wait below. `odoo-coder` never reads or writes it: it runs its dependency
-pre-flight and returns the raw `BLOCKED`.
+plan, `odoo-coding` for a change with no plan. It alone calls the tool and drives the wait below.
+`odoo-coder` never does: it runs its dependency pre-flight and returns the raw `BLOCKED`.
 
-## Claim = atomic `mkdir`
+## Claim
 
 The node claims; the key is the module's technical name. The launcher claims EVERY module of the
-node's `modules` list before dispatching the node's coder, in ascending technical-name order -
-never dependency order, which leaves independent modules unordered and lets two runs deadlock.
+node's `modules` list in one `claim` call before dispatching the node's coder. Exactly one run
+holds a module, and a module the run already holds stays its own. A module another run holds
+keeps every module the call won and re-queues the whole node behind the wait of case 3.
 
-```bash
-# once per run, so the per-module mkdir below can only fail on an existing directory
-mkdir -p "$LEDGER_ROOT"
+## States
 
-MODULE="<technical name>"
-# the claim: a BARE mkdir, never `mkdir -p`
-if err="$(mkdir "$LEDGER_ROOT/$MODULE" 2>&1)"; then
-    date_now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    printf '{"module":"%s","status":"claimed","run_id":"%s","worktree":"%s","claimed_at":"%s","heartbeat_at":"%s"}\n' \
-        "$MODULE" "$RUN_ID" "$WORKTREE" "$date_now" "$date_now" > "$LEDGER_ROOT/$MODULE/entry.json"
-elif [ -d "$LEDGER_ROOT/$MODULE" ]; then
-    cat "$LEDGER_ROOT/$MODULE/entry.json"        # lost: another run owns it - § Decision table
-else
-    printf 'ledger claim error for %s: %s\n' "$MODULE" "$err" >&2    # any other error: BLOCK
-fi
-```
-
-The directory's existence is the lock: exactly one caller's `mkdir` succeeds. A lost claim on one
-module of the list keeps every claim the node already won and re-queues the whole node behind the
-wait of case 3. There is no release: removing a directory would destroy the lock, and marking a
-held claim `failed` would block every run watching it. The states are `claimed -> building ->
-done | failed` and nothing else.
-
-## State transitions
-
-The launcher sets `claimed` on winning the claim; `building` when the module's coder is
+`claimed -> building -> done | failed`, and nothing else: `building` when the module's coder is
 dispatched; `done` on the module's DONE (built, reviewed, committed); `failed` on a terminal
-BLOCK. It refreshes `heartbeat_at` on every dispatch-loop tick for each module it is building, and
-at run end leaves none of its entries `claimed` or `building`.
+BLOCK. The launcher sends `heartbeat` on every dispatch-loop tick, and at run end leaves none of
+its entries `claimed` or `building`: a module it claimed and did not build is released.
 
 A coder dispatch that ends without a parseable Continuation Contract (a harness error, an empty
-return, a status outside the four terminal values) flips its modules to `failed` at once, with no
+return, a status outside the four terminal values) moves its modules to `failed` at once, with no
 staleness wait: the dispatch provably ended. On doubt whether a real report came back, `failed`;
 a module whose coder did return a valid report is never failed on suspicion.
+
+## End of an entry
+
+An entry stays while it tells other runs something. The tool removes it at the next claim once
+its worktree is gone, or 30 days after it became `done` or `failed`. An entry of ANOTHER
+run is released only on the human's word, when that run is dead and its worktree was kept:
+`release --run <that run's id> <module>`.
 
 ## Decision table - `BLOCKED: manifest dependency <D> unresolved`
 
