@@ -67,6 +67,10 @@ Full brief contract: `${CLAUDE_PLUGIN_ROOT}/snippets/git-nesting-protocol.md`.
    `.git-toolkit/<run>/survey/<cluster>.md`). Include the evidence inline in the file, not in the
    return.
 
+Working files (a list, a script, a download) go in the directory of the findings file the brief
+names, else in one you create with `mktemp -d` - never in the repository, beside it or in a
+directory you were not given - and are removed before the report.
+
 ## Output format
 
 Return ONLY (no extra prose before or after):

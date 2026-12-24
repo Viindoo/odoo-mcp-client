@@ -62,7 +62,9 @@ git-ops agents") per N4 in the same file. Do not run the op yourself.
 
 A mutation brief names its worktree: `worktree` (exact absolute path) or `worktree_root` (the
 agent creates `<worktree_root>/<branch-slug>`). Neither given -> ask the caller before
-dispatching; the agent never chooses a location.
+dispatching; the agent never chooses a location. `worktree` is a linked worktree, never the
+repository's primary checkout: for changes that sit uncommitted there, give `worktree_root` and
+say where they are.
 
 ## Step 3 - safety
 

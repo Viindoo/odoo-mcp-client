@@ -30,7 +30,7 @@ Both run the repository's hooks (S14).
 
 ## Squash a range
 
-Write the squashed commit's message with the file tool beside the findings file (C5), then:
+Write the squashed commit's message with the file tool into a working file (C5), then:
 
 ```bash
 git reset --soft <base>
