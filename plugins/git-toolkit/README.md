@@ -49,9 +49,13 @@ woken once per leaf.
 
 ## Dependency + auth
 
-`git-toolkit` depends on the `github` plugin (auto-installed from the default
-`claude-plugins-official` marketplace), which provides the `mcp__plugin_github_github__*` tools over
-HTTP (`https://api.githubcopilot.com/mcp/`, Copilot-gated).
+`git-toolkit` depends on the `github` plugin of the `claude-plugins-official` marketplace, which
+provides the `mcp__plugin_github_github__*` tools over HTTP (`https://api.githubcopilot.com/mcp/`,
+Copilot-gated). It is installed together with `git-toolkit` on a machine that knows that
+marketplace. Claude Code registers it at the first interactive terminal session; where it is
+missing (`claude plugin list` shows `Dependency "github@claude-plugins-official" is not
+installed`), run `claude plugin marketplace add anthropics/claude-plugins-official`, then
+`claude plugin install github@claude-plugins-official`.
 
 - GitHub MCP needs `GITHUB_PERSONAL_ACCESS_TOKEN` set in the environment.
 - The `gh` CLI (its own `gh auth login`) is the **always-available** fallback. Do not expect the
