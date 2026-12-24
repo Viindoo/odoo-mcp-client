@@ -20,6 +20,8 @@
 . "${BASH_SOURCE[0]%/*}/transcript-lines.sh" 2>/dev/null || true
 declare -F _tool_call_lines >/dev/null 2>&1 || _tool_call_lines() { cat -- "$1" 2>/dev/null; }
 declare -F _tl_view >/dev/null 2>&1 || _tl_view() { return 1; }
+declare -F _can_reverse >/dev/null 2>&1 || _can_reverse() { return 1; }
+declare -F _reverse_lines >/dev/null 2>&1 || _reverse_lines() { return 1; }
 
 # The token the resumed-request gate (enforce-resumed-handback.sh) puts at the head of its block
 # reason. The harness records a block reason in the agent's transcript, so the token is how the
@@ -177,15 +179,16 @@ _final_report_text() {
 }
 
 # The text blocks of the FINAL TURN ($tail above). The turn begins after the last non-meta user
-# record, so the file is read backwards (tac) only as far as that record; the window is used only
-# when its first record really is a non-meta user record, else the whole file is parsed.
+# record, so the file is read backwards (_reverse_lines) only as far as that record; the window is
+# used only when its first record really is a non-meta user record, else the whole file is parsed.
 _fr_final_turn_text() {
   local transcript="$1" out=""
-  if command -v tac >/dev/null 2>&1; then
-    out="$(tac -- "$transcript" 2>/dev/null | awk '
-        { print }
+  if _can_reverse; then
+    out="$(_reverse_lines "$transcript" | awk '
+        { n++; rec[n] = $0 }
         /"(type|role)"[[:space:]]*:[[:space:]]*"user"/ && !/"isMeta"[[:space:]]*:[[:space:]]*true/ { exit }
-      ' | tac | jq -rRs "$_FR_JQ_RECORDS"'
+        END { for (i = n; i >= 1; i--) print rec[i] }
+      ' | jq -rRs "$_FR_JQ_RECORDS"'
       | if ($R | length) > 0 and $R[0].role == "user" and ($R[0].meta | not) then
           "1" + ([ $tail[] | .content | blocktext | select(length > 0) ] | join("\n")) + "."
         else "" end' 2>/dev/null || true)"

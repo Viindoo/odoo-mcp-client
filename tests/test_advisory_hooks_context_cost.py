@@ -797,6 +797,32 @@ def test_the_context_window_starts_at_the_last_compaction_with_or_without_tac(tm
     assert out.split() == ["0", "1"], f"only [C] is in the current context window: {out!r}"
 
 
+def test_the_context_window_is_read_from_the_end_of_a_long_transcript_without_tac(tmp_path, path_farm):
+    """On a host without tac (stock macOS) the window after the last compaction still costs the
+    window, not the transcript: grep is never handed the whole file, and the answer is the same.
+    grep is wrapped to count the files it is given, so the rule holds on a fast host too."""
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    scanned = tmp_path / "grep-bytes"
+    scanned.write_text("", encoding="utf-8")
+    (stubs / "grep").write_text(
+        '#!/bin/sh\nfor a; do [ -f "$a" ] && wc -c <"$a" >>"' + str(scanned) + '"; done\n'
+        f'exec {shutil.which("grep")} "$@"\n', encoding="utf-8")
+    (stubs / "grep").chmod(0o755)
+    filler = [_context_attachment("UserPromptSubmit", f"filler {i} " + "x" * 6000) for i in range(12000)]
+    t = _write(tmp_path / "t.jsonl", [
+        _context_attachment("UserPromptSubmit", "[A] said before the compaction"), *filler,
+        _compact_boundary(),
+        _context_attachment("UserPromptSubmit", "[C] said after the compaction"),
+    ])
+    path = farm_path(path_farm(drop=("tac",)), stubs)
+    out = _lib('_advice_unseen "$1" "$2" "$3"', str(t), "[A] said before the compaction",
+               "[C] said after the compaction", path=path)
+    assert out.split() == ["0"], f"only [C] is in the current context window: {out!r}"
+    whole = max([int(n) for n in scanned.read_text(encoding="utf-8").split()] or [0])
+    assert whole < 1_000_000, f"grep was handed a {whole} byte transcript from its start"
+
+
 def test_a_claim_is_won_by_exactly_one_of_many_concurrent_callers_and_the_window_id_counts_compactions(tmp_path):
     """`_advice_claim` is the one atomic step that keeps an advisory to one copy when the hooks of
     one turn run at the same time; the marker directory is keyed by the compaction count."""

@@ -38,7 +38,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import assert_length_is_cheap, block_feedback_record, brief_record, model_context, resume_record
+from conftest import (assert_length_is_cheap, block_feedback_record, brief_record, farm_path, model_context,
+                      resume_record)
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_ROOT = ROOT / "plugins" / "odoo-ai-agents"
@@ -1973,6 +1974,52 @@ def test_a_live_lease_on_a_long_transcript_is_blocked_well_inside_the_timeout(tm
     short, elapsed = timing
     assert out is not None and out.get("decision") == "block", out
     assert tok in out.get("reason", "")
+    assert_length_is_cheap(short, elapsed, budget)
+
+
+def test_a_host_without_tac_reads_a_long_transcript_from_its_end_like_one_with_it(tmp_path, path_farm):
+    """Stock macOS has no `tac`. The gate's reads from the end of the transcript (the current
+    context window, the agent's final turn) must still cost the tail, not the file: a long dispatch
+    is blocked well inside the timeout, and neither the JSON parser nor grep is handed anything near
+    the whole transcript. Both are wrapped to count what they are given, so the rule holds on a fast
+    host too."""
+    real_jq = shutil.which("jq")
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    fed = tmp_path / "jq-bytes"
+    (stubs / "jq").write_text(
+        '#!/bin/sh\ncat >"$JQ_STDIN"\nwc -c <"$JQ_STDIN" >>"$JQ_FED"\n'
+        'for a; do [ -f "$a" ] && wc -c <"$a" >>"$JQ_FED"; done\n'
+        f'exec {real_jq} "$@" <"$JQ_STDIN"\n', encoding="utf-8")
+    (stubs / "jq").chmod(0o755)
+    scanned = tmp_path / "grep-bytes"
+    (stubs / "grep").write_text(
+        '#!/bin/sh\nfor a; do [ -f "$a" ] && wc -c <"$a" >>"$GREP_SCANNED"; done\n'
+        f'exec {shutil.which("grep")} "$@"\n', encoding="utf-8")
+    (stubs / "grep").chmod(0o755)
+    extra_env = {"PATH": farm_path(path_farm(drop=("tac",)), stubs), "JQ_FED": str(fed),
+                 "GREP_SCANNED": str(scanned),
+                 "JQ_STDIN": str(tmp_path / "jq-stdin")}
+    filler = []
+    for i in range(12000):            # ~75 MB: the size of a real long dispatch's transcript
+        use, tid = _tool_use_line("Bash", {"command": f"echo step {i}"})
+        filler += [use, _tool_result_line(tid, f"step {i} " + "x" * 6000)]
+    tok = "f3" * 16
+    tail = [*_acquired("run-notac", tok), _line(content=[_cont("DONE")])]
+    budget = _declared_subagentstop_timeout()
+    timing = []
+    for lines in (tail, [*filler, *tail]):
+        fed.write_text("", encoding="utf-8")
+        scanned.write_text("", encoding="utf-8")
+        _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-notac", token=tok)],
+                      extra_env=extra_env, timing=timing)
+    short, elapsed = timing
+    assert out is not None and out.get("decision") == "block", out
+    assert tok in out.get("reason", "")
+    parsed = sum(int(n) for n in fed.read_text(encoding="utf-8").split())
+    assert parsed < 1_000_000, f"the gate fed {parsed} bytes of a 75 MB transcript to jq"
+    whole = max([int(n) for n in scanned.read_text(encoding="utf-8").split()] or [0])
+    assert whole < 1_000_000, f"the gate had grep scan a {whole} byte file from its start"
     assert_length_is_cheap(short, elapsed, budget)
 
 
