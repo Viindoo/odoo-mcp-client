@@ -10,6 +10,12 @@ on:
     branches: [master]
   workflow_dispatch:
 
+# A newer push to a pull request replaces the run of the push before it, so a run nobody waits
+# for holds no runner. A push to master is its own group: every merge is built to the end.
+concurrency:
+  group: validate-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   schema:
     name: plugin schema + skill format
