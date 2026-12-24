@@ -6,6 +6,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [8.23.0] - 2026-12-24
+
+### Added
+
+- `/odoo-ai-agents:odoo-setup state` (step `38-project-state`): lists the per-repository state
+  folders under the state root with the repository each was made for and whether it still exists,
+  and removes the ones the operator chooses. Every folder now records that path
+  (`.source-path`); a folder whose repository may sit on an unplugged disk, or that predates the
+  record, goes only when named. `scripts/lib/project_state.py` is the command behind it.
+- `scripts/lib/module_ledger.py`: the module coordination ledger is read and written by this
+  command alone (claim, state, heartbeat, release, list), where the launching agent used to
+  compose shell lines.
+
+### Fixed
+
+- Module coordination ledger: an entry ends. It is removed at the next claim once its worktree no
+  longer exists, or 30 days after it became `done` or `failed`; a run releases what it claimed
+  and did not build, and the human can release the entry of a dead run. Before, nothing removed
+  an entry, and a `claimed` entry of a dead run kept every later run from claiming that module.
+- Hooks on a Mac: a hook that needs only the end of a transcript reads it from the end on a host
+  without `tac` too (stock macOS has none). There it parsed the whole file, so on a long dispatch
+  the gate that blocks a subagent ending with a live lease spent a third of its timeout on reading.
+- CI: the test suite runs as three concurrent jobs per OS (the serial pass and two shards of the
+  parallel pass), so a build is no longer as long as both passes on macOS one after the other;
+  every job has a time limit; each test job prints its 25 slowest tests.
+- CI: `pin-sha.yml` publishes a master commit to the marketplace only after its `validate` run
+  ended green, when plugin content changed since the commit pinned now, and never moves the pin
+  backwards. Before, it pinned on push, before the build of that commit had run.
+- git-toolkit 0.11.9 -> 0.11.10: each git agent's own file says where its working files go and
+  that they are removed before the report - a message file or a download was left in the
+  caller's directories; a commit message file is a working file, not a file beside a findings
+  file that often does not exist; the findings file is written when the brief names its path;
+  `git-ops` tells the caller that the primary checkout is never the place of a commit.
+
 ### Fixed
 
 - git-toolkit 0.11.8 -> 0.11.9: a commit is created by a sonnet `git-operator` - the tier table
