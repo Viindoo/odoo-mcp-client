@@ -17,9 +17,23 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  schema:
-    name: plugin schema + skill format
-    runs-on: ubuntu-latest
+  tests:
+    name: tests (${{ matrix.os }}, ${{ matrix.part }})
+    # The plugins run on Linux and macOS: every OS runs the suite as three concurrent jobs - the
+    # timing-sensitive serial pass alone, and the parallel pass as two shards split by test file
+    # (`make test-run TEST_PART=... TEST_SHARD=...`; tests/conftest.py `--shard`).
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, part: serial, test_part: serial, test_shard: ''}
+          - {os: ubuntu-latest, part: parallel 1/2, test_part: parallel, test_shard: '1/2'}
+          - {os: ubuntu-latest, part: parallel 2/2, test_part: parallel, test_shard: '2/2'}
+          - {os: macos-latest, part: serial, test_part: serial, test_shard: ''}
+          - {os: macos-latest, part: parallel 1/2, test_part: parallel, test_shard: '1/2'}
+          - {os: macos-latest, part: parallel 2/2, test_part: parallel, test_shard: '2/2'}
+    runs-on: ${{ matrix.os }}
     steps:
       # fetch-depth: 0 - tests/test_allocator_cross_version.py reads pinned release commits with
       # `git show`; a depth-1 clone has none of them, and in CI that is a test failure, not a skip.
@@ -30,28 +44,12 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r requirements.txt
-      # The same two passes as `make test`: the tests in parallel (pytest-xdist, one worker per CPU,
-      # a file per worker), then the timing-sensitive set (SERIAL_TESTS in tests/conftest.py) alone.
-      - run: make test-run PYTEST="python -m pytest"
-
-  tests-macos:
-    name: tests (macos-latest)
-    # The plugins run on Linux and macOS: the same two passes as the `schema` job, on the shell,
-    # the userland tools and the filesystem a macOS user has.
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - run: pip install -r requirements.txt
-      - run: make test-run PYTEST="python -m pytest"
+      - run: make test-run PYTEST="python -m pytest --durations=25" TEST_PART="${{ matrix.test_part }}" TEST_SHARD="${{ matrix.test_shard }}"
 
   deps-check:
     name: Skill ↔ Tool dependency check
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -62,6 +60,7 @@ jobs:
   gen-check:
     name: Generated artifacts in sync with SSOT
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # Catch generated artifacts (orchestration map + digest, skill
     # ## MCP tools sections, IDE snippets, Codex/Gemini MCP manifests) drifting from
     # their SSOT (server-surface.json / skill_tool_deps.json / .mcp.json). Runs the
@@ -88,6 +87,7 @@ jobs:
   orchestration-check:
     name: Capability/contract lint (enforced)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # Lints the Declarative Capability & Contract Layer: orchestration coverage,
     # OSM-first + design-system + instance references, spawn-truth, no-hardcode/no-leak.
     # ENFORCING: --strict promotes every finding (incl. rule 5 spawn-truth/orchestrator-nl
@@ -109,6 +109,7 @@ jobs:
   workflows-check:
     name: Workflow schema + content lint (enforced)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # Validates workflows/*.workflow.yaml against the schema (plugins/odoo-ai-agents/workflows/_schema.md).
     # Hard structural rules (1-10) are always fatal; --strict additionally promotes the
     # content rule (11: auto-skip claims need a `when:` predicate) to fatal. All prior hardening PRs cleared this lint
@@ -124,6 +125,7 @@ jobs:
   version-bump-suggestion:
     name: Suggested version bump (advisory)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # Advisory only - NEVER blocks the PR. Prints the level `make bump` would pick
     # (patch/minor/major) from the commits since VERSION last changed, so reviewers
     # see whether the change is a fix (patch) or a feature/new skill (minor).
@@ -146,6 +148,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -178,6 +181,7 @@ jobs:
       matrix:
         os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, macos-15, macos-26, macos-15-intel]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6

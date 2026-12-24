@@ -63,10 +63,21 @@ test: $(VENV_STAMP)
 # The two passes, with no venv step (CI calls this one: `make test-run PYTEST="python -m pytest"`). Both always run, so
 # one failure never hides the other; the exit status is the first failing pass. `--dist loadfile` hands a
 # whole file to one worker, so a module-scoped fixture is built once per file.
+# Parts, for CI: TEST_PART=serial runs the serial pass alone, TEST_PART=parallel the parallel pass alone (default: both);
+# TEST_SHARD=<i>/<n> (1 <= i <= n) runs only the test files of shard i of n in the parallel pass (default: every file).
+# A file belongs to one shard by its repository-relative path (tests/conftest.py, `--shard`); an invalid value is refused.
+TEST_PART ?= all
+TEST_SHARD ?=
 test-run:
-	@rc=0; \
-	$(PYTEST) tests/ -q -n $(TEST_WORKERS) --dist loadfile -m "not serial" || rc=$$?; \
+	@case "$(TEST_PART)" in all|parallel|serial) ;; *) echo "TEST_PART must be all, parallel or serial, got '$(TEST_PART)'" >&2; exit 2;; esac; \
+	if [ -n "$(TEST_SHARD)" ] && [ "$(TEST_PART)" = serial ]; then echo "TEST_SHARD applies to the parallel pass, not TEST_PART=serial" >&2; exit 2; fi; \
+	rc=0; \
+	if [ "$(TEST_PART)" != serial ]; then \
+	$(PYTEST) tests/ -q -n $(TEST_WORKERS) --dist loadfile -m "not serial" $(if $(TEST_SHARD),--shard=$(TEST_SHARD),) || rc=$$?; \
+	fi; \
+	if [ "$(TEST_PART)" != parallel ]; then \
 	$(PYTEST) tests/ -q -m serial || { [ $$rc -ne 0 ] || rc=$$?; }; \
+	fi; \
 	exit $$rc
 
 # SSOT generator: read generator/server-surface.json → emit skill sections + snippets + orchestration map.
