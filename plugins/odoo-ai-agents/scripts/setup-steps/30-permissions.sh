@@ -17,8 +17,9 @@
 # Subcommands:
 #   describe   One-line description.
 #   check      Exit 0 if all browser prefixes already in permissions.allow[];
-#              exit 1 if any is missing.
-#   apply      Ask [Y/n], then idempotently append the prefixes via the lib.
+#              exit 1 if any is missing (one read of the settings file).
+#   apply      Ask [Y/n], then idempotently append the prefixes via the lib, in
+#              one write with at most one backup.
 #
 # CONFIG PATH:
 #   CLAUDE_SETTINGS  permissions file  ${CLAUDE_SETTINGS:-$HOME/.claude/settings.json}
@@ -35,6 +36,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIB="$SCRIPT_DIR/../lib/config_merge.py"
 
 CLAUDE_SETTINGS="${CLAUDE_SETTINGS:-$HOME/.claude/settings.json}"
+# The interpreter the preflight below proves (scripts/lib/require_python.sh PROVEN_PYTHON3).
+PROVEN_PYTHON3=python3
 
 # Permission prefixes - one per browser MCP server, in BOTH the plugin-namespaced
 # form (`mcp__plugin_<plugin>_<server>`) and the bare stand-alone form
@@ -64,13 +67,16 @@ _STATIC_PREFIXES=(
 )
 
 PREFIXES=()
-# One prefix per line; read in a loop, `mapfile` being bash 4+ (macOS ships bash 3.2).
-while IFS= read -r _prefix_line; do
-    PREFIXES+=("$_prefix_line")
-done < <(python3 "$SCRIPT_DIR/../lib/browser_prefixes.py" prefixes 2>/dev/null || true)
-if [[ "${#PREFIXES[@]}" -eq 0 ]]; then
-    PREFIXES=("${_STATIC_PREFIXES[@]}")
-fi
+_load_prefixes() {
+    # One prefix per line; read in a loop, `mapfile` being bash 4+ (macOS ships bash 3.2).
+    local _prefix_line
+    while IFS= read -r _prefix_line; do
+        PREFIXES+=("$_prefix_line")
+    done < <("$PROVEN_PYTHON3" "$SCRIPT_DIR/../lib/browser_prefixes.py" prefixes 2>/dev/null || true)
+    if [[ "${#PREFIXES[@]}" -eq 0 ]]; then
+        PREFIXES=("${_STATIC_PREFIXES[@]}")
+    fi
+}
 
 # ---------------------------------------------------------------------------
 # describe
@@ -82,27 +88,11 @@ cmd_describe() {
 # ---------------------------------------------------------------------------
 # check
 # ---------------------------------------------------------------------------
-_allow_has() {
-    # $1 = prefix. Exit 0 if present in permissions.allow[].
-    [[ -f "$CLAUDE_SETTINGS" ]] || return 1
-    python3 - "$CLAUDE_SETTINGS" "$1" <<'PY'
-import json, sys
-try:
-    with open(sys.argv[1]) as f:
-        data = json.load(f)
-except Exception:
-    sys.exit(1)
-allow = (data.get("permissions") or {}).get("allow") or []
-sys.exit(0 if sys.argv[2] in allow else 1)
-PY
-}
-
 cmd_check() {
-    local missing=0
-    for p in "${PREFIXES[@]}"; do
-        _allow_has "$p" || missing=1
-    done
-    return "$missing"
+    # Every prefix present in permissions.allow[], decided in one python run.
+    [[ -f "$CLAUDE_SETTINGS" && -f "$LIB" ]] || return 1
+    _load_prefixes
+    "$PROVEN_PYTHON3" "$LIB" json-has-allow "$CLAUDE_SETTINGS" "${PREFIXES[@]}"
 }
 
 # ---------------------------------------------------------------------------
@@ -129,25 +119,21 @@ cmd_apply() {
             ;;
     esac
 
-    local p rc had_io_error=0
-    for p in "${PREFIXES[@]}"; do
-        # json-ensure-allow is idempotent, backs up. Exit contract:
-        #   0 = success / already present, 1 = general I/O error, 2 = invalid JSON.
-        set +e
-        python3 "$LIB" json-ensure-allow "$CLAUDE_SETTINGS" "$p"
-        rc=$?
-        set -e
-        if [[ "$rc" -eq 2 ]]; then
-            echo "x $CLAUDE_SETTINGS is not valid JSON. Fix it by hand (or restore a .bak.*) and re-run." >&2
-            return 2
-        elif [[ "$rc" -eq 1 ]]; then
-            # I/O or unexpected error for this prefix. Do not silently treat as
-            # success: warn, flag it, and keep going so the rest still apply.
-            echo "x failed to add '$p' to $CLAUDE_SETTINGS (I/O error). Skipping this prefix." >&2
-            had_io_error=1
-        fi
-    done
-    if [[ "$had_io_error" -eq 1 ]]; then
+    # json-ensure-allow is idempotent and writes every missing prefix at once,
+    # with one backup. Exit contract:
+    #   0 = success / already present, 1 = general I/O error, 2 = invalid JSON.
+    local rc
+    _load_prefixes
+    set +e
+    "$PROVEN_PYTHON3" "$LIB" json-ensure-allow "$CLAUDE_SETTINGS" "${PREFIXES[@]}"
+    rc=$?
+    set -e
+    if [[ "$rc" -eq 2 ]]; then
+        echo "x $CLAUDE_SETTINGS is not valid JSON. Fix it by hand (or restore a .bak.*) and re-run." >&2
+        return 2
+    elif [[ "$rc" -ne 0 ]]; then
+        # I/O or unexpected error. Do not silently treat as success.
+        echo "x failed to add the browser MCP prefixes to $CLAUDE_SETTINGS (rc=$rc)." >&2
         echo "! some browser MCP prefixes could not be written - re-run after fixing the cause." >&2
         return 1
     fi

@@ -12,11 +12,13 @@
 # Contract: idempotent, never blocks the session, always exits 0.
 #   - Escape hatch: export ODOO_AI_NO_AUTO_PERMS=1 to disable (no-op) - the SAME
 #     variable ensure-browser-permissions.sh honours, so one opt-out covers both.
-#   - Delegates the actual check/write to
+#   - Delegates the actual work to
 #     scripts/setup-steps/32-permissions-state-root.sh (the SSOT for the rule
 #     list + idempotent, backed-up writes; it also honours the opt-out itself,
 #     so this hook's own check is a defensive, redundant-by-design belt-and-
-#     braces guard, not the only enforcement point).
+#     braces guard, not the only enforcement point). One `apply` run decides
+#     and writes in a single python process; on a converged file it writes
+#     nothing and the hook stays silent.
 #   - A throwaway state root ($ODOO_AI_HOME under a system temp directory or under the
 #     default root's scratch directory) is never granted rules, and the plugin's own
 #     earlier rules for a root that is gone (or sits under a system temp directory) are
@@ -37,17 +39,14 @@ _perms="${_plugin_root}/scripts/setup-steps/32-permissions-state-root.sh"
 # Plugin not fully installed (step script absent) -> stay silent, do nothing.
 [ -f "${_perms}" ] || exit 0
 
-# Already satisfied -> silent no-op (the steady state after the first apply).
-if bash "${_perms}" check >/dev/null 2>&1; then
-  exit 0
-fi
-
-# Missing -> apply non-interactively (idempotent, backs up before writing).
+# Apply non-interactively: idempotent, writes (with one backup) only when a rule is
+# missing or stale, and writes nothing in the steady state after the first apply.
 _out="$(bash "${_perms}" apply </dev/null 2>&1)"
 _rc=$?
 
 if [ "${_rc}" -eq 0 ]; then
-  # Pruned stale rules, or an ephemeral root that gets none: nothing to announce.
+  # Already converged, pruned stale rules, or an ephemeral root that gets none: nothing to
+  # announce.
   case "${_out}" in
     *"allow-listed in"*) ;;
     *) exit 0 ;;

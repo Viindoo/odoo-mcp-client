@@ -42,6 +42,14 @@
 # It is a PREFLIGHT, not a wrapper: it runs once per invocation and leaves the existing
 # `2>/dev/null` call sites alone, because once the interpreter is known good their silence
 # means what it was always meant to mean - no data, rather than no interpreter.
+#
+# PROVEN_PYTHON3. On success the preflight sets PROVEN_PYTHON3 to the interpreter it proved
+# (`sys.executable` of the `python3` on PATH); before that, and when python reports none, it is
+# `python3`. A step that runs python several times calls "$PROVEN_PYTHON3": the same
+# interpreter, started without the version-manager shim in front of it. A pyenv shim starts
+# about forty processes before python itself, which makes each call roughly ten times slower,
+# and the SessionStart hooks that run these steps have a few seconds in all.
+PROVEN_PYTHON3=python3
 
 require_python3() {
     local label="${1:-this step}"; shift || true
@@ -49,6 +57,9 @@ require_python3() {
     for m in "${@:-tomllib}"; do mods="${mods:+$mods, }$m"; done
     out="$(python3 -c "import sys, $mods; sys.stdout.write(sys.executable)" 2>&1)" || rc=$?
     if [[ "$rc" -eq 0 && -n "$out" ]]; then
+        if [[ -x "$out" ]]; then
+            PROVEN_PYTHON3="$out"
+        fi
         return 0
     fi
 

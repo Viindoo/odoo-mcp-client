@@ -16,10 +16,10 @@
 # nothing, and the CLI emits a startup warning for it on every session:
 #   "Permission allow rule (.claude/settings.json): Write(<path>) is not matched
 #    by file permission checks - only Edit(path) rules are."
-# Because this step's `check` is re-run by hooks/ensure-state-root-permissions.sh
-# on every SessionStart, a `Write(...)` entry in RULES below made the warning
-# SELF-HEALING against the user: deleting it by hand failed `check`, the hook
-# re-`apply`ed, and the warning returned next launch. Tool-name rules
+# Because this step's `apply` is re-run by hooks/ensure-state-root-permissions.sh
+# on every SessionStart, a `Write(...)` entry in the rule list would make the
+# warning SELF-HEALING against the user: deleting it by hand counts as a missing
+# rule, the hook re-adds it, and the warning returns next launch. Tool-name rules
 # (`Bash(...)`, `Read(...)`) are unaffected - this constraint is specific to the
 # path-matching file-permission layer.
 #
@@ -147,26 +147,31 @@
 # root, an ephemeral one included, are skipped when an existing allow entry already grants them
 # (the exact name, or the server rule bare or with `__*`), and the pruning above never removes them.
 #
+# ONE PROCESS, ONE WRITE: `check` and `apply` run in a single python process
+# (scripts/lib/state_root_permissions.py `check` / `apply`) that reads the settings file once,
+# decides every rule, prune and skip above, and - for `apply` - writes the file at most once,
+# with at most one backup; it takes the settings lock only to write, deciding again under it.
+# The SessionStart hook pays one interpreter start, whatever the number of installed plugin
+# versions and local-server tools.
+#
 # Subcommands:
 #   describe   One-line description.
 #   check      Exit 0 if every rule is either already present OR already
 #              covered by an existing broader permission (config_merge.py
-#              json-rule-covered), AND no Bash rule of a removed plugin
-#              version remains; exit 1 otherwise - kept
-#              consistent with what `apply` would actually do, so a rule
-#              `apply` legitimately skips as covered never makes `check`
-#              report the setup as incomplete (that mismatch would loop the
-#              SessionStart hook). Also reports (non-blocking) whether
-#              the Odoo Semantic rule is present, pointing at its real owner.
-#   apply      Ask [Y/n] (honors ODOO_AI_NO_AUTO_PERMS=1 opt-out); first
-#              removes the Bash rules of removed plugin versions
-#              (plugin_version_rules.py prune); then for every rule (the
-#              Bash rules of each installed version, the Read/Edit rules, the
-#              local-server tool rules), skips any rule config_merge.py json-rule-
-#              covered reports as already granted, and idempotently appends
-#              the rest via config_merge.py json-ensure-allow; prints what
-#              was added/skipped, instructs one restart, and self-verifies by
-#              re-running check.
+#              json-rule-covered), AND no stale state-root pair and no Bash
+#              rule of a removed plugin version remains; exit 1 otherwise - the
+#              same decision `apply` acts on, so a rule `apply` legitimately
+#              skips as covered never makes `check` report the setup as
+#              incomplete (that mismatch would loop the SessionStart hook).
+#              Also reports (non-blocking) whether the Odoo Semantic rule is
+#              present, pointing at its real owner.
+#   apply      Ask [Y/n] (honors ODOO_AI_NO_AUTO_PERMS=1 opt-out); removes the
+#              stale state-root pairs and the Bash rules of removed plugin
+#              versions; adds every rule (the Bash rules of each installed
+#              version, the Read/Edit rules, the local-server tool rules) that
+#              no existing permission already grants; prints what was
+#              removed/added/skipped, instructs one restart when a rule was
+#              added, and self-verifies.
 #
 # CONFIG PATH:
 #   CLAUDE_SETTINGS  permissions file  ${CLAUDE_SETTINGS:-$HOME/.claude/settings.json}
@@ -180,104 +185,31 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LIB="$SCRIPT_DIR/../lib/config_merge.py"
 ROOT_LIB="$SCRIPT_DIR/../lib/state_root_permissions.py"
-SERVERS_LIB="$SCRIPT_DIR/../lib/plugin_mcp_servers.py"
 
 CLAUDE_SETTINGS="${CLAUDE_SETTINGS:-$HOME/.claude/settings.json}"
+# The interpreter the preflight below proves (scripts/lib/require_python.sh PROVEN_PYTHON3).
+PROVEN_PYTHON3=python3
 
 # Resolve the plugin root: prefer the harness-provided $CLAUDE_PLUGIN_ROOT (set
 # when this step is dispatched from within the plugin's own command/hook
 # context - mirrors commands/odoo-setup.md's own STEPS_DIR resolution); fall
 # back to computing it from this script's own location so a direct/standalone
 # invocation (tests, manual `bash 32-....sh apply`) still resolves correctly.
+# The Bash rules are written for this directory and its installed sibling
+# versions (VERSION-KEYED RULES above).
 if [[ -n "${CLAUDE_PLUGIN_ROOT:-}" ]]; then
     PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT%/}"
 else
     PLUGIN_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 fi
 
-# The version directories the Bash rules are written for come from
-# scripts/lib/plugin_version_rules.py (see VERSION-KEYED RULES above): this plugin directory,
-# plus - when its last path segment is a MAJOR.MINOR.PATCH version - every sibling version
-# directory that holds the script. A `--plugin-dir` dev checkout has no version segment and gets
-# its own two rules only.
-VERSIONS_LIB="$SCRIPT_DIR/../lib/plugin_version_rules.py"
-
 # Resolve the state root exactly like scripts/lib/resolve_project_dir.sh's own
-# Tier-1 root convention: $ODOO_AI_HOME, defaulting to $HOME/.odoo-ai.
+# Tier-1 root convention: $ODOO_AI_HOME, defaulting to $HOME/.odoo-ai. The rules
+# themselves (Read/Edit in the `//<abs-path>` form, Edit on `projects/**` only, no
+# `Write(<path>)` rule - see the notes above) are spelled by the python helper.
 ODOO_AI_HOME="${ODOO_AI_HOME:-$HOME/.odoo-ai}"
 ODOO_AI_HOME="${ODOO_AI_HOME%/}"
-
-# The state-root rules (SSOT for this step). Read/Edit use the `//<abs-path>`
-# form (one extra leading slash over the already-absolute $ODOO_AI_HOME) so the
-# rule matches an ABSOLUTE filesystem path, not a project-relative one.
-# `Edit(...)` covers ONLY `projects/**` - both the SHARE plan
-# (`<repo-key>/plans/`) and the ISOLATE worklog
-# (`<repo-key>/worktrees/<wt-key>/worklog/`) resolve nested under it
-# (snippets/state-root-resolution.md), so a separate `worklog/**` rule would
-# target a path that never exists - deliberately not added.
-# NO `Write(<path>)` rule belongs here: `Edit(path)` already covers every
-# file-editing tool, and a `Write(<path>)` rule matches nothing while making the
-# CLI warn at every launch (see the WHY NO `Write(<path>)` RULE note above).
-RESOLVE_SCRIPT_REL="scripts/lib/resolve_project_dir.sh"
-
-# The Bash rules: `share` and `isolate` for every version directory (own directory first). The
-# trailing ` *` is the spelling documented to cover the bare command and unknown to the pruning of
-# earlier releases (VERSION-KEYED RULES above). Without the helper only this directory is granted.
-BASH_ROOTS=()
-if [[ -f "$VERSIONS_LIB" ]]; then
-    while IFS= read -r _root; do
-        [[ -n "$_root" ]] && BASH_ROOTS+=("$_root")
-    done < <(python3 "$VERSIONS_LIB" roots "$PLUGIN_ROOT" "$RESOLVE_SCRIPT_REL" 2>/dev/null || true)
-fi
-if [[ "${#BASH_ROOTS[@]}" -eq 0 ]]; then
-    BASH_ROOTS=("$PLUGIN_ROOT")
-fi
-BASH_RULES=()
-for _root in "${BASH_ROOTS[@]}"; do
-    BASH_RULES+=("Bash(bash ${_root}/${RESOLVE_SCRIPT_REL} share *)"
-                 "Bash(bash ${_root}/${RESOLVE_SCRIPT_REL} isolate *)")
-done
-
-RULES=(
-    "${BASH_RULES[@]}"
-    "Read(/${ODOO_AI_HOME}/**)"
-    "Edit(/${ODOO_AI_HOME}/projects/**)"
-)
-
-# Whether this session's state root may hold permission rules at all (see EPHEMERAL STATE
-# ROOTS above). An unusable helper counts as "not ephemeral": a missing helper must never
-# withhold the rules.
-_root_is_ephemeral() {
-    [[ -f "$ROOT_LIB" ]] || return 1
-    python3 "$ROOT_LIB" ephemeral "$ODOO_AI_HOME" >/dev/null 2>&1
-}
-
-# The local-server tool rules: the full tool-call names printed by `plugin_mcp_servers.py routine`
-# (SSOT), written as exact allow rules so that the plugin's routine lease and instance calls never
-# depend on the auto-mode permission classifier (the plugin's PermissionRequest hook does not run
-# in auto mode). A group of their own: written and checked whatever the state root is (an
-# ephemeral root included), never pruned, and skipped when an existing allow entry already
-# grants them.
-LOCAL_TOOL_RULES=()
-if [[ -f "$SERVERS_LIB" ]]; then
-    while IFS= read -r _lt_rule; do
-        [[ -n "$_lt_rule" ]] && LOCAL_TOOL_RULES+=("$_lt_rule")
-    done < <(python3 "$SERVERS_LIB" routine 2>/dev/null || true)
-fi
-
-# Every rule this step manages: the Bash, Read and Edit rules, then the local-server tool rules.
-ALL_RULES=("${RULES[@]}" ${LOCAL_TOOL_RULES[@]+"${LOCAL_TOOL_RULES[@]}"})
-
-# Index range of the Read/Edit state-root rules in ALL_RULES (the Bash rules come first; the
-# local-server tool rules follow). Only this range is withheld for an ephemeral state root.
-STATE_RULES_FROM=${#BASH_RULES[@]}
-STATE_RULES_TO=${#RULES[@]}
-
-_is_state_rule_index() {
-    [[ "$1" -ge "$STATE_RULES_FROM" && "$1" -lt "$STATE_RULES_TO" ]]
-}
 
 # ---------------------------------------------------------------------------
 # describe
@@ -289,81 +221,12 @@ cmd_describe() {
 # ---------------------------------------------------------------------------
 # check
 # ---------------------------------------------------------------------------
-_rule_satisfied() {
-    # $1 = rule string. Exit 0 if EITHER it is already exactly in
-    # permissions.allow[] OR an existing entry already provably covers it
-    # (config_merge.py json-rule-covered - see the SUBSUMPTION section
-    # above for the exact enumerated forms and the conservative bias).
-    # Replaces a bare exact-membership check so `check` stays consistent
-    # with what `apply` would actually do: a rule `apply` legitimately
-    # skips as covered must not make `check` report incompleteness.
-    _rule_covered "$1"
-}
-
-# Exit 0 if the settings file already grants rule $1 (an MCP rule of the plugin's local server is judged by
-# plugin_mcp_servers.py, every other rule by config_merge.py json-rule-covered).
-_rule_covered() {
-    if [[ "$1" == mcp__* ]]; then
-        [[ -f "$SERVERS_LIB" ]] || return 1
-        python3 "$SERVERS_LIB" rule-covered "$CLAUDE_SETTINGS" "$1" >/dev/null 2>&1
-    else
-        [[ -f "$LIB" ]] || return 1
-        python3 "$LIB" json-rule-covered "$CLAUDE_SETTINGS" "$1" >/dev/null 2>&1
-    fi
-}
-
-_odoo_semantic_present() {
-    [[ -f "$CLAUDE_SETTINGS" ]] || return 1
-    python3 - "$CLAUDE_SETTINGS" <<'PY'
-import json, sys
-try:
-    with open(sys.argv[1]) as f:
-        data = json.load(f)
-except Exception:
-    sys.exit(1)
-allow = (data.get("permissions") or {}).get("allow") or []
-PREFIXES = ("mcp__plugin_odoo-semantic-mcp_odoo-semantic", "mcp__odoo-semantic")
-sys.exit(0 if any(a == p or a.startswith(p + "__") for a in allow for p in PREFIXES) else 1)
-PY
-}
-
-_removed_versions_present() {
-    # Exit 0 iff permissions.allow[] holds a Bash rule of this plugin's script that names a version
-    # directory which no longer holds the script (plugin_version_rules.py prune --check).
-    [[ -f "$VERSIONS_LIB" && -f "$CLAUDE_SETTINGS" ]] || return 1
-    python3 "$VERSIONS_LIB" prune "$CLAUDE_SETTINGS" "$PLUGIN_ROOT" "$RESOLVE_SCRIPT_REL" --check >/dev/null 2>&1
-}
-
-_stale_roots_present() {
-    [[ -f "$ROOT_LIB" && -f "$CLAUDE_SETTINGS" ]] || return 1
-    python3 "$ROOT_LIB" prune "$CLAUDE_SETTINGS" "$ODOO_AI_HOME" --check >/dev/null 2>&1
-}
-
 cmd_check() {
-    local missing=0 i ephemeral=0
-    _root_is_ephemeral && ephemeral=1
-    for i in "${!ALL_RULES[@]}"; do
-        # An ephemeral state root is never granted Read/Edit rules, so it cannot lack them.
-        if [[ "$ephemeral" -eq 1 ]] && _is_state_rule_index "$i"; then
-            continue
-        fi
-        _rule_satisfied "${ALL_RULES[$i]}" || missing=1
-    done
-    # Debris of an earlier ephemeral or vanished root also counts as "not converged".
-    if _stale_roots_present; then
-        missing=1
+    if [[ ! -f "$ROOT_LIB" ]]; then
+        echo "x lib not found at $ROOT_LIB - cannot read permissions. Install the plugin fully." >&2
+        return 1
     fi
-    # A rule of a removed plugin version also counts as "not converged yet", so the SessionStart
-    # hook re-triggers `apply` (which prunes it) on the next session.
-    if _removed_versions_present; then
-        missing=1
-    fi
-    # Informational only - mcp__odoo-semantic is NOT this step's rule to write
-    # or require; its owner is odoo-semantic-mcp's connect command.
-    if ! _odoo_semantic_present; then
-        echo "i  mcp__plugin_odoo-semantic-mcp_odoo-semantic is not in permissions.allow[] - that is NOT this step's job; run /odoo-semantic-mcp:connect (step 5) to add it." >&2
-    fi
-    return "$missing"
+    "$PROVEN_PYTHON3" "$ROOT_LIB" check "$CLAUDE_SETTINGS" "$PLUGIN_ROOT" "$ODOO_AI_HOME"
 }
 
 # ---------------------------------------------------------------------------
@@ -377,8 +240,8 @@ cmd_apply() {
         return 0
     fi
 
-    if [[ ! -f "$LIB" ]]; then
-        echo "x lib not found at $LIB - cannot edit permissions. Install the plugin fully." >&2
+    if [[ ! -f "$ROOT_LIB" ]]; then
+        echo "x lib not found at $ROOT_LIB - cannot edit permissions. Install the plugin fully." >&2
         return 1
     fi
 
@@ -398,96 +261,7 @@ cmd_apply() {
             ;;
     esac
 
-    local i r rc out had_io_error=0 added=0 ephemeral=0
-    _root_is_ephemeral && ephemeral=1
-
-    # Remove the plugin's own Read/Edit rules of roots that are gone or ephemeral
-    # (see EPHEMERAL STATE ROOTS above). Unconditional.
-    if [[ -f "$ROOT_LIB" ]]; then
-        set +e
-        python3 "$ROOT_LIB" prune "$CLAUDE_SETTINGS" "$ODOO_AI_HOME"
-        rc=$?
-        set -e
-        if [[ "$rc" -eq 2 ]]; then
-            echo "x $CLAUDE_SETTINGS is not valid JSON. Fix it by hand (or restore a .bak.*) and re-run." >&2
-            return 2
-        elif [[ "$rc" -ne 0 ]]; then
-            echo "x failed to prune stale state-root rules in $CLAUDE_SETTINGS." >&2
-            had_io_error=1
-        fi
-    fi
-
-    # Remove the Bash rules of plugin versions that are no longer installed (VERSION-KEYED
-    # RULES above). Unconditional, whether or not the rules below turn out to be covered.
-    if [[ -f "$VERSIONS_LIB" ]]; then
-        set +e
-        python3 "$VERSIONS_LIB" prune "$CLAUDE_SETTINGS" "$PLUGIN_ROOT" "$RESOLVE_SCRIPT_REL"
-        rc=$?
-        set -e
-        if [[ "$rc" -eq 2 ]]; then
-            echo "x $CLAUDE_SETTINGS is not valid JSON. Fix it by hand (or restore a .bak.*) and re-run." >&2
-            return 2
-        elif [[ "$rc" -ne 0 ]]; then
-            echo "x failed to prune rules of removed plugin versions in $CLAUDE_SETTINGS." >&2
-            had_io_error=1
-        fi
-    fi
-
-    for i in "${!ALL_RULES[@]}"; do
-        r="${ALL_RULES[$i]}"
-
-        if [[ "$ephemeral" -eq 1 ]] && _is_state_rule_index "$i"; then
-            echo "i  $ODOO_AI_HOME is an ephemeral state root - not adding $r."
-            continue
-        fi
-
-        # Subsumption check: skip the add entirely when an existing
-        # allow[] entry already provably covers this rule (see the
-        # SUBSUMPTION section above for the exact enumerated forms and why
-        # the bias only ever runs toward "add", never toward "skip", on
-        # anything not in that small list).
-        if _rule_covered "$r"; then
-            echo "i  $r already covered by an existing permission - not adding."
-            continue
-        fi
-
-        # Add (idempotent).
-        set +e
-        out="$(python3 "$LIB" json-ensure-allow "$CLAUDE_SETTINGS" "$r")"
-        rc=$?
-        set -e
-        printf '%s\n' "$out"
-        [[ "$out" == *"Added "* ]] && added=1
-        if [[ "$rc" -eq 2 ]]; then
-            echo "x $CLAUDE_SETTINGS is not valid JSON. Fix it by hand (or restore a .bak.*) and re-run." >&2
-            return 2
-        elif [[ "$rc" -eq 1 ]]; then
-            echo "x failed to add '$r' to $CLAUDE_SETTINGS (I/O error). Skipping this rule." >&2
-            had_io_error=1
-        fi
-    done
-    if [[ "$had_io_error" -eq 1 ]]; then
-        echo "! some state-root permission rules could not be written - re-run after fixing the cause." >&2
-        return 1
-    fi
-
-    # Only a run that really added a rule needs the restart; a prune-only or
-    # ephemeral-root run changes nothing this session depends on.
-    if [[ "$added" -eq 1 ]]; then
-        echo "ok state-root planning permissions allow-listed in $CLAUDE_SETTINGS:"
-        for r in "${ALL_RULES[@]}"; do
-            echo "   $r"
-        done
-        echo "i  because permissions are finalized BEFORE SessionStart hooks run, RESTART Claude Code once (or start a new session) for them to take effect this session."
-    fi
-
-    # Self-verify.
-    if cmd_check >/dev/null; then
-        echo "ok self-verify: all state-root permission rules confirmed present."
-    else
-        echo "x self-verify failed - re-run '$(basename "$0") check' to see what is still missing." >&2
-        return 1
-    fi
+    "$PROVEN_PYTHON3" "$ROOT_LIB" apply "$CLAUDE_SETTINGS" "$PLUGIN_ROOT" "$ODOO_AI_HOME"
 }
 
 # ---------------------------------------------------------------------------

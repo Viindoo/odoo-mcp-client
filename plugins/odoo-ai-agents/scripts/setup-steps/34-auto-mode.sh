@@ -44,7 +44,9 @@
 #   propose    Print the derived facts and every entry apply would write; exit 1 when
 #              nothing can be derived (names what is missing).
 #   apply      Ask [Y/n] per group (non-interactive stdin counts as yes), prune this
-#              plugin's tagged entries, then union the current set. Idempotent, backs up.
+#              plugin's tagged entries, then union the current set - every chosen group in
+#              ONE write with at most one backup (auto_mode_facts.py `apply`, which derives
+#              the machine facts once). Idempotent.
 #
 # CONFIG:
 #   CLAUDE_SETTINGS     ${CLAUDE_SETTINGS:-$HOME/.claude/settings.json}
@@ -57,6 +59,8 @@ LIB="$SCRIPT_DIR/../lib/config_merge.py"
 FACTS="$SCRIPT_DIR/../lib/auto_mode_facts.py"
 
 CLAUDE_SETTINGS="${CLAUDE_SETTINGS:-$HOME/.claude/settings.json}"
+# The interpreter the preflight below proves (scripts/lib/require_python.sh PROVEN_PYTHON3).
+PROVEN_PYTHON3=python3
 
 cmd_describe() {
     echo "Teach auto mode what is routine here (trusted roots, git, instances) and guard protected branches"
@@ -64,63 +68,11 @@ cmd_describe() {
 
 cmd_check() {
     [[ "${ODOO_AI_NO_AUTO_PERMS:-0}" == "1" ]] && return 0
-    python3 "$FACTS" check "$CLAUDE_SETTINGS"
+    "$PROVEN_PYTHON3" "$FACTS" check "$CLAUDE_SETTINGS"
 }
 
 cmd_propose() {
-    python3 "$FACTS" propose
-}
-
-_ask_group() {
-    # $1 = question. Exit 0 = yes. Non-interactive stdin counts as yes.
-    local reply="Y"
-    if [[ -t 0 ]]; then
-        printf '%s [Y/n] ' "$1"
-        read -r reply || reply="Y"
-        reply="${reply:-Y}"
-    fi
-    case "$reply" in
-        n|N|no|No|NO|skip) return 1 ;;
-    esac
-    return 0
-}
-
-_lib() {
-    # Run a config_merge subcommand; map its exit code (2 = invalid JSON) to a message.
-    local rc
-    set +e
-    python3 "$LIB" "$@" >/dev/null
-    rc=$?
-    set -e
-    if [[ "$rc" -eq 2 ]]; then
-        echo "x $CLAUDE_SETTINGS is not valid JSON. Fix it by hand (or restore a .bak.*) and re-run." >&2
-        exit 2
-    elif [[ "$rc" -ne 0 ]]; then
-        echo "x failed to update $CLAUDE_SETTINGS ($1, rc=$rc)." >&2
-        exit 1
-    fi
-}
-
-_owned_by_newer() {
-    # $1 = dotted array path. Exit 0 when an entry of a newer plugin version is in it.
-    python3 "$FACTS" newer "$CLAUDE_SETTINGS" "$1"
-}
-
-_write_array() {
-    # $1 = dotted array path, $2 = JSON array of entries. In ONE write: prune every tag of this
-    # plugin (older versions and the unversioned tag, never a newer version's: the caller skips
-    # such an array), keep "$defaults" first, union. The file never holds the array without this
-    # plugin's entries: a run killed there would leave nothing for a later run to converge.
-    printf '%s' "$2" \
-        | python3 -c 'import json,sys; print(json.dumps(["$defaults"] + json.load(sys.stdin)))' \
-        | _lib json-prune-tagged "$CLAUDE_SETTINGS" "$1" \
-            "$(_entries_field 'e["tag_pattern"]' | python3 -c 'import json,sys; print(json.load(sys.stdin))')" \
-            --regex --add
-}
-
-_entries_field() {
-    # $1 = python expression over the entries dict `e`
-    printf '%s' "$ENTRIES" | python3 -c "import json,sys; e=json.load(sys.stdin); print(json.dumps($1))"
+    "$PROVEN_PYTHON3" "$FACTS" propose
 }
 
 cmd_apply() {
@@ -132,51 +84,9 @@ cmd_apply() {
         echo "x helper library not found next to this step - install the plugin fully." >&2
         return 1
     fi
-    # Refuse a non-JSON settings file before asking anything.
-    if [[ -f "$CLAUDE_SETTINGS" ]] && ! python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$CLAUDE_SETTINGS" 2>/dev/null; then
-        echo "x $CLAUDE_SETTINGS is not valid JSON. Fix it by hand (or restore a .bak.*) and re-run." >&2
-        return 2
-    fi
-
-    local rc=0
-    ENTRIES="$(python3 "$FACTS" entries)" || rc=$?
-    if [[ "$rc" -ne 0 ]]; then
-        python3 "$FACTS" propose >&2 || true
-        return 1
-    fi
-
-    python3 "$FACTS" propose
-    echo
-
-    if _owned_by_newer autoMode.allow; then
-        echo "Left autoMode.allow alone: a newer plugin version wrote it."
-    elif _ask_group "Write the routine-development entries (autoMode.allow) to $CLAUDE_SETTINGS?"; then
-        _write_array autoMode.allow "$(_entries_field 'e["autoMode"]["allow"]')"
-        echo "ok autoMode.allow updated"
-    else
-        echo "Skipped autoMode.allow."
-    fi
-    if _owned_by_newer autoMode.soft_deny; then
-        echo "Left autoMode.soft_deny and permissions.ask alone: a newer plugin version wrote them."
-    elif _ask_group "Write the protected-branch guard (autoMode.soft_deny and permissions.ask) to $CLAUDE_SETTINGS?"; then
-        _write_array autoMode.soft_deny "$(_entries_field 'e["autoMode"]["soft_deny"]')"
-        _entries_field 'e["ask"]' \
-            | _lib json-prune-tagged "$CLAUDE_SETTINGS" permissions.ask \
-                "$(_entries_field 'e["ask_pattern"]' | python3 -c 'import json,sys; print(json.load(sys.stdin))')" \
-                --regex --add
-        echo "ok autoMode.soft_deny and permissions.ask updated"
-    else
-        echo "Skipped the protected-branch guard."
-    fi
-    if _owned_by_newer autoMode.environment; then
-        echo "Left autoMode.environment alone: a newer plugin version wrote it."
-    elif _ask_group "Write the environment description (autoMode.environment) to $CLAUDE_SETTINGS?"; then
-        _write_array autoMode.environment "$(_entries_field 'e["autoMode"]["environment"]')"
-        echo "ok autoMode.environment updated"
-    else
-        echo "Skipped autoMode.environment."
-    fi
-    echo "i  auto mode reads these entries when a session starts - start a new session for them to take effect."
+    # Refuses a non-JSON settings file before asking anything, prints the proposal, asks per
+    # group on a terminal, then writes once.
+    "$PROVEN_PYTHON3" "$FACTS" apply "$CLAUDE_SETTINGS"
 }
 
 # --- interpreter preflight (same shape as 30/32) -------------------------------------------

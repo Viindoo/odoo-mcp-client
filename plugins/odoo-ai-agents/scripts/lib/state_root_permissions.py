@@ -27,6 +27,25 @@ the two decisions the step delegates:
       is a user's rule and stays. With --check nothing is written: exit 0 when
       something would be pruned, 1 when not. Without it: backup, lock and atomic write
       exactly like config_merge.py; nothing to prune writes nothing; invalid JSON exits 2.
+
+  check <settings.json> <plugin-root> <state-root>
+  apply <settings.json> <plugin-root> <state-root>
+      The whole of setup step 32 (32-permissions-state-root.sh owns the opt-out and the
+      confirmation prompt), in one process with the settings file read once. The rules: the
+      Bash rules of every installed version directory (plugin_version_rules.py `roots`), the
+      Read/Edit pair of <state-root> (withheld when it is ephemeral), and the routine tool
+      rules of the plugin's local servers (plugin_mcp_servers.py `routine`). A rule an allow
+      entry already grants is not added (config_merge.py json-rule-covered, and
+      plugin_mcp_servers.py rule-covered for a local-server rule). Stale state-root pairs
+      (`prune` above) and the Bash rules of removed version directories
+      (plugin_version_rules.py `prune`) are removed.
+      check: exit 0 when nothing would be added or removed, 1 otherwise; it also says on
+      stderr when no Odoo Semantic allow rule is present (not this step's rule to write).
+      apply: decides on a plain read and takes the settings lock only to write (deciding
+      again under it), at most one write and one backup; exit 0, 1 on an I/O
+      error, 2 when the settings file is not valid JSON. It prints what it removed, added and
+      skipped, the allow-listed block and restart line when it added a rule, then verifies
+      the result.
 """
 from __future__ import annotations
 
@@ -35,7 +54,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import config_merge  # noqa: E402  (shared backup / lock / atomic write)
+import config_merge  # noqa: E402  (shared backup / lock / atomic write, coverage matcher)
 
 # Directories the system uses for throwaway files. /var/folders is the per-user temp area
 # on macOS; the real path of each entry is compared too, so a symlinked temp dir is covered.
@@ -127,12 +146,190 @@ def cmd_prune(args: list[str]) -> int:
     return 0
 
 
+# The script the Bash rules run, relative to a plugin directory.
+RESOLVE_SCRIPT_REL = "scripts/lib/resolve_project_dir.sh"
+_OSM_PREFIXES = ("mcp__plugin_odoo-semantic-mcp_odoo-semantic", "mcp__odoo-semantic")
+
+
+def step_rules(plugin_root: str, state_root: str) -> list[tuple[str, bool]]:
+    """Every rule step 32 manages, in write order, each with whether it is a Read/Edit
+    state-root rule (the only ones withheld for an ephemeral root): the Bash rules (own
+    directory first), the Read/Edit pair, the local-server tool rules."""
+    import plugin_mcp_servers  # noqa: PLC0415  (sibling lib)
+    import plugin_version_rules  # noqa: PLC0415  (sibling lib)
+
+    rules = []
+    for root in plugin_version_rules.roots(plugin_root, RESOLVE_SCRIPT_REL) or [plugin_root.rstrip("/")]:
+        rules.append((f"Bash(bash {root}/{RESOLVE_SCRIPT_REL} share *)", False))
+        rules.append((f"Bash(bash {root}/{RESOLVE_SCRIPT_REL} isolate *)", False))
+    rules.append((f"Read(/{state_root}/**)", True))
+    rules.append((f"Edit(/{state_root}/projects/**)", True))
+    rules.extend((rule, False) for rule in plugin_mcp_servers.routine_tools())
+    return rules
+
+
+def _covered(allow: list, rule: str) -> bool:
+    # Only string entries can grant a rule; any other entry is kept in the file but never judged.
+    allow = [entry for entry in allow if isinstance(entry, str)]
+    if rule.startswith("mcp__"):
+        import plugin_mcp_servers  # noqa: PLC0415  (sibling lib)
+        return plugin_mcp_servers.rule_covered(allow, rule)
+    return config_merge._rule_is_covered(allow, rule)[0]
+
+
+def converge(allow: list, plugin_root: str, state_root: str) -> dict:
+    """What step 32 does to `allow`, in memory: {allow, stale, vanished, added, log}, `log`
+    naming each rule in write order with what was done with it ("withheld", "covered" or
+    "added"). `allow` is not modified."""
+    import plugin_version_rules  # noqa: PLC0415  (sibling lib)
+
+    stale = stale_rules(allow, state_root)
+    kept = [e for e in allow if e not in stale]
+    vanished = plugin_version_rules.vanished_rules(kept, plugin_root, RESOLVE_SCRIPT_REL)
+    kept = [e for e in kept if e not in vanished]
+    ephemeral = is_ephemeral(state_root)
+    added, log = [], []
+    for rule, is_state_rule in step_rules(plugin_root, state_root):
+        if ephemeral and is_state_rule:
+            log.append(("withheld", rule))
+        elif _covered(kept, rule):
+            log.append(("covered", rule))
+        else:
+            kept.append(rule)
+            added.append(rule)
+            log.append(("added", rule))
+    return {"allow": kept, "stale": stale, "vanished": vanished, "added": added, "log": log}
+
+
+def _converged(outcome: dict) -> bool:
+    return not (outcome["stale"] or outcome["vanished"] or outcome["added"])
+
+
+def _allow_of(data):
+    """permissions.allow of a settings object ([] when absent), or None when it cannot hold one."""
+    if not isinstance(data, dict):
+        return None
+    perms = data.get("permissions")
+    if perms is None:
+        return []
+    if not isinstance(perms, dict):
+        return None
+    allow = perms.get("allow")
+    if allow is None:
+        return []
+    return allow if isinstance(allow, list) else None
+
+
+def cmd_check(settings_path: str, plugin_root: str, state_root: str) -> int:
+    try:
+        with open(settings_path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        data = None
+    allow = _allow_of(data)
+    if not any(isinstance(a, str) and (a == p or a.startswith(p + "__"))
+               for a in (allow or []) for p in _OSM_PREFIXES):
+        print("i  mcp__plugin_odoo-semantic-mcp_odoo-semantic is not in permissions.allow[] - that is "
+              "NOT this step's job; run /odoo-semantic-mcp:connect (step 5) to add it.", file=sys.stderr)
+    if allow is None:
+        return 1
+    return 0 if _converged(converge(allow, plugin_root, state_root)) else 1
+
+
+class _Unusable(Exception):
+    """The settings file cannot be used: `code` 2 = not valid JSON, 1 = no usable allow array."""
+
+    def __init__(self, code: int, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+def _read_for_apply(settings_path: str):
+    """(settings object, its permissions.allow) to converge; {} and [] for a missing file."""
+    if not os.path.exists(settings_path):
+        return {}, []
+    try:
+        with open(settings_path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except ValueError:
+        raise _Unusable(2, f"x {settings_path} is not valid JSON. Fix it by hand (or restore a "
+                           ".bak.*) and re-run.") from None
+    allow = _allow_of(data)
+    if allow is None:
+        raise _Unusable(1, f"x {settings_path} holds no usable permissions.allow array - fix it "
+                           "by hand and re-run.")
+    return data, allow
+
+
+def cmd_apply(settings_path: str, plugin_root: str, state_root: str) -> int:
+    # Decide on a plain read; take the settings lock only to write, and decide again under it.
+    try:
+        data, allow = _read_for_apply(settings_path)
+        outcome = converge(allow, plugin_root, state_root)
+        if not _converged(outcome):
+            with config_merge.locked_target(settings_path):
+                data, allow = _read_for_apply(settings_path)
+                outcome = converge(allow, plugin_root, state_root)
+                if not _converged(outcome):
+                    if os.path.exists(settings_path):
+                        print(f"backup -> {config_merge._backup(settings_path)}")
+                    data.setdefault("permissions", {})["allow"] = outcome["allow"]
+                    config_merge._write_json(settings_path, data)
+    except _Unusable as exc:
+        print(str(exc), file=sys.stderr)
+        return exc.code
+    except OSError as exc:
+        print(f"x failed to write {settings_path}: {exc}", file=sys.stderr)
+        print("! some state-root permission rules could not be written - re-run after fixing the "
+              "cause.", file=sys.stderr)
+        return 1
+
+    if outcome["stale"]:
+        print(f"ok removed stale state-root rules from {settings_path}: {outcome['stale']}.")
+    if outcome["vanished"]:
+        print(f"ok removed rules of removed plugin versions from {settings_path}: "
+              f"{outcome['vanished']}.")
+    for done, rule in outcome["log"]:
+        if done == "withheld":
+            print(f"i  {state_root} is an ephemeral state root - not adding {rule}.")
+        elif done == "covered":
+            print(f"i  {rule} already covered by an existing permission - not adding.")
+        else:
+            print(f"ok Added {rule} to permissions.allow in {settings_path}.")
+    if outcome["added"]:
+        print(f"ok state-root planning permissions allow-listed in {settings_path}:")
+        for rule, _is_state_rule in step_rules(plugin_root, state_root):
+            print(f"   {rule}")
+        print("i  because permissions are finalized BEFORE SessionStart hooks run, RESTART Claude "
+              "Code once (or start a new session) for them to take effect this session.")
+
+    # Self-verify against what is on disk now.
+    if cmd_check_quiet(settings_path, plugin_root, state_root):
+        print("ok self-verify: all state-root permission rules confirmed present.")
+        return 0
+    print("x self-verify failed - re-run '32-permissions-state-root.sh check' to see what is still "
+          "missing.", file=sys.stderr)
+    return 1
+
+
+def cmd_check_quiet(settings_path: str, plugin_root: str, state_root: str) -> bool:
+    try:
+        with open(settings_path, encoding="utf-8") as fh:
+            allow = _allow_of(json.load(fh))
+    except (OSError, ValueError):
+        return False
+    return allow is not None and _converged(converge(allow, plugin_root, state_root))
+
+
 def main() -> int:
     argv = sys.argv[1:]
     if len(argv) == 2 and argv[0] == "ephemeral":
         return 0 if is_ephemeral(argv[1]) else 1
     if argv and argv[0] == "prune":
         return cmd_prune(argv[1:])
+    if len(argv) == 4 and argv[0] in ("check", "apply"):
+        settings_path, plugin_root, state_root = argv[1], argv[2].rstrip("/") or "/", argv[3]
+        return (cmd_check if argv[0] == "check" else cmd_apply)(settings_path, plugin_root, state_root)
     print(__doc__)
     return 1
 

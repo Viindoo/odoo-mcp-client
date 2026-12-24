@@ -25,8 +25,16 @@ fi
 # INSTALLATION_COMPLETE marker all mean setup must run again. Another revision's chromium-*
 # directory never counts. Silent when the check itself cannot run (no python3, an error).
 _plugin_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../scripts/lib" 2>/dev/null && pwd)"
-if command -v python3 >/dev/null 2>&1 && [ -f "${_plugin_lib}/browser_mcp_servers.py" ]; then
-  _pw_reason="$(python3 "${_plugin_lib}/browser_mcp_servers.py" chromium-record check 2>/dev/null)"
+# The interpreter of every python read below: `sys.executable` of the `python3` on PATH, so a
+# version-manager shim (about forty processes per call) runs once, not once per read. Empty when
+# there is no python3; the reads are then skipped.
+_py=""
+if command -v python3 >/dev/null 2>&1; then
+  _py="$(python3 -c 'import sys; print(sys.executable)' 2>/dev/null)"
+  [ -n "${_py}" ] && [ -x "${_py}" ] || _py=python3
+fi
+if [ -n "${_py}" ] && [ -f "${_plugin_lib}/browser_mcp_servers.py" ]; then
+  _pw_reason="$("${_py}" "${_plugin_lib}/browser_mcp_servers.py" chromium-record check 2>/dev/null)"
   case "${_pw_reason}" in
     missing|outdated|incomplete)
       missing+=("playwright-browsers (${_pw_reason} - run /odoo-ai-agents:odoo-setup browser)") ;;
@@ -61,11 +69,11 @@ ${_browser_mcp_wired} || missing+=("chrome-devtools MCP (not wired in Codex/Gemi
 # not read (drift unknown there, never "none").
 _drifted=()
 _unread=()
-if command -v python3 >/dev/null 2>&1 && [ -f "${_plugin_lib}/browser_mcp_servers.py" ]; then
+if [ -n "${_py}" ] && [ -f "${_plugin_lib}/browser_mcp_servers.py" ]; then
   while read -r _rt _srv; do
     [ -n "${_rt}" ] && [ -n "${_srv}" ] || continue
     if [ "${_srv}" = "?" ]; then _unread+=("${_rt}"); else _drifted+=("${_rt}:${_srv}"); fi
-  done < <(python3 "${_plugin_lib}/browser_mcp_servers.py" drift 2>/dev/null || true)
+  done < <("${_py}" "${_plugin_lib}/browser_mcp_servers.py" drift 2>/dev/null || true)
 fi
 _join() { local out="" item; for item in "$@"; do out="${out:+${out}, }${item}"; done; printf '%s' "${out}"; }
 if [ "${#_drifted[@]}" -gt 0 ]; then
@@ -79,10 +87,10 @@ fi
 # 36-claude-tmpdir can move it into the state root. Said only when the step has something to
 # propose (nothing set by the user, no opt-out) AND the filesystem is memory-backed, so a user
 # whose temp directory is on disk is never nagged. Local reads only (settings file, mount table).
-if command -v python3 >/dev/null 2>&1 && [ -f "${_plugin_lib}/claude_tmp.py" ]; then
+if [ -n "${_py}" ] && [ -f "${_plugin_lib}/claude_tmp.py" ]; then
   # shellcheck source=../scripts/lib/run_bounded.sh
   . "${_plugin_lib}/run_bounded.sh" 2>/dev/null || run_bounded() { shift; "$@"; }
-  _tmp_facts="$(run_bounded 3 python3 "${_plugin_lib}/claude_tmp.py" measure 2>/dev/null || true)"
+  _tmp_facts="$(run_bounded 3 "${_py}" "${_plugin_lib}/claude_tmp.py" measure 2>/dev/null || true)"
   if [ "$(sed -n 's/^ACTION=//p' <<<"${_tmp_facts}")" = "propose" ] \
      && [ "$(sed -n 's/^CURRENT_TEMP_MEMORY_BACKED=//p' <<<"${_tmp_facts}")" = "yes" ]; then
     echo "i  Claude Code's temp directory is memory-backed and never emptied - run" \
@@ -131,8 +139,8 @@ if [ -z "${_project_dir}" ] && [ ! -t 0 ] && command -v jq >/dev/null 2>&1; then
   . "${_plugin_lib}/run_bounded.sh" 2>/dev/null || run_bounded() { shift; "$@"; }
   _project_dir="$(run_bounded 2 cat 2>/dev/null | jq -r '.cwd // empty' 2>/dev/null || true)"
 fi
-if command -v python3 >/dev/null 2>&1 && [ -f "${_plugin_lib}/response_language.py" ]; then
-  _lang="$(python3 "${_plugin_lib}/response_language.py" "${_project_dir:-$PWD}" 2>/dev/null | head -n 1 || true)"
+if [ -n "${_py}" ] && [ -f "${_plugin_lib}/response_language.py" ]; then
+  _lang="$("${_py}" "${_plugin_lib}/response_language.py" "${_project_dir:-$PWD}" 2>/dev/null | head -n 1 || true)"
   if [ -n "${_lang}" ]; then
     _ctx="${_ctx:+${_ctx}$'\n'}Configured response language: ${_lang}."
   fi
