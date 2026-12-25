@@ -326,8 +326,8 @@ drop-in. What it does:
    no separate top-level `worklog/` surface to grant. They exclude `bin/`,
    `venvs/`, `node_tools/`, `setup-scripts/`, `runtime/`, and `instances.toml`
    (code-execution-adjacent paths, never auto-granted). Because permissions
-   are finalized before SessionStart hooks run, a first apply needs ONE Claude
-   Code restart (or a new session) to take effect.
+   are finalized before SessionStart hooks run, a first apply takes effect in
+   a new session.
 4. **Instance profile** - discovers local Odoo repos and writes the machine-global `$ODOO_AI_HOME/instances.toml` (any agent on this host resolves instances regardless of working directory).
    Each row also gets its `server_wide_modules` - the addons this deployment must load with
    `--load`, proposed from the addons' own code, Odoo Semantic and an optional probe build, then

@@ -120,8 +120,8 @@ def test_first_apply_wires_step_32_rules_into_settings(settings, odoo_ai_home):
     payload = json.loads(r.stdout)
     hook_output = payload["hookSpecificOutput"]
     assert hook_output["hookEventName"] == "SessionStart"
-    assert "restart" in hook_output["additionalContext"].lower(), (
-        "first-apply context must instruct the documented one-time restart"
+    assert "new session" in hook_output["additionalContext"].lower(), (
+        "first-apply context must say the rules take effect in a new session"
     )
 
     assert r.stderr.strip(), "first apply must also emit a visible console nudge on stderr"
