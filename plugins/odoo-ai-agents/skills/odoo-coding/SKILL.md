@@ -43,7 +43,7 @@ cross-run module-coordination ledger of a change that has no plan.
 | `ODOO VERSION`, `PROFILE` | concrete; absent version -> the ladder of `${CLAUDE_PLUGIN_ROOT}/snippets/project-facts-resolution.md`, never a default |
 | `INSTANCE_HANDLE` + `ADDONS_PATH` or `SELF_PROVISION: worktree-addons` | one of them; a per-node dispatch with a `WORKTREE_PATH` gets `SELF_PROVISION` |
 | `COMMIT: caller`, `CONSTRAINTS`, `SERVER_WIDE`, `MODE: adapt` fields, `TEST LEG: deferred - <phase>` | forwarded verbatim from a porting or upgrade caller; never set here |
-| `AUTONOMOUS FIX (review-driven | debug-driven)` + the findings or the diagnosis report | resume the node's coder with them (§ Fix rounds) |
+| `AUTONOMOUS FIX (review-driven | debug-driven)` + the ruling and its cause ids, or the diagnosis report | resume the node's coder with them (§ Fix rounds) |
 
 ## Steps
 
@@ -75,7 +75,13 @@ cross-run module-coordination ledger of a change that has no plan.
    outside the node: under a plan, a module outside the approved scope re-plans (same contract,
    rule 7); standalone, widen `MODULES` and
    resume the same coder with `SendMessage`. `NEEDS_JUDGEMENT` or a failed own gate: relaunch once,
-   one tier up, with `PRIOR ATTEMPT`.
+   one tier up, with `PRIOR ATTEMPT`. A `NEEDS_CONTEXT` under `disputes: design` or `disputes: ruling`
+   is no failure and no relaunch: resume the author of that document with the evidence, once
+   (the architect of the design session - when it cannot be resumed, a fresh one in
+   `MODE: review` over that part - or of the round's ruling by
+   `${CLAUDE_PLUGIN_ROOT}/skills/odoo-solution-design/references/ruling.md` step 7), then resume
+   the coder with the answer. An answer that changes what the human approved goes to the human
+   first.
 7. **Record** per node in `<ISOLATE_DIR>/coding/<slug>-<date>/plan.md`: modules, tier, the agent id
    of the launch, status, commit range.
 
@@ -102,10 +108,10 @@ in shipped code.
 
 ## Fix rounds
 
-Findings from review or acceptance, or a diagnosis from debug, go back to the coder that built the
-node with `SendMessage`, never to a new launch, by
-`${CLAUDE_PLUGIN_ROOT}/snippets/fix-round.md`: the fix list and its evidence, never a fix
-direction. Review itself is a plan node or the caller's next step, never driven from here.
+The causes a round admits, or a diagnosis from debug, go back to the coder that built the node
+with `SendMessage`, never to a new launch, by `${CLAUDE_PLUGIN_ROOT}/snippets/fix-round.md`: the
+ruling path and the cause ids, nothing of your own. Review itself is a plan node or the caller's
+next step, never driven from here.
 
 ## Standalone-first fallback
 

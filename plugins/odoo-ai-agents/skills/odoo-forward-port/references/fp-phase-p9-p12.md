@@ -228,8 +228,9 @@ entity_lookup(kind='field', model='account.move', field='payment_state', odoo_ve
 **A lint-only module gets a lint-only review** (`[[fp-installable-false]]` § Lint-only lane):
 a business-logic finding against it is out of scope.
 
-Only once the review above is addressed, invoke the `git-toolkit:git-ops` skill (via the Skill
-tool) to create the PR:
+Take the FP-delta findings through the rounds of
+`${CLAUDE_PLUGIN_ROOT}/snippets/fix-round.md`; then invoke the `git-toolkit:git-ops` skill (via
+the Skill tool) to create the PR:
 
 ```
 op: create PR

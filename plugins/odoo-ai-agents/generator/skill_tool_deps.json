@@ -696,7 +696,7 @@
           "USER LANGUAGE"
         ]
       },
-      "notes": "Owner of one plan node: writes the production code in every module the node names (backend and the same node's frontend), writes the node's tests by invoking odoo-test-writing inline, runs the stand-alone and whole-node test runs through the odoo-instance skill, records the impact map, commits through git-ops, and fixes review and acceptance findings when resumed with SendMessage. Launches odoo-impact-recon when it has no recon and changes an existing symbol, a second odoo-coder only for a part that exceeds one agent's output budget, and odoo-frontend-coder only for a frontend part with new JS or OWL files disjoint from the backend files."
+      "notes": "Owner of one plan node: writes the production code in every module the node names (backend and the same node's frontend), writes the node's tests by invoking odoo-test-writing inline, runs the stand-alone and whole-node test runs through the odoo-instance skill, records the impact map, commits through git-ops, and fixes the causes a fix round admits when resumed with SendMessage. Launches odoo-impact-recon when it has no recon and changes an existing symbol, a second odoo-coder only for a part that exceeds one agent's output budget, and odoo-frontend-coder only for a frontend part with new JS or OWL files disjoint from the backend files."
     },
     "odoo-test-writer": {
       "role": "leaf",
@@ -789,7 +789,7 @@
       "spawns_agents": [
         "odoo-impact-recon"
       ],
-      "notes": "Design-session owner: writes the SRS, computes the scope and grounds it by reading it, by ONE odoo-impact-recon (haiku) or by invoking odoo-deep-survey when the scope is too wide for one recon, decides the design depth, writes the light or full design with a build_tier_hint per node, and stops at the srs and design gates for the caller to resume it with SendMessage. May invoke a grounding skill (odoo-feature-check, odoo-gap-analysis, odoo-override-finding, odoo-version-diff, odoo-deprecation-audit, odoo-frontend-design, odoo-doc-feature-map, odoo-customization-inventory) or launch a read-only research worker for a fact recon did not give; launches odoo-gap-analyzer directly only when the Skill tool is absent. Never launches a coder, reviewer or executor; never writes production source.",
+      "notes": "Design-session owner: writes the SRS, computes the scope and grounds it by reading it, by ONE odoo-impact-recon (haiku) or by invoking odoo-deep-survey when the scope is too wide for one recon, decides the design depth, writes the light or full design with a build_tier_hint per node, gives every acceptance criterion its basis, applies the baseline report and the independent review the caller sends before each gate, and stops at the srs and design gates for the caller to resume it with SendMessage. May invoke a grounding skill (odoo-feature-check, odoo-gap-analysis, odoo-override-finding, odoo-version-diff, odoo-deprecation-audit, odoo-frontend-design, odoo-doc-feature-map, odoo-customization-inventory) or launch a read-only research worker for a fact recon did not give; launches odoo-gap-analyzer directly only when the Skill tool is absent. In MODE: ruling (a fresh launch by the owner of a fix round, snippets/fix-round.md) it rules each finding of the round, groups the confirmed ones by cause and designs the fix; read-only. Never launches a coder, reviewer or executor; never writes production source.",
       "brief": {
         "required": [
           "REQUEST",
@@ -807,7 +807,19 @@
           "SRS_REQUIRED",
           "RETURN_TO",
           "DESIGN_SLUG_HINT",
-          "USER LANGUAGE"
+          "ROUND",
+          "REPORTS",
+          "PRIOR_RULING",
+          "DEBT",
+          "FIX_DIFF",
+          "SRS",
+          "DESIGN_DOC",
+          "RECON",
+          "IMPACT_MAP",
+          "USER LANGUAGE",
+          "CHANGE_DIFF",
+          "RUN_LOGS",
+          "BASELINE"
         ]
       }
     },
@@ -851,7 +863,10 @@
           "R3_FINDINGS",
           "PRIOR_FINDINGS",
           "FIX_DIFF",
-          "ACCEPTANCE_EVIDENCE",
+          "RULING",
+          "RUN_LOGS",
+          "CLOSING_DIFF",
+          "DEBT",
           "UI_REVIEW",
           "RUN_MODULES",
           "WHOLE_MODULE",
@@ -859,7 +874,7 @@
           "USER LANGUAGE"
         ]
       },
-      "notes": "Static reviewer in three caller-set modes: R1 mechanical (haiku), R2 behaviour and verdict (sonnet), R3 specialist (opus, only for a specialist business function or a deep override chain). R2 writes the fix list by cause; resumed with SendMessage it triages acceptance and UI findings into that list and verifies each fix. Read-only on source; invokes the three audit skills inline; launches nothing."
+      "notes": "Static reviewer in three caller-set modes: R1 mechanical (haiku), R2 behaviour and verdict (sonnet), R3 specialist (opus, only for a specialist business function or a deep override chain). Resumed with SendMessage, R2 rules each fix of a round closed or open on its run log and reads the closing pass once (snippets/fix-round.md). Read-only on source; invokes the three audit skills inline; launches nothing."
     },
     "odoo-ui-reviewer": {
       "role": "leaf",
@@ -1088,7 +1103,7 @@
       ],
       "min_server_version": "0.6.0",
       "deprecated_tools_used": [],
-      "notes": "Live acceptance executor in three caller-set modes: A1A2 (haiku, sonnet when a Given needs a fixture built: a multi-company database, a stubbed external service, device emulation, an upgrade database) builds the stand-alone and with-dependents databases through the odoo-instance skill, drives each scenario as its role, captures evidence and rules PASS/FAIL/UNVERIFIED by comparison; A4 (sonnet) walks the new screens as each audience role and reports what the role cannot understand; DOCS (sonnet, launched by odoo-doc-site) is the browser acceptance of a locally served docs build against a checklist, per site language, with SERVED URLS and PAGE PLAN as inputs. OSM is static structural grounding for modules outside the worktree; live values come from the instance and the browser. Never edits the oracle, never fixes code, launches nothing.",
+      "notes": "Live acceptance executor in four caller-set modes: A1A2 (haiku, sonnet when a Given needs a fixture built: a multi-company database, a stubbed external service, device emulation, an upgrade database) builds the stand-alone and with-dependents databases through the odoo-instance skill, drives each scenario as its role, captures evidence and rules PASS/FAIL/UNVERIFIED by comparison; A4 (sonnet) walks the new screens as each audience role and reports what the role cannot understand; DOCS (sonnet, launched by odoo-doc-site) is the browser acceptance of a locally served docs build against a checklist, per site language, with SERVED URLS and PAGE PLAN as inputs. BASELINE (sonnet, launched by odoo-solution-design before the SRS gate) runs each requirement and each criterion on the software without the change and records what it already delivers. OSM is static structural grounding for modules outside the worktree; live values come from the instance and the browser. Never edits the oracle, never fixes code, launches nothing.",
       "brief": {
         "required": [
           "MODE",
@@ -1109,6 +1124,7 @@
           "SHARE_DIR",
           "REPORT_PATH",
           "DOMAIN",
+          "PRIOR",
           "USER LANGUAGE",
           "SERVED URLS",
           "PAGE PLAN",
@@ -1393,7 +1409,7 @@
       "handoff": "send-message",
       "spawns": [
         "odoo-coder",
-        "(ONE per plan node, at the design's build_tier_hint; the coder writes code and tests, runs the instance through the odoo-instance skill, commits through git-ops, and is resumed with SendMessage for review and acceptance findings; it launches odoo-impact-recon when it has no recon, a second odoo-coder only past one agent's output budget, and odoo-frontend-coder only for a disjoint frontend part with new JS or OWL files)"
+        "(ONE per plan node, at the design's build_tier_hint; the coder writes code and tests, runs the instance through the odoo-instance skill, commits through git-ops, and is resumed with SendMessage for the causes a fix round admits; it launches odoo-impact-recon when it has no recon, a second odoo-coder only past one agent's output budget, and odoo-frontend-coder only for a disjoint frontend part with new JS or OWL files)"
       ],
       "stack": "fullstack",
       "instance_touching": false,
@@ -1409,7 +1425,7 @@
       "spawn_class": "spawner-agent",
       "handoff": "send-message",
       "spawns": [
-        "odoo-code-reviewer (MODE R1 at haiku, skipped when the caller passes R1_FINDINGS; then MODE R2 at sonnet and MODE R3 at opus when the unit is specialist or the override chain is deep; later rounds resume the same reviewers with SendMessage)",
+        "odoo-code-reviewer (MODE R1 at haiku, skipped when the caller passes R1_FINDINGS; then MODE R2 at sonnet and MODE R3 at opus when the unit is specialist or the override chain is deep; a fix round resumes the same reviewers with SendMessage to verify the fix)",
         "odoo-ui-reviewer (when an instance exists and views changed)",
         "git-ops (PR worktree checkout, bounded diff reads, inline-comment posting on the keyword post - via git-ops skill - git-toolkit)"
       ],
@@ -1549,6 +1565,7 @@
         "odoo-coding skill (via Skill tool: P8 conflict resolution + adapt; owns the node's coder (odoo-coder, with odoo-frontend-coder for a disjoint JS/OWL part) and synthesis - the rebase does NOT dispatch raw coders for conflicts)",
         "odoo-code-review skill (via Skill tool: P9b in-pipeline review + P12 final PR review)",
         "odoo-instance skill (CONDITIONAL at P10: provisions ONE instance when range touches DB-stateful behavior; its INSTANCE_HANDLE is forwarded to every downstream verify/coder brief - downstream never self-provisions)",
+        "odoo-solution-architect (MODE: ruling for the P9b and P12 fix rounds, per snippets/fix-round.md)",
         "git-ops (all local git mutations - cherry-pick, branch, squash, force-with-lease - plus read-only diff/range analysis + tree-identity verify and PR create/review - via git-ops skill - git-toolkit)"
       ],
       "stack": "fullstack",
@@ -1558,7 +1575,8 @@
       "default_gate_tier": "L2",
       "spawns_agents": [
         "odoo-diff-comparator",
-        "odoo-intent-extractor"
+        "odoo-intent-extractor",
+        "odoo-solution-architect"
       ]
     },
     "odoo-objection-handling": {
@@ -1583,7 +1601,7 @@
       "spawn_class": "spawner-agent",
       "spawns": [
         "odoo-solution-architect",
-        "(one design session per change: SRS -> gate -> recon by odoo-impact-recon -> design -> gate; the skill resumes the same architect with SendMessage at each gate; master-child mode adds MODE: master, child, consistency and reconcile passes per snippets/master-child-design-contract.md and an optional MODE: review on a human opt-in keyword)"
+        "(one design session per change: SRS -> baseline run by odoo-qa-tester in MODE BASELINE and a fresh architect in MODE review -> gate -> recon by odoo-impact-recon -> design -> a fresh architect in MODE review -> gate; the skill resumes the same architect with SendMessage at each gate; master-child mode adds MODE: master, child, consistency and reconcile passes per snippets/master-child-design-contract.md)"
       ],
       "stack": "fullstack",
       "instance_touching": false,
@@ -1591,7 +1609,8 @@
       "default_gate_tier": "L1",
       "spawns_agents": [
         "odoo-impact-recon",
-        "odoo-solution-architect"
+        "odoo-solution-architect",
+        "odoo-qa-tester"
       ]
     },
     "odoo-planning": {
@@ -1732,7 +1751,7 @@
         "odoo-coder",
         "(ONE coder in MODE: migration at sonnet: the PR's single version bump and module migration scripts, proven by migration_gate.py and a real upgrade within the series)",
         "odoo-code-reviewer",
-        "(MODE R1 at haiku on the coder's commit range; findings go back to the same coder with SendMessage)"
+        "(MODE R1 at haiku on the coder's commit range; findings go back to the same coder with SendMessage once)"
       ],
       "stack": "backend",
       "instance_touching": false,
@@ -1856,7 +1875,7 @@
         "odoo-deprecation-audit + odoo-version-diff (P1 recon, NL/Skill dispatch)",
         "odoo-diff-comparator (per-module core-absorption comparison)",
         "odoo-gap-analysis (core-feature coverage)",
-        "odoo-solution-architect (conditional hard-call design)",
+        "odoo-solution-architect (conditional hard-call design; MODE: ruling for the P4b and P7 fix rounds)",
         "odoo-coding (P4 adapt via the Skill tool; owns the node's coder (odoo-coder, with odoo-frontend-coder for a disjoint JS/OWL part) + model; dep order, per-module worktrees)",
         "odoo-instance skill (P5 install/test via the Skill tool; owns the odoo-instance-ops fan-out) + odoo-backend-debugger / odoo-ui-debugger (failure diagnose)",
         "git-ops (branch, worktree, cherry-pick, squash - all git mutations - plus read-only diff scope + verify and P7 PR review/creation - via git-ops skill - git-toolkit)",

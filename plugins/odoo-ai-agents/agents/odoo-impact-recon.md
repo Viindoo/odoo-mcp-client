@@ -14,7 +14,7 @@ what the change should do, never write source, never launch an agent.
 
 | Field | Meaning |
 |---|---|
-| `SCOPE` | module names and model names in scope, one per line |
+| `SCOPE` | module names and model names in scope, one per line, then what the change expects to add (a model, a stored field, a helper, a route, a screen, a setting), each by its purpose |
 | `WORKTREE_PATH` | the checkout under edit; modules inside it that the change touches form the set `W` (`${CLAUDE_PLUGIN_ROOT}/snippets/osm-first-contract.md` § The tree under edit) |
 | `ODOO VERSION`, `PROFILE` | passed on every OSM call, concrete, never `auto` |
 | `SHARE_DIR` | write `recon.md` to `<SHARE_DIR>/recon/<slug>-<date>/recon.md` |
@@ -43,10 +43,12 @@ and error named; nothing is inferred.
    reference in views (xpath), record rules, domains, actions, reports, crons, data files and `.po`
    (`entity_lookup` outside `W`, `grep` inside); compute `depends` that cross modules; the
    access rows; `company_id` handling.
-5. **Already there.** `find_examples` and `entity_lookup` for an existing feature, field or
-   method that already does what `SCOPE` describes; `check_module_exists` for a module of the
-   same purpose; `tests_covering` plus a grep of `tests/` in `W` for the tests that guard each
-   symbol.
+5. **Already there.** For each thing `SCOPE` expects to add, and under an upgrade each model,
+   stored field, route and helper the module defines itself: search core of the series and the
+   `depends` closure for one that serves the same purpose, by what it is for, never by its
+   name alone (`find_examples`, `entity_lookup`; `check_module_exists` for a module). One
+   `existing-feature` row each: what was found, or `none found` with the terms searched.
+   Then `tests_covering` plus a grep of `tests/` in `W` for the tests that guard each symbol.
 6. **Flags.** Set a flag when a row shows: an inheritance axis change, an override chain of at
    least the guard's `OVERRIDE_CHAIN_MIN`, at least `DEPENDENTS_MIN` dependents of one symbol, a
    `noupdate` data file in scope, a stored compute over a many-record relation. Flags are facts

@@ -5,7 +5,7 @@
 #
 # THE STATE is one JSON object:
 #   {"skills": ["<plugin>:<skill>", ...],        subagent-launching plugin skills the session invoked
-#    "run": null | {"id","path","cursor","approach","autonomy"}}   the run this session owns, if any
+#    "run": null | {"id","path","cursor","approach","autonomy","round"}}   the run this session owns, if any
 # skills: the plugin skills (odoo-ai-agents:* and git-toolkit:*) the session's main agent invoked
 # through the Skill tool (its own transcript - a subagent's calls are in its own file) whose name is
 # a skill that launches subagents in the orchestration registry (generator/skill_tool_deps.json,
@@ -16,7 +16,8 @@
 # The run is the one hooks/run-ownership.sh attributes to this session among the records in the
 # project's state dir whose status is NEEDS_NEXT or RUNNING; when ownership cannot be told, no run
 # is named (a wrong run is worse than none). run.autonomy is the run file's `autonomy` value, empty
-# when it has none.
+# when it has none. run.round is null, or {"n","ruling"} while a fix round is open: the run file's
+# `fix_round` object when its `round` is a positive integer (`ruling` is empty when it names none).
 #
 # THE FILE lives at <state root>/compaction/<session id>.json (state root: odoo_ai_state_root of
 # scripts/lib/state_reclaim.sh). Writes are atomic (temp file + mv); files older than seven days
@@ -110,9 +111,15 @@ _cs_run() {
   jq -c --arg path "$rf" --arg fid "$id" '
     (.cursor // "") as $c
     | ([.nodes[]? | objects | select((.id // "") == $c)][0] // {}) as $n
+    | ((.fix_round | objects
+        | select(.round | type == "number" and . >= 1 and . == floor)
+        | {n: (.round | floor),
+           ruling: ((.ruling // "") | if type == "string" then gsub("\\s+"; " ") | .[0:300] else "" end)})
+       // null) as $round
     | {id: (.run_id // $fid), path: $path, cursor: $c,
        approach: ($n.approach // "" | tostring | gsub("\\s+"; " ") | .[0:80]),
-       autonomy: ((.autonomy // "") | if type == "string" then gsub("\\s+"; " ") | .[0:40] else "" end)}' "$rf" 2>/dev/null || echo null
+       autonomy: ((.autonomy // "") | if type == "string" then gsub("\\s+"; " ") | .[0:40] else "" end),
+       round: $round}' "$rf" 2>/dev/null || echo null
   return 0
 }
 

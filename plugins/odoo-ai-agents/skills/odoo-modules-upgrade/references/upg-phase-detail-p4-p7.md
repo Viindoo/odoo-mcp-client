@@ -1,6 +1,6 @@
 # upg-phase-detail (P4 to P7) - adapt, review, install, PR
 
-**Contents:** P4 - Adapt dispatch briefs - P4b - Code-review loop - P5 - Install + test gate format - P5.7 - i18n reconcile - Commit consolidation (P6/P7 capability) - P7 - Final review, then PR creation command - Cluster upgrade - Cross-references - Checkpoint / resume. Symbols, artifact paths and phases P0 to P3: `upg-phase-detail.md` (the `Symbols` and `Artifact paths` sections there apply here).
+**Contents:** P4 - Adapt dispatch briefs - P4b - Code review and fix round - P5 - Install + test gate format - P5.7 - i18n reconcile - Commit consolidation (P6/P7 capability) - P7 - Final review, then PR creation command - Cluster upgrade - Cross-references - Checkpoint / resume. Symbols, artifact paths and phases P0 to P3: `upg-phase-detail.md` (the `Symbols` and `Artifact paths` sections there apply here).
 
 ---
 
@@ -154,9 +154,9 @@ cause. Fix to that root cause only.
 
 ---
 
-## P4b - Code-review loop (in-pipeline; per module, dep order; fix-until-clean before install)
+## P4b - Code review and fix round (in-pipeline; per module, dep order; before install)
 
-Decisions (scope, cap 3, BLOCKED, fix loop, no inline review, gate to P5): the SKILL.md pipeline bullet P4b. `TARGET: worktree:<path>/upg-integration`, module-scoped; DELETE-absorbed / OBSOLETE modules have no adapt diff and are skipped. MED/LOW are recorded for the P7 review and do not block; the final dep-order review stays at P7.
+Decisions (scope, the fix round, BLOCKED, no inline review, gate to P5): the SKILL.md pipeline bullet P4b. `TARGET: worktree:<path>/upg-integration`, module-scoped; DELETE-absorbed / OBSOLETE modules have no adapt diff and are skipped. The final dep-order review stays at P7.
 
 **P4b acceptance hand-off (consumption clause).** Each dispatched `odoo-code-review`'s
 Continuation Contract MAY carry a `next:` entry for a live pass. Do NOT act on it per module here; ONE cluster-wide dispatch at P5.8 covers it.
@@ -171,10 +171,10 @@ WHOLE_MODULE: <module>   (its comments, docstrings and tests are reviewed in eve
 SERIES: <target_version>
 CONTEXT: cross-major upgrade <src>-><tgt>; verdict <KEEP|REWRITE(api)|REWRITE(model)|MERGE|SPLIT>;
          design doc (if P2b produced one): <path or none>.
-ASK: severity-graded findings (CRITICAL/HIGH/MED/LOW) + corrected version.
+ASK: severity-graded findings, each with its basis.
 ```
 
-The fix dispatch to `odoo-coding` carries the `AUTONOMOUS FIX` sentinel plus the findings; a BLOCKED escalation names the module, the finding and what was tried.
+The fix dispatch to `odoo-coding` carries the `AUTONOMOUS FIX` sentinel plus the ruling path and its cause ids; what the round hands over follows ${CLAUDE_PLUGIN_ROOT}/snippets/fix-round.md § 4.
 
 ---
 
@@ -241,7 +241,9 @@ dispatch `odoo-backend-debugger` or `odoo-ui-debugger` with the traceback + modu
 `<ISOLATE_DIR>/visual/debug/<cluster>-level<n>/` from both literals and MUST NOT re-resolve one.
 Receive proven root cause -> feed back to P4 for the affected module only (dispatch
 `odoo-coding` with `AUTONOMOUS FIX` sentinel + root cause). Re-run P5 FROM THE FAILING
-LEVEL (skip levels already recorded as `installed` in `checkpoint.json`).
+LEVEL (skip levels already recorded as `installed` in `checkpoint.json`). A level still red on
+the same cause after its second fix stops as ${CLAUDE_PLUGIN_ROOT}/snippets/fix-round.md § 4
+says.
 
 Final `install-test.md` schema:
 
@@ -351,10 +353,12 @@ these passes before opening the PR, each cross-referencing its owning snippet:
   content-diff skip.
 
 **Final dep-order review (BEFORE the push and the PR).**
-Delegate the review of the integration worktree with the brief below, fix every CRITICAL/HIGH
-finding on `<path>/upg-integration` (dispatch `odoo-coding` at the module's ADAPT tier, the SAME
-loop as the SKILL.md pipeline bullet P4b), and review again until none remains; MED/LOW are recorded on the module rows
-of `install-test.md`. Only when it returns no CRITICAL/HIGH do the push and PR steps below run.
+Delegate the review of the integration worktree with the brief below and take its findings
+through the rounds of ${CLAUDE_PLUGIN_ROOT}/snippets/fix-round.md (the fix by `odoo-coding` on
+`<path>/upg-integration` at the module's ADAPT tier; a module's count continues from its P4b
+rounds, whose rulings are the `PRIOR_RULING`). The push and PR steps below run when no admitted cause is open, or § 4
+of that file delivers with what the round handed over; that list goes on the module rows of
+`install-test.md` and in the PR body.
 
 Review delegation brief:
 ```
@@ -431,7 +435,7 @@ Status progression:
 - `absorbed` - P2 comparison complete, verdict recorded in `absorption/<module>.md`.
 - `designed` - P2b design doc received (only for modules routed to design).
 - `adapted` - P4 code changes committed and merged to integration worktree.
-- `reviewed` - P4b code-review loop returned no CRITICAL/HIGH for the module.
+- `reviewed` - the P4b review and its fix round left no admitted cause open for the module.
 - `installed` - module's dependency level passed P5 install + test green.
 - `done` - module fully processed (installed green + verified).
 

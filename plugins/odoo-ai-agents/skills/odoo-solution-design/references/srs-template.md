@@ -12,9 +12,10 @@ stayed the same? Then it belongs to the design.
 - **In the SRS:** a role and its job; a business rule; an outcome a role observes; a screen, menu
   or report named by its label; a module as the unit a customer installs, by its label, with its
   technical name once in Scope; what an existing database still holds and does after the update.
-- **In the design, never in the SRS:** a model, field, method, view or record id; a file; an
-  inheritance or override choice; which module owns a symbol; how an update gets there (a
-  migration script, a hook); a commit, build or delivery step; a source citation.
+- **In the design, never in the body of the SRS:** a model, field, method, view or record id; a
+  file; an inheritance or override choice; which module owns a symbol; how an update gets there
+  (a migration script, a hook); a commit, build or delivery step; a source citation. The two
+  appendices alone hold source rows.
 - A technical fact found while writing the SRS goes to the worklog; the design cites it under
   `## Grounding evidence`.
 - A change that keeps behaviour (an upgrade, a port, a refactor) has a short SRS: the behaviour
@@ -43,6 +44,9 @@ Odoo version: <v>   Profile: <p>   Effort: Standard | Config | Extension | Exten
                                 odoo-platform-design-principles.md § 6)
 ## Acceptance criteria         (per role or flow, never per module: an id, Given / When / Then
                                 and the expected VALUE)
+## Open questions              (an outcome no basis supports, as a closed question)
+## Appendix - basis            (one line per criterion id: its basis and the source)
+## Appendix - baseline         (per requirement and per criterion: what the baseline pass saw)
 ```
 
 The Domain line follows `${CLAUDE_PLUGIN_ROOT}/snippets/business-taxonomy.md`. Effort follows
@@ -50,7 +54,17 @@ The Domain line follows `${CLAUDE_PLUGIN_ROOT}/snippets/business-taxonomy.md`. E
 
 The acceptance criteria are the acceptance oracle
 (`${CLAUDE_PLUGIN_ROOT}/snippets/acceptance-oracle-contract.md`). Each names its acting role and
-one comparable value: hand-computed for a calculation; read from the index or the source for
-behaviour that exists without the change (who may open a screen, what a core control does, which
-transitions core allows); never taken from the code of the change. The design maps each id to
-the unit that satisfies it.
+one comparable value, never taken from the code of the change, and has one basis:
+
+- `request` - new behaviour the requester asks for, in their own words, quoted from the request
+  or a gate answer; a rule you set yourself is not one;
+- `kept` - behaviour that exists without the change and must stay, whoever states it, the
+  requester included: the source row or the baseline run (an upgrade or a port: of the prior
+  series);
+- `platform` - what core does with something the change adds (who may open a new menu, what a
+  core control does on a new screen), with the source row;
+- `computed` - a calculation, with the computation by hand.
+
+An outcome without a basis is an open question, not a criterion. A criterion whose result varies
+from run to run (the answer of a model) states the number of runs, the pass threshold and the
+results that must never occur. The design maps each id to the unit that satisfies it.

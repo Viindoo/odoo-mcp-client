@@ -82,8 +82,9 @@ module meets it: launch nothing and say so.
    `migrations/<series>.<version>/` folder instead of adding a second one), `migration_gate.py
    check`, and a real upgrade within the series that reads the moved data back.
 4. **Review.** Launch `odoo-code-reviewer` `MODE: R1` (model `haiku`) on the coder's commit range and diff file;
-   a CRITICAL or HIGH finding goes back to the same coder with SendMessage, then to the same
-   reviewer, at most twice.
+   a CRITICAL or HIGH finding goes back to the same coder with SendMessage once, then to the
+   same reviewer once; what is rejected or still open is returned to the caller for its fix round
+   (`${CLAUDE_PLUGIN_ROOT}/snippets/fix-round.md`).
 5. **Return** the commit range, `MIGRATION_GATE=` and the upgrade proof per module, and the
    verification checklist of `references/output-templates.md`.
 

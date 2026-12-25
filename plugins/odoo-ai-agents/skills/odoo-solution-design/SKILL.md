@@ -8,7 +8,8 @@ description: >-
 ## Where this sits in the flow
 
 ```
-SRS (architect)  ->  text gate  ->  recon (haiku)  ->  design (architect)  ->  text gate
+SRS (architect)  ->  baseline run + review  ->  text gate  ->  recon (haiku)
+   ->  design (architect)  ->  review  ->  text gate
    ->  odoo-planning (the one Plan-Mode gate)  ->  code, review and acceptance
 ```
 
@@ -68,8 +69,17 @@ Every gate here is a text question, never Plan Mode: the request's one Plan-Mode
 later, on the execution plan (`${CLAUDE_PLUGIN_ROOT}/snippets/planning-gate-contract.md` § One
 Plan-Mode gate per request; on an unattended run, its § Unattended runs: answer the architect
 `approve` with your recommendation on each point and record it). The architect stops with `status: NEEDS_CONTEXT` and `gate: srs` or
-`gate: design`. Read the `artifact` itself, not only the `summary`, and check its pivotal claims
-against the request and the source. An SRS that holds what
+`gate: design`.
+
+On the first return of each gate, before the human sees the document, launch in one message a
+fresh `odoo-solution-architect` in `MODE: review` (`model: opus`) over it and, at the first gate
+of the session (`gate: srs`, or `gate: design` when no SRS was written), `odoo-qa-tester` in
+`MODE: BASELINE` (`${CLAUDE_PLUGIN_ROOT}/skills/odoo-acceptance/references/baseline.md`). Send
+the report paths to the authoring architect as a `refine`; its next return is the gate, and it
+lists every flag and finding with what was done: one it leaves out goes back once more. A
+human answer that adds or changes a criterion goes through the tester again for that criterion
+before the gate is asked again. Read the `artifact` itself, not only the `summary`, and check
+its pivotal claims against the request and the source. An SRS that holds what
 `${CLAUDE_PLUGIN_ROOT}/skills/odoo-solution-design/references/srs-template.md` assigns to the
 design goes back to the architect as a `refine` before the human sees it. Then present, in the user's language (paths, module and model
 names verbatim): what the document decides, the points that need the human with your
@@ -79,16 +89,11 @@ human puts each in or out of scope. Ask `approve / refine: [feedback] / cancel`.
 `SendMessage` - never a new launch; the session holds the SRS, the recon and the grounding. On
 `cancel` the artifacts stay on disk.
 
-Optional at either gate: `refine: review` launches a fresh `odoo-solution-architect` in
-`MODE: review` (`model: opus`) over the SRS or the design; send the accepted findings to the
-authoring architect, then re-ask the same gate. Offer it yourself for a cluster of business
-modules (accounting, payroll, HR, localization).
-
 ## Master-child branch (when the human chose master-child)
 
 Contract SSOT: `${CLAUDE_PLUGIN_ROOT}/snippets/master-child-design-contract.md` (layout,
 `index.yaml`, §10, contested symbols, handoff fields). The orchestration:
-a. `MODE: master` -> gate `approve / refine: [feedback] / cancel`; `refine: review` runs the opt-in review.
+a. `MODE: master` -> the review of § Gates, then the gate `approve / refine: [feedback] / cancel`.
 b. Children per `dag_layers`, layer by layer, same-layer children in one batch under Mode B of
    the guard; each child brief carries `CHILD_MODULE`, `MASTER_DESIGN_DOC`, and the lower-layer
    child designs it depends on. After a layer returns, read `contested-symbols.md`; when it has
@@ -99,7 +104,7 @@ c. `MODE: consistency` once every child is `designed`; it is the sole `index.yam
    applier and emits `conflict-list.md` (lead-resolved and escalated seams).
 d. One batch gate: every escalated seam for the human, every lead-resolved seam listed with its
    evidence, one summary per child. `approve / refine: [feedback] / cancel` - a refine names its
-   module; `refine: review` runs the opt-in review of the children. On `approve`, write
+   module, after the review of § Gates over the children of the batch. On `approve`, write
    `status: approved` per module.
 e. Continuation Contract with `design_index`, `master_design_doc`, `design_docs` under `inputs`
    (the contract's canonical form); never a bare `design_doc`.
@@ -163,4 +168,4 @@ After the human approves the design, emit the block per
   contract's canonical `inputs`).
 - `return_to` UNSET: `next: odoo-planning`; a single-module migration script meeting
   `${CLAUDE_PLUGIN_ROOT}/snippets/planning-gate-contract.md` § Migration carve-out goes to
-  `next: odoo-data-migration`. `inputs` always carries `srs`, `recon` and `design_doc`.
+  `next: odoo-data-migration`. `inputs` always carries `srs`, `baseline`, `recon` and `design_doc`.

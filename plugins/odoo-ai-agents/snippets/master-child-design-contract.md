@@ -121,12 +121,11 @@ the `MODE: consistency` pass are the ONLY writers: the MANDATORY consistency pas
 proposals and the `MODE: reconcile` verdicts to §10, verifying single-owner / dep-direction /
 no-circular-dep still hold, before emitting `conflict-list.md`.
 
-## Optional independent review (MODE: review)
+## Independent review (MODE: review)
 
-Both master-child gates (master gate, batch gate) offer an OPT-IN independent review via
-`odoo-solution-architect` `MODE: review`, requested with `refine: review`; default `approve`, so
-review is never a mandatory stop. It is one adversarial pass by a fresh context that did NOT author
-the design; it reads the master and/or child TDD(s) READ-ONLY, names the single weakest assumption
+The master design before its gate, and the children of a batch before the batch gate, are
+reviewed by `odoo-solution-architect` `MODE: review`. It is one
+adversarial pass by a fresh context that did NOT author the design; it reads the master and/or child TDD(s) READ-ONLY, names the single weakest assumption
 plus a concrete alternative, and writes `_review-<date>.md` under
 `<SHARE_DIR>/designs/<master-slug>/` as a FINDINGS list (severity + alternative) - it never rewrites
 the TDD or `index.yaml`.

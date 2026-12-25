@@ -24,8 +24,8 @@ You do not need to know skill names.
 whole job once, then drives it to done:
 - **Vague intent** -> it brainstorms with you (clarifying options, no open-ended "what do you want?").
 - **Clear single-step intent** -> it fast-paths straight to the matching specialist. A **review,
-  PR-review, or debug** intent fast-paths to `odoo-code-review` / `odoo-debug` - and on a CRITICAL/HIGH finding that specialist **autonomously drives the fix** through
-  `odoo-coding` and re-reviews to verify (review -> code -> review, bounded to 3 rounds then escalates).
+  PR-review, or debug** intent fast-paths to `odoo-code-review` / `odoo-debug` - and a confirmed CRITICAL/HIGH finding goes through a **bounded fix round**
+  (`snippets/fix-round.md`): an independent ruling, one fix by the coder, closure by a run, at most three rounds before the open causes are handed to you.
 - **Large / open-ended job** -> it can offer an opt-in **deep survey**, which you ask for by
   replying `refine: deep-survey` to its approach question: a read-only, multi-phase
   pass (broad quick sweep -> narrow standard-depth dives -> optional deep pass) that writes a synthesis under
@@ -127,13 +127,16 @@ question; nothing under an approved plan enters Plan Mode again. From there:
   under `<SHARE_DIR>/survey/` that sharpens the approach before any execution.
 - **Multi-step** -> a new feature or a change across modules opens a **design session**:
   `odoo-solution-architect` writes the SRS (roles, outcome, scope, acceptance criteria with
-  expected values), launches one read-only `odoo-impact-recon` (haiku) for the dependency and
-  blast-radius facts, and writes a light or full design with a build-tier hint per work unit; you
-  approve the SRS and the design as text questions. `odoo-planning` (via `odoo-planner`) turns
+  expected values, each with its basis), launches one read-only `odoo-impact-recon` (haiku) for
+  the dependency and blast-radius facts, and writes a light or full design with a build-tier hint
+  per work unit. Before you see the SRS, a tester runs every requirement and criterion on the
+  software without the change (what core or a setting already delivers is not built) and a second
+  architect reviews it; the design is reviewed the same way. You approve the SRS and the design
+  as text questions. `odoo-planning` (via `odoo-planner`) turns
   the design into the plan, approved in Plan Mode: a flat DAG of work NODES (`depends_on` edges only), each
   naming the agent, mode and model it launches (each build node gets its mechanical review R1 as
   it returns), followed by the default tail - review R2 (R3 for specialist domains), acceptance
-  and UI review in parallel, one fix round by cause after a single triage (at most three),
+  and UI review in parallel, then fix rounds by cause after an independent ruling (at most three),
   i18n, migration and docs behind `when:` conditions, then integrate, monitor and the merge gate
   (`skills/odoo-intake/references/plan-mode-schema.md` § Default tail). `odoo-intake` serializes
   the approved plan to a run file (`<ISOLATE_DIR>/run-<id>.json`) and the **main agent runs it**
@@ -141,7 +144,7 @@ question; nothing under an approved plan enters Plan Mode again. From there:
   launch its agent at its model (one `odoo-coder` per build node, which writes code and tests,
   runs them on an instance through the `odoo-local` tools and commits), cherry-pick the returned
   commit range onto the one run-level integration branch, resume the same agent with
-  `SendMessage` for a fix or a second review round, and open the run's ONE PR per repo through
+  `SendMessage` for a fix round, and open the run's ONE PR per repo through
   `git-toolkit:git-ops` once every node is terminal and the last verification is current. Once a
   PR is open the async poller **`odoo-pr-monitoring`** drives it to merge (watches CI + review;
   any failure routes to `odoo-debug` with the re-push human-gated; the merge approval gate). Under
@@ -176,7 +179,7 @@ flowchart TD
     SD --> PLN["odoo-planning -> odoo-planner<br/>nodes + default tail with when: conditions<br/>the one Plan-Mode gate"]
     PLN -->|"approve -> ExitPlanMode<br/>-> serialize the run file"| RUN["main agent runs the plan<br/>(plan-mode-schema.md § Running the plan)"]
 
-    SPEC -->|"CRITICAL/HIGH"| FIX["Fix loop:<br/>review -> coding -> review (max 3)"]
+    SPEC -->|"CRITICAL/HIGH"| FIX["Fix round:<br/>ruling -> coding -> closed by a run (max 3)"]
 
     RUN --> PK{"next node + gate tier"}
     PK -->|"L2 irreversible"| STOP["STOP - human gate"]
@@ -185,7 +188,7 @@ flowchart TD
     PK -->|"build node"| NODE["ONE odoo-coder per node (tier from the design)<br/>code + tests + instance run + commit<br/>-> cherry-pick the node's commit range<br/>onto run-integration"]
     NODE --> PK
     PK -->|"integrate node<br/>(once per repo)"| INT["main agent invokes git-toolkit:git-ops<br/>pre-PR lint, squash, push, open the run's ONE PR"]
-    PK -->|"R1 per build node; tail: review R2 (R3 when due)<br/>|| acceptance A1A2 (A4 when due)"| REV["odoo-code-reviewer + odoo-qa-tester<br/>one triage, one fix round by cause, max 3"]
+    PK -->|"R1 per build node; tail: review R2 (R3 when due)<br/>|| acceptance A1A2 (A4 when due)"| REV["odoo-code-reviewer + odoo-qa-tester<br/>ruling, one fix by cause, closed by a run, max 3"]
     REV --> PK
     PK -->|"when: new msgids / user-visible feature"| DOC["odoo-translator per language<br/>docs-module: odoo-doc-illustration<br/>docs-site: odoo-doc-site<br/>migration: odoo-data-migration"]
 
@@ -261,8 +264,8 @@ changed (desktop and phone captures, the dark scheme where the instance renders 
 symbols it changed in `impact-map.md`, and commits through `git-toolkit:git-ops`. It launches `odoo-frontend-coder`
 only for a frontend part with new JS/OWL files disjoint from the backend files, and a second
 `odoo-coder` only when a part exceeds one agent's output budget. When review or acceptance finds
-a defect, the main agent resumes the same coder with `SendMessage` and the fix list
-(`snippets/fix-round.md`); it still holds the node's context.
+a defect, the main agent has it ruled by a fresh architect and resumes the same coder with
+`SendMessage` and the ruling (`snippets/fix-round.md`); it still holds the node's context.
 
 The node's **model** is chosen at design time, never by size: `haiku` when the design's six-item
 checklist holds (scope, rules, values, placement, tests and dependencies all stated), `sonnet` by
@@ -296,7 +299,7 @@ flowchart TD
     NODE -.->|"new JS/OWL files, disjoint"| FE["odoo-frontend-coder"]
     NODE -->|"R1 haiku, fixed in the node"| NODE
     NODE --> REV["R2 sonnet (R3 opus when due)<br/>|| A1A2 haiku, sonnet when fixtures are built (A4 sonnet when due)"]
-    REV -->|"fix list by cause, SendMessage"| NODE
+    REV -->|"ruling by cause, SendMessage"| NODE
     REV -->|"clean"| TAIL["i18n when: -> docs when: -> integrate"]
 ```
 
@@ -468,7 +471,7 @@ flowchart TD
 
 A 13-phase orchestration (P0-P12, with P8b and P9b sub-phases) that replays commits across Odoo
 series using intent-aware conflict resolution, scale-conditional design before Plan Mode, an
-in-pipeline code-review-and-fix loop after adapt, and a final pre-merge PR review. Two human
+in-pipeline code review with its fix round after adapt, and a final pre-merge PR review. Two human
 STOP-gates bound the automation; a third automated review gate (P9b) catches defects before verify.
 
 ```mermaid
@@ -501,9 +504,9 @@ flowchart TD
     CR3 --> P8b["P8b - Symbol-survival + collection gate<br/>(MUST; autosilent symbol-break catch)"]
     P8b --> P9["P9 - Adapt + test forward<br/>(code first, then branch tests<br/>via odoo-coding; break-checked)"]
 
-    subgraph P9b_grp["P9b - In-pipeline code-review loop (fix-until-clean)"]
+    subgraph P9b_grp["P9b - In-pipeline code review and fix round"]
         P9 --> RV["odoo-code-review -> odoo-code-reviewer<br/>(scoped to adapt diff)"]
-        RV -->|"CRITICAL/HIGH findings<br/>(cap 3, else escalate BLOCKED)"| FX["odoo-coding<br/>(fix to root cause)"]
+        RV -->|"admitted causes<br/>(fix-round.md, else BLOCKED)"| FX["odoo-coding<br/>(fix by the ruling)"]
         FX --> RV
     end
 
@@ -513,7 +516,7 @@ flowchart TD
     P12 --> DONE(["Done - <ISOLATE_DIR>/git-rebase/"])
 ```
 
-Two review points are visible: the **P9b in-pipeline code-review loop** (fix-until-clean, right
+Two review points are visible: the **P9b in-pipeline code review with its fix round** (right
 after the adapt, before verify) AND the **P12 final PR review** (pre-merge). This is intentionally
 more rigorous than forward-port (PR review only).
 
@@ -530,7 +533,7 @@ more rigorous than forward-port (PR review only).
 | P8 Conflict-resolution loop | Per stopped commit: explore conflict + intent; odoo-coding (owns the coder fan-out) resolves hunks to INTENT; git rebase --continue / --skip | Serial per commit | - |
 | P8b Symbol-survival + collection gate | MUST run; autosilent symbol-break catch before test forward | - | - |
 | P9 Adapt + test forward | Per touched module `odoo-coding` adapts the code to the new base first, then the node test leg adapts the branch's own tests, each proven by an executed break-check | - | - |
-| P9b Code-review loop | In-pipeline: odoo-code-review -> odoo-code-reviewer scoped to adapt diff; fix via odoo-coding on CRITICAL/HIGH; cap 3 iterations; automated fix-until-clean | - | - |
+| P9b Code review and fix round | In-pipeline: odoo-code-review -> odoo-code-reviewer scoped to adapt diff; the findings go through the rounds of `snippets/fix-round.md`, the fix via odoo-coding | - | - |
 | P10 Verify | Range-diff + dup-guard + conditional instance | - | - |
 | P11 Gate | Human-confirm gate | - | STOP - human confirm |
 | P12 PR + FINAL review | Open PR; mandatory final code-review before human merge; never squash | - | - |
@@ -539,8 +542,8 @@ more rigorous than forward-port (PR review only).
 
 An 8-phase orchestration (P0-P7, with P1d, P2b, P4b, P5.7, and P5.8 sub-phases) that upgrades custom
 Odoo modules (v8-v19) across a major version jump using dependency-ordered absorption,
-scale-conditional design before Plan Mode, an in-pipeline per-module code-review-and-fix loop
-after adapt, and a final pre-merge dep-order PR review. Two human STOP-gates bound the
+scale-conditional design before Plan Mode, an in-pipeline per-module code review with its fix
+round after adapt, and a final pre-merge dep-order PR review. Two human STOP-gates bound the
 automation; a third automated review gate (P4b) catches defects before the install/test pass.
 
 ```mermaid
@@ -567,9 +570,9 @@ flowchart TD
     CMP -->|"DELETE-no-risk / OBSOLETE, OR trivial<br/>REWRITE(api)/KEEP (<= 5 call sites, 1 module)"| P3_gate["P3 - Plan Mode gate<br/>(EnterPlanMode / ExitPlanMode;<br/>per-DELETE confirms)"]
     P3_gate -->|"STOP - human approve + per-DELETE confirm"| P4["P4 - Adapt (per module, dep order,<br/>child worktrees: odoo-coding;<br/>code first, then the node test leg<br/>adapts the module's own tests)"]
 
-    subgraph P4b_grp["P4b - In-pipeline code-review loop (per module, dep order, fix-until-clean)"]
+    subgraph P4b_grp["P4b - In-pipeline code review and fix round (per module, dep order)"]
         P4 --> RV["odoo-code-review -> odoo-code-reviewer<br/>(scoped to each module's adapt diff)"]
-        RV -->|"CRITICAL/HIGH findings<br/>(cap 3, else escalate BLOCKED)"| FX["odoo-coding<br/>(fix to root cause)"]
+        RV -->|"admitted causes<br/>(fix-round.md, else BLOCKED)"| FX["odoo-coding<br/>(fix by the ruling)"]
         FX --> RV
     end
 
@@ -582,8 +585,8 @@ flowchart TD
     P7 --> DONE(["Done - <ISOLATE_DIR>/modules-upgrade/"])
 ```
 
-Two review points are visible: the **P4b in-pipeline code-review loop** (per module, dep order,
-fix-until-clean, right after the adapt, before the install/test gate) AND the **P7 final dep-order
+Two review points are visible: the **P4b in-pipeline code review with its fix round** (per
+module, dep order, right after the adapt, before the install/test gate) AND the **P7 final dep-order
 PR review** (pre-merge). This is intentionally more rigorous than forward-port (PR review only).
 
 | Phase | Description | Parallel? | Human gate? |
@@ -595,7 +598,7 @@ PR review** (pre-merge). This is intentionally more rigorous than forward-port (
 | P2b Hard-call design | CONDITIONAL: route-out to odoo-solution-design for MERGE / SPLIT / RECONCILE / REWRITE(model field-type) / DELETE-with-risk and non-trivial REWRITE(api)/KEEP; returns | Serial per module | - |
 | P3 Plan Mode gate | EnterPlanMode / ExitPlanMode; per-DELETE confirmation before any file deletion | - | STOP - human approve |
 | P4 Adapt | Per module in dep order; child worktrees; odoo-coding adapts the code first, then the node test leg adapts the module's own tests (`MODE: adapt` with the module's `INTENT`, `SOURCE TESTS`, `BROKEN TEST-SYMBOLS`; each proven by an executed break-check); P1d blockers[] prepended as preemptive fix list; manifest bump profile-gated | Serial per module | - |
-| P4b Code-review loop | In-pipeline per module dep order: odoo-code-review -> odoo-code-reviewer scoped to each module's adapt diff; fix via odoo-coding on CRITICAL/HIGH; cap 3 iterations per module; automated fix-until-clean | Serial per module | - |
+| P4b Code review and fix round | In-pipeline per module dep order: odoo-code-review -> odoo-code-reviewer scoped to each module's adapt diff; the findings go through the rounds of `snippets/fix-round.md`, the fix via odoo-coding | Serial per module | - |
 | P5 Install + test gate | Ephemeral instance; one dependency level at a time (no separate framework-validation phase); a test build runs the series' own demo default, applied by `instance_build`; red level loops back to P4 via debugger; released once every level is green - P5.7 and P5.8 never reuse it | Per level | - |
 | P5.7 i18n reconcile | MANDATORY for every surviving module, narrow escape only (not gated on content diff - the `.pot`/`.po` tooling changes across a major series regardless); load existing .po into a fresh instance + re-export + git-ops diff-review (never blind-regenerate) | - | - |
 | P5.8 Acceptance | Dispatch odoo-acceptance (Skill tool) ONCE for the whole cluster, with no instance handle - it provisions its own demo-carrying cluster; MANDATORY, cluster-wide, narrow-escape only; verdict presented alongside the P6 sign-off | - | L2 (human) - combined with P6 sign-off |

@@ -6,6 +6,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The review-fix loop is one bounded round, stated once in `snippets/fix-round.md` and used by
+  every flow that fixes findings (the plan tail, module upgrade, rebase, data migration, PR
+  monitoring). A fresh architect rules each finding against the source before anything is fixed
+  (`MODE: ruling`): confirmed with its cause and origin, not a defect, a question for its finder,
+  a decision for the requirement's owner, or debt. A round admits what a run reproduces, what a
+  written rule decides, security and data-loss defects, and, from a gate's first report, what is
+  traced in the source; everything else real is fixed once in a closing pass that the reviewer
+  reads once and may only keep or revert. A cause is closed on the log of a run, never on a
+  reading of the diff. A cause is not patched a third time and no fourth round runs: the open
+  causes and the debt list go to the human with a recommendation, or, unattended, the run delivers
+  with the list in the PR body (it ends blocked on an open security or data-loss cause). The
+  count covers every review and gate of one change. Every finding names its basis (`ran`, `traced`, `rule`); one without a basis is
+  a question, never a severity. The open round is written to the run file and named again after
+  a context compaction.
+- A requirement is checked by a run before a human approves it. Before the SRS gate a tester
+  runs every requirement and every acceptance criterion on the software without the change
+  (`MODE: BASELINE`: the series' core and the neighbouring modules for a new feature; the prior
+  series and the target core for an upgrade), and a second architect reviews the SRS; the design
+  is reviewed the same way before its gate. What core or a setting already delivers is not built
+  and gets no test. Each acceptance criterion names its basis - the requester's words, the
+  platform source, a hand computation, or kept behaviour with its source or baseline run; an
+  outcome without a basis is an open question. Recon searches core for each thing the change
+  expects to add, by purpose, and records what it searched. An expected value is changed only by
+  its author, on a platform source, the prior series' source or a baseline run; the change is
+  listed and written back to the SRS. Oracle readiness leaves a file.
+
 ## [8.23.4] - 2026-12-25
 
 ### Fixed

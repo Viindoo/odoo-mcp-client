@@ -71,13 +71,13 @@ Fill every dispatch from `${CLAUDE_PLUGIN_ROOT}/snippets/dispatch-brief.md` § U
 
 **P9 - Adapt + test forward [`odoo-coding`, MODE: adapt, per touched module, no gate].** For modules whose behavior changed (P8b findings, `recon.md` modules[]) AND every module a P8 resolution touched: adapt code first, then the branch's own tests, each proven by a break (`${CLAUDE_PLUGIN_ROOT}/snippets/test-sensitivity-contract.md`). Bucket (a) is never forwarded; P8b is a precondition. § P9.
 
-**P9b - Code-review loop [`odoo-code-review`; fixes via `odoo-coding`; cap 3].** Review `TARGET: worktree:<WT_ROOT>/rb-integration`, findings only on replayed lines. CRITICAL/HIGH: fix to root cause (same ADAPT tier), RE-REVIEW; MED/LOW go to the P12 review. A 3rd iteration still CRITICAL/HIGH: BLOCKED. P10 only on none; never review or fix inline; write `<sha>: reviewed`. § P9b.
+**P9b - Code review and fix round [`odoo-code-review`; fixes via `odoo-coding`].** Review `TARGET: worktree:<WT_ROOT>/rb-integration`, findings only on replayed lines; they go through the rounds of `${CLAUDE_PLUGIN_ROOT}/snippets/fix-round.md`, the fix at the same ADAPT tier. What the round hands over: BLOCKED with that package. P10 only when no admitted cause is open; never review or fix inline; write `<sha>: reviewed`. § P9b.
 
 **P10 - Verify [git-ops range comparison + `odoo-diff-comparator` sonnet + conditional `odoo-instance`].** `range-diff.txt` of original vs rebased; the comparator confirms every P4 intent is present and unchanged; the dup-guard is OSM `entity_lookup`'s definition count across the inheritance chain (more than one fails), grep only locates; output `verify.md`. Instance verify (Skill tool) only when the range touches DB-stateful behaviour (the B3 list, `rb-phase-detail-p8-p12.md` § P10), reusing P8b's `INSTANCE_HANDLE` (`mode: reuse`), fresh after a break touched data or schema; lifecycle: `${CLAUDE_PLUGIN_ROOT}/docs/reference/INSTANCE-LIFECYCLE-BUILD-CONTRACT.md`. § P10.
 
 **P11 - Result check [no gate].** `verify.md` clean: go on to P12 (the approved plan covers the push and the PR). Not clean: the run ends `BLOCKED`, unpushed, with `rebase-log.md` and `verify.md`.
 
-**P12 - Final review + PR [human merge].** Order of `${CLAUDE_PLUGIN_ROOT}/skills/odoo-intake/references/plan-mode-schema.md` § Default tail: final review of `worktree:<WT_ROOT>/rb-integration` with CRITICAL/HIGH fixed, THEN git-ops pushes `rb/<slug>` to the fork remote and opens the PR against new-base on the upstream (both from `repo_facts`, as brief fields). NEVER squash. § P12.
+**P12 - Final review + PR [human merge].** Order of `${CLAUDE_PLUGIN_ROOT}/skills/odoo-intake/references/plan-mode-schema.md` § Default tail: final review of `worktree:<WT_ROOT>/rb-integration` with its fix round, THEN git-ops pushes `rb/<slug>` to the fork remote and opens the PR against new-base on the upstream (both from `repo_facts`, as brief fields). NEVER squash. § P12.
 
 ## Model triage
 

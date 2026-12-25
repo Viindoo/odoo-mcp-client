@@ -1,6 +1,6 @@
 # Git-Rebase Pipeline - P8 to P12 execution detail
 
-**Contents:** P8 - Conflict-resolution loop - P8b - Symbol-survival + collection gate - P9 - Adapt + test forward - P9b - Code-review loop - P10 - Verify - P11 - Result check - P12 - Final review + PR - rebase-log.md format - P8-resolved modules - Test-leg reports - intake.md format
+**Contents:** P8 - Conflict-resolution loop - P8b - Symbol-survival + collection gate - P9 - Adapt + test forward - P9b - Code review and fix round - P10 - Verify - P11 - Result check - P12 - Final review + PR - rebase-log.md format - P8-resolved modules - Test-leg reports - intake.md format
 
 All paths are under the integration worktree unless noted. Artifacts live under `<ISOLATE_DIR>/git-rebase/<slug>/` (resolve per `${CLAUDE_PLUGIN_ROOT}/snippets/state-root-resolution.md`; substitute the captured absolute path). Every Odoo Semantic call passes a concrete `odoo_version=`.
 
@@ -226,10 +226,9 @@ reuse it at P10 B3 (`mode: reuse`); a consumer runs on it and never releases or 
 
 ---
 
-## P9b - Code-review loop (in-pipeline; fix-until-clean before verify)
+## P9b - Code review and fix round (in-pipeline; before verify)
 
-Fix in a loop until no CRITICAL/HIGH remains in the just-adapted diff, BEFORE P10. The final P12
-review still runs.
+Before P10; the final P12 review still runs.
 
 Dispatch (Skill tool):
 
@@ -239,13 +238,14 @@ TARGET: worktree:<WT_ROOT>/rb-integration
 SCOPE: the replayed/adapted commits only (the rebase has produced rb/<slug>); attribute every
        finding to a replayed/adapted line - a finding on a pre-existing base line is OUT of scope.
 SERIES: <series>
-ASK: severity-graded findings (CRITICAL/HIGH/MED/LOW) + corrected version. Odoo-specific failure
-     modes (ORM-hook order, singleton, super() safety, N+1, view/XPath) are in scope.
+ASK: severity-graded findings, each with its basis. Odoo-specific failure modes (ORM-hook order,
+     singleton, super() safety, N+1, view/XPath) are in scope.
 ```
 
-Loop + escalate:
-1. Read findings. No CRITICAL/HIGH -> gate PASS, write `<sha>: reviewed`, proceed to P10.
-2. CRITICAL/HIGH present -> dispatch `odoo-coding` with the findings as the fix brief:
+1. No CRITICAL/HIGH -> write `<sha>: reviewed` and the MED and LOW to the debt list of
+   `rebase-log.md`, proceed to P10.
+2. Otherwise take the findings through the rounds of
+   `${CLAUDE_PLUGIN_ROOT}/snippets/fix-round.md`. The fix goes to `odoo-coding`:
    ```
    ODOO VERSION: <series>
    WORKTREE_PATH: <WT_ROOT>/rb-integration
@@ -255,13 +255,13 @@ Loop + escalate:
    ADAPT TIER: <same tier as the P8 adapt for these files>
    INSTANCE_HANDLE: <the P8b collection-gate instance-ops block, verbatim - or 'none'>
    ADDONS_PATH: <that handle's addons_path, comma-joined - omit with INSTANCE_HANDLE: none>
-   FIX BRIEF: <the CRITICAL/HIGH findings + reviewer's corrected version>
-   RULE: fix to the finding's root cause only; do not expand scope; keep tests GREEN.
+   AUTONOMOUS FIX (review-driven): <the ruling path and its cause ids>
    ```
-   Add the fix's test-leg report to `rebase-log.md` § Test-leg reports, then RE-REVIEW
-   (step 1). Record MED/LOW in `rebase-log.md` for P12, do not block on them.
-3. Cap = 3 review->fix iterations. 3rd iteration still CRITICAL/HIGH -> STOP, escalate BLOCKED
-   with the failing finding + diff. Never relax the severity bar to pass the gate.
+   Add the fix's test-leg report to `rebase-log.md` § Test-leg reports and the round's debt list
+   to `rebase-log.md`.
+3. What the round hands over follows § 4 of that file: the human decides; an unattended run
+   records the list in `rebase-log.md` and goes on, or ends `BLOCKED` on a cause § 4 names.
+   Never relax the severity bar to pass the gate.
 
 ---
 
@@ -349,10 +349,11 @@ Not clean: end the run `BLOCKED` with the branch unpushed and `rebase-log.md` + 
 Order (`${CLAUDE_PLUGIN_ROOT}/skills/odoo-intake/references/plan-mode-schema.md` § Default tail): review -> push -> open PR.
 
 **Step 1 (FIRST) - final code review of the integration worktree, BEFORE any push or PR.**
-Delegate a code review passing `TARGET: worktree:<WT_ROOT>/rb-integration`. Fix CRITICAL/HIGH findings on that worktree (dispatch
-`odoo-coding` at the P8 ADAPT tier, the SAME loop shape as § P9b) and review again until none
-remains; MED/LOW are recorded in `rebase-log.md`. Only when the review returns no CRITICAL/HIGH do
-steps 2-3 run.
+Delegate a code review passing `TARGET: worktree:<WT_ROOT>/rb-integration` and take its findings through the
+rounds of `${CLAUDE_PLUGIN_ROOT}/snippets/fix-round.md` (the fix by `odoo-coding` at the P8 ADAPT
+tier, the brief of § P9b; the count continues from P9b, whose rulings are its `PRIOR_RULING`).
+Steps 2-3 run when no admitted cause is open, or § 4 of that file delivers with what the round
+handed over; that list is recorded in `rebase-log.md` and in the PR body.
 
 **Step 2 - push.** Resolve the upstream org/repo from the `origin_url`, and the fork remote name from
 the `remotes`, of a `repo_facts` call on `<WT_ROOT>/rb-integration` (the remote other than origin that

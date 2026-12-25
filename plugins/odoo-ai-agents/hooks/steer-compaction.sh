@@ -7,7 +7,8 @@
 #      hook runs - the file is the one source of the text and the hook holds no copy. No readable
 #      section prints nothing.
 #   2. HAND OVER. It records, for recover-after-compaction.sh, the plugin skills this session's main
-#      agent invoked and the run this session owns (hooks/compaction-state.sh), in a small state
+#      agent invoked and the run this session owns, with its open fix round if any
+#      (hooks/compaction-state.sh), in a small state
 #      file under the plugin state root. The post-compaction hook cannot rely on the transcript
 #      alone: it is the same session's file but may not yet hold the records of the compaction in
 #      progress.

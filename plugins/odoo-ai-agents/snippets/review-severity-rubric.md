@@ -7,11 +7,17 @@ owned by exactly one producer per pass.
 
 **CRITICAL / HIGH / MED / LOW**. The three dedicated audits map their native tiers into it (§ 2).
 
-A CRITICAL or HIGH finding on behaviour states its scenario: the state or input, and the wrong
-result a role or a caller observes. A mechanical finding (a rule and the line that breaks it)
-needs none. `NEEDS_JUDGEMENT: <question>` is an open question for the next pass or the human,
-never a severity: a mechanical check no tool result answers, or a behaviour concern for which no
-scenario can be stated.
+Every finding names its basis:
+
+- `ran` - you executed it and observed the wrong result: the log or the capture;
+- `traced` - the source lines that produce the wrong result, with the scenario: the state or
+  input, and the wrong result a role or a caller observes;
+- `rule` - a written rule, the line that breaks it, and the words of the rule that put this line
+  in its scope;
+- none of these: write `NEEDS_JUDGEMENT: <question>`, an open question for the next pass or the
+  ruling, never a severity.
+
+A CRITICAL or HIGH finding on behaviour has the basis `ran` or `traced`.
 
 ## 2. Audit-tier mapping
 
@@ -36,8 +42,9 @@ Map by IMPACT, never by an Odoo version: the same tier carries the same severity
 - A finding **outside the diff** (pre-existing, blast radius) never changes the diff verdict or
   score, at any severity. It surfaces as a `concerns:` note carrying an opt-in `next:` (e.g.
   `next: odoo-deprecation-audit` for a full sweep) - never silently dropped, never silently
-  blocking the diff. A pre-existing defect the run PROVED in a module the PR touches is expected
-  fixed in the PR, in that module's own commit; left unfixed, it is a HIGH concern naming the
+  blocking the diff. A pre-existing defect the run proved in a module the PR touches is fixed
+  in the PR, in that module's own commit, in the round that admits it or with the debt list
+  (`${CLAUDE_PLUGIN_ROOT}/snippets/fix-round.md`); left unfixed, it is a HIGH concern naming the
   commit it belongs in.
 
 ## 4. Ownership-transfer
