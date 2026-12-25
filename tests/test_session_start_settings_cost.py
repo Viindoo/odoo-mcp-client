@@ -15,7 +15,7 @@ Rules under test (behaviour, not wording):
   - the git processes the auto-mode hook starts per repository do not grow with its remotes;
   - one run writes the settings file once: its single backup holds the file as it was before;
   - only a backup of the exact shape this code writes is ever removed, and only when it is both
-    older than the age limit (by file time) and beyond the newest few; the backup just made, a
+    made longer ago than the age limit and beyond the newest few; the backup just made, a
     backup name that already exists, another tool's backups and the user's own stay;
   - an allow entry that is not a string never stops the rules from being judged and written;
   - a start with nothing to write never waits for the settings lock;
@@ -295,9 +295,10 @@ def test_a_starts_backup_survives_beside_other_tools_backups_and_the_users_own(t
 
 @requires_git
 def test_this_codes_backups_go_only_when_old_and_beyond_the_newest_few(tmp_path):
-    """Age is the file's time, never the number in its name: recent copies with small numbers
-    stay even beyond the newest few, old copies with large numbers go once beyond them, and old
-    copies among the newest few stay."""
+    """A copy's age is when it was made, the later of the time in its name and its file time:
+    recent copies with small numbers stay even beyond the newest few, old copies with a name
+    time in the future (no time it was made) go once beyond them, and old copies among the
+    newest few stay."""
     kept = config_merge.BACKUPS_KEPT
     m = Machine(tmp_path)
     recent = [m.config / f"settings.json.bak.{1500000000 + i}" for i in range(kept + 2)]
