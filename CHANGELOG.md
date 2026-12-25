@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- CI: the install check and the pin preview ask again, a bounded number of times, when a host
+  fails a request for a moment - the read of the live marketplace catalog, Claude Code's own
+  fetches (adding a marketplace, installing a plugin) and the GitHub API calls of the preview. One
+  `503` from the catalog host ended the install check as "cannot run" and left a master commit
+  unpublished until the job was re-run by hand. A refusal that stands (`404`, access denied, a body
+  that is not a catalog) is still reported after one request, and a catalog with an entry that is
+  not an object is reported as unreadable instead of as plugins that do not load.
+
 ## [8.24.0] - 2026-12-25
 
 ### Changed

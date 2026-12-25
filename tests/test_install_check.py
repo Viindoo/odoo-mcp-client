@@ -8,12 +8,16 @@ decision) are tested as functions. Only a message's presence is relied on, never
 from __future__ import annotations
 
 import copy
+import http.server
 import json
 import os
+import socket
 import stat
+import struct
 import subprocess
 import sys
 import textwrap
+import threading
 from pathlib import Path
 
 import pytest
@@ -254,6 +258,16 @@ STUB = textwrap.dedent('''\
                               "cwd": os.getcwd(), "leaked": os.environ.get("CLAUDE_CODE_ENTRYPOINT")}}) + "\\n")
     mode = os.environ.get("STUB_MODE", "ok")
 
+    # STUB_FLAKY names a command: the first STUB_FLAKY_TIMES runs of each command line containing it fail.
+    line = " ".join(args)
+    if os.environ.get("STUB_FLAKY", "\\0") in line:
+        with open(os.path.join(config, "flaky"), "a+") as seen:
+            seen.seek(0)
+            before = seen.read().splitlines().count(line)
+            seen.write(line + "\\n")
+        if before < int(os.environ.get("STUB_FLAKY_TIMES", "1")):
+            print("503 try again"); sys.exit(1)
+
     def put(source):
         target = os.path.join(config, "marketplace", ".claude-plugin")
         os.makedirs(target, exist_ok=True)
@@ -285,7 +299,7 @@ STUB = textwrap.dedent('''\
 
 
 @pytest.fixture
-def stub(tmp_path, monkeypatch):
+def stub(tmp_path, monkeypatch, naps):
     path = tmp_path / "bin" / "claude-stub"
     path.parent.mkdir()
     path.write_text(STUB.format(python=sys.executable))
@@ -507,6 +521,314 @@ def test_a_marketplace_that_pins_nothing_is_an_error_not_a_decision():
 
 def test_the_preview_is_a_command_that_exits_2_when_it_is_given_no_pull_request():
     assert subprocess.run([sys.executable, str(SCRIPTS / "ci_pin_preview.py")], capture_output=True).returncode == 2
+
+
+# --- a catalog host that does not answer at once -----------------------------------------------------
+
+CATALOG = _live(allowCrossMarketplaceDependenciesOn=[OFFICIAL])
+MOMENTARY = [408, 429, 500, 502, 503, 504, "drop", "reset", "cut-short", "cut-short-chunked"]
+
+
+class _Host(http.server.ThreadingHTTPServer):
+    """A catalog host on a port of its own. It gives the next of `answers` to each request, and the
+    last one to every request after that; `seen` counts the requests."""
+
+    def __init__(self, answers, listening=True):
+        super().__init__(("127.0.0.1", 0), _Answer, bind_and_activate=False)
+        self.answers, self.seen, self.hang_up = list(answers), 0, threading.Event()
+        self.server_bind()
+        self.url = "http://127.0.0.1:%d/marketplace.json" % self.server_port
+        self.thread = None
+        if listening:
+            self.listen()
+
+    def listen(self):
+        if not self.thread:
+            self.server_activate()
+            self.thread = threading.Thread(target=self.serve_forever, args=(0.01,), daemon=True)
+            self.thread.start()
+
+    def stop(self):
+        self.hang_up.set()
+        if self.thread:
+            self.shutdown()
+        self.server_close()
+
+
+class _Answer(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        host = self.server
+        answer = host.answers[min(host.seen, len(host.answers) - 1)]
+        host.seen += 1
+        body = json.dumps(CATALOG).encode()
+        if isinstance(answer, int):
+            self.send_error(answer)
+        elif answer == "drop":
+            self.close_connection = True
+        elif answer == "reset":
+            self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            self.rfile.close()
+            self.connection.close()
+        elif answer == "silent":
+            host.hang_up.wait(30)
+        elif answer == "cut-short":
+            self._send(body[:20], {"Content-Length": str(len(body))})
+        elif answer == "cut-short-chunked":
+            self.protocol_version = "HTTP/1.1"
+            self._send(b"100\r\n" + body[:20], {"Transfer-Encoding": "chunked", "Connection": "close"})
+        elif answer == "not-a-catalog":
+            self._send(b"<html>sign in</html>", {})
+        else:
+            self._send(body, {"Content-Length": str(len(body))})
+
+    def _send(self, body, headers):
+        self.send_response(200)
+        for name, value in headers.items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture
+def naps(monkeypatch):
+    """The pauses taken between two tries of the live catalog, none of them really waited."""
+    taken = []
+    monkeypatch.setattr(mc, "sleep", taken.append)
+    return taken
+
+
+@pytest.fixture
+def host(monkeypatch):
+    """`host(*answers)` starts a catalog host and makes it the live catalog."""
+    started = []
+
+    def start(*answers, **options):
+        started.append(_Host(answers, **options))
+        monkeypatch.setattr(mc, "LIVE_CATALOG_URL", started[-1].url)
+        return started[-1]
+
+    yield start
+    for server in started:
+        server.stop()
+
+
+@pytest.mark.parametrize("answer", MOMENTARY)
+def test_a_catalog_host_that_fails_a_request_for_a_moment_is_asked_again(host, naps, capsys, answer):
+    server = host(answer, answer, "ok")
+    assert mc.read_live_catalog() == CATALOG
+    assert server.seen == 3 and len(naps) == 2
+    assert len(capsys.readouterr().err.strip().splitlines()) == 2
+
+
+def test_a_catalog_host_that_does_not_answer_in_time_is_asked_again(host, naps):
+    server = host("silent", "ok")
+    assert mc.read_live_catalog(timeout=1) == CATALOG
+    assert server.seen == 2
+
+
+def test_a_catalog_host_that_refuses_the_connection_is_asked_again(host, monkeypatch):
+    server = host("ok", listening=False)
+    monkeypatch.setattr(mc, "sleep", lambda seconds: server.listen())
+    assert mc.read_live_catalog() == CATALOG
+    assert server.seen == 1
+
+
+@pytest.mark.parametrize("answer", MOMENTARY)
+def test_a_catalog_host_that_keeps_failing_is_asked_a_bounded_number_of_times(host, naps, answer):
+    server = host(answer)
+    with pytest.raises(OSError):
+        mc.read_live_catalog()
+    assert server.seen == len(naps) + 1 and 1 < server.seen <= 5
+    assert sum(naps) <= 30
+
+
+@pytest.mark.parametrize("answer, error", [(401, OSError), (403, OSError), (404, OSError), ("not-a-catalog", ValueError)])
+def test_an_answer_that_asking_again_cannot_change_is_asked_for_once(host, naps, answer, error):
+    server = host(answer, "ok")
+    with pytest.raises(error):
+        mc.read_live_catalog()
+    assert server.seen == 1 and naps == []
+
+
+def test_the_check_passes_when_the_catalog_host_refuses_first_and_then_answers(stub, host, naps):
+    server = host(503, "ok")
+    assert ic.main(["--claude", stub["path"]]) == PASS
+    assert server.seen == 2
+
+
+@pytest.mark.parametrize("answer", [503, "drop", "cut-short", 404, "not-a-catalog"])
+def test_the_check_could_not_run_when_the_catalog_host_never_gives_the_catalog(stub, host, naps, capsys, answer):
+    host(answer)
+    assert ic.main(["--claude", stub["path"]]) == CANNOT_RUN
+    assert capsys.readouterr().err.strip()
+
+
+def test_the_pin_preview_compares_when_the_catalog_host_refuses_first_and_then_answers(host, naps, monkeypatch):
+    server = host(503, "ok")
+    monkeypatch.setattr(mc, "PIN_PLUGIN", "alpha")
+    answers = {True: json.dumps(_pull()), False: json.dumps({"status": "identical", "files": []})}
+    monkeypatch.setattr(preview_mod, "gh_api", lambda path, *args: answers["/pulls/" in path])
+    assert preview_mod.main(["ci_pin_preview", "7"]) == 0
+    assert server.seen == 2
+
+
+@pytest.mark.parametrize("answer", [503, "cut-short"])
+def test_the_pin_preview_cannot_compare_when_the_catalog_host_keeps_failing(host, naps, capsys, answer):
+    host(answer)
+    assert preview_mod.main(["ci_pin_preview", "7"]) == 2
+    assert capsys.readouterr().err.strip()
+
+
+def test_a_name_that_cannot_be_resolved_for_a_moment_is_looked_up_again(host, naps, monkeypatch):
+    server = host("ok")
+    resolve, lookups = socket.getaddrinfo, []
+
+    def once_unavailable(*args, **kwargs):
+        lookups.append(args)
+        if len(lookups) == 1:
+            raise socket.gaierror(socket.EAI_AGAIN, "try again")
+        return resolve(*args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", once_unavailable)
+    assert mc.read_live_catalog() == CATALOG
+    assert len(lookups) == 2 and server.seen == 1
+
+
+def test_a_name_that_does_not_exist_is_looked_up_once(host, naps, monkeypatch):
+    host("ok")
+    lookups = []
+
+    def unknown(*args, **kwargs):
+        lookups.append(args)
+        raise socket.gaierror(socket.EAI_NONAME, "no such name")
+
+    monkeypatch.setattr(socket, "getaddrinfo", unknown)
+    with pytest.raises(OSError):
+        mc.read_live_catalog()
+    assert len(lookups) == 1 and naps == []
+
+
+def test_a_catalog_whose_plugin_list_holds_something_that_is_not_an_entry_means_neither_caller_can_run(
+        stub, tmp_path, monkeypatch, capsys):
+    catalog = tmp_path / "entries.json"
+    catalog.write_text(json.dumps({"name": "market", "plugins": ["oops"]}))
+    monkeypatch.setattr(mc, "LIVE_CATALOG_URL", catalog.as_uri())
+    assert ic.main(["--claude", stub["path"], "--catalog", str(catalog)]) == CANNOT_RUN
+    assert preview_mod.main(["ci_pin_preview", "7"]) == CANNOT_RUN
+    assert capsys.readouterr().err.strip()
+
+
+# --- a command of Claude Code that fetches and fails for a moment --------------------------------
+
+def _runs_of(stub, part):
+    """How often each command line containing `part` was run."""
+    lines = [" ".join(c["args"]) for c in stub["calls"]()]
+    return {line: lines.count(line) for line in lines if part in line}
+
+
+@pytest.mark.parametrize("command", ["plugin marketplace add", "plugin install"])
+@pytest.mark.parametrize("run", [_run, lambda stub: _published(stub)], ids=["checkout", "published"])
+def test_a_fetch_that_fails_once_is_run_again_and_does_not_decide_the_check(
+        stub, naps, monkeypatch, capsys, run, command):
+    monkeypatch.setenv("STUB_FLAKY", command)
+    assert run(stub) == PASS
+    runs = _runs_of(stub, command)
+    assert runs and set(runs.values()) == {2}
+    assert len(naps) == len(runs) == len(capsys.readouterr().err.strip().splitlines())
+
+
+@pytest.mark.parametrize("command", ["plugin marketplace add anthropics", "plugin install"])
+def test_a_fetch_that_keeps_failing_fails_the_check_after_a_bounded_number_of_runs(stub, naps, monkeypatch, command):
+    monkeypatch.setenv("STUB_FLAKY", command)
+    monkeypatch.setenv("STUB_FLAKY_TIMES", "100")
+    assert _run(stub) == FAILED
+    runs = _runs_of(stub, command)
+    assert runs and set(runs.values()) == {len(mc.RETRY_PAUSES) + 1}
+    assert len(mc.RETRY_PAUSES) <= 4 and sum(naps) <= 30 * len(runs)
+
+
+def test_a_fetch_that_hangs_until_its_time_limit_is_not_run_again(naps, monkeypatch):
+    runs = []
+
+    def hang(command, **options):
+        runs.append(command)
+        raise subprocess.TimeoutExpired(command, options["timeout"])
+
+    monkeypatch.setattr(ic.subprocess, "run", hang)
+    assert ic.Runner("claude", {}, ".").fetch("plugin", "install", "x@y")[0] != 0
+    assert len(runs) == 1 and naps == []
+
+
+@pytest.mark.parametrize("command, run", [
+    ("--version", _run),
+    ("plugin validate", _run),
+    ("plugin list", _run),
+    ("plugin marketplace list", _published),
+])
+def test_a_command_that_only_reads_local_state_is_run_once(stub, naps, monkeypatch, command, run):
+    monkeypatch.setenv("STUB_FLAKY", command)
+    monkeypatch.setenv("STUB_FLAKY_TIMES", "100")
+    run(stub)
+    runs = _runs_of(stub, command)
+    assert runs and set(runs.values()) == {1} and naps == []
+
+
+# --- a GitHub call of the pin preview that fails for a moment -------------------------------------
+
+def _gh(*answers):
+    """A stand-in for `gh`: each call takes the next answer, the last one from then on. An answer is
+    (exit code, HTTP status or None when nothing answered, body) or "silent"."""
+    calls = []
+
+    def run(command, **options):
+        answer = answers[min(len(calls), len(answers) - 1)]
+        calls.append(command)
+        if answer == "silent":
+            raise subprocess.TimeoutExpired(command, options["timeout"])
+        code, status, body = answer
+        out = "" if status is None else "HTTP/2.0 %d X\nContent-Type: application/json\n\n%s" % (status, body)
+        return subprocess.CompletedProcess(command, code, out, "gh: refused")
+
+    run.calls = calls
+    return run
+
+
+OK = (0, 200, '{"status": "identical", "files": []}\n')
+
+
+@pytest.mark.parametrize("answer", [(1, 408, "{}"), (1, 429, "{}"), (1, 500, "{}"), (1, 502, "{}"), (1, 503, "{}"),
+                                    (1, 504, "{}"), (1, None, ""), (1, 200, '{"stat'), "silent"])
+def test_a_github_call_that_fails_for_a_moment_is_asked_again(naps, capsys, answer):
+    run = _gh(answer, OK)
+    assert json.loads(preview_mod.gh_api("repos/o/r/pulls/7", run=run)) == json.loads(OK[2])
+    assert len(run.calls) == 2 and len(naps) == 1
+    assert len(capsys.readouterr().err.strip().splitlines()) == 1
+
+
+@pytest.mark.parametrize("answer", [(1, 401, "{}"), (1, 403, "{}"), (1, 404, "{}"), (1, 422, "{}"), (4, None, "")])
+def test_a_github_call_that_is_refused_for_good_is_asked_once(naps, answer):
+    run = _gh(answer, OK)
+    with pytest.raises(ValueError):
+        preview_mod.gh_api("repos/o/r/pulls/7", run=run)
+    assert len(run.calls) == 1 and naps == []
+
+
+@pytest.mark.parametrize("answer", [(1, 503, "{}"), "silent"])
+def test_a_github_call_that_keeps_failing_is_asked_a_bounded_number_of_times(naps, answer):
+    run = _gh(answer)
+    with pytest.raises((ValueError, subprocess.SubprocessError)):
+        preview_mod.gh_api("repos/o/r/pulls/7", run=run)
+    assert 1 < len(run.calls) == len(mc.RETRY_PAUSES) + 1 <= 5
+
+
+def test_every_page_of_a_github_answer_is_read_without_its_response_headers(naps):
+    pages = '{"status": "ahead", "files": ["a"]}\nHTTP/2.0 200 X\nLink: l\n\n{"status": "ahead", "files": ["b"]}\n'
+    got = preview_mod.gh_api("repos/o/r/compare/a...b", "--paginate", run=_gh((0, 200, pages)))
+    assert preview_mod.ci_pin_decision.read_pages(got) == preview_mod.ci_pin_decision.read_pages(
+        '{"status": "ahead", "files": ["a"]}{"status": "ahead", "files": ["b"]}')
 
 
 # --- the workflow files --------------------------------------------------------------------------
