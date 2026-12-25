@@ -22,7 +22,7 @@ Subcommands:
       Insert-or-replace keys on the ONE [[instance]] block matching
       (series, profile). PAIR is KEY=VALUE (a TOML string) or KEY[]=A,B (a TOML
       array of strings; KEY[]= is the empty array). Unknown keys, comments and
-      other blocks are kept byte for byte; atomic write. See its docstring.
+      other blocks are kept byte for byte; backup, then atomic write. See its docstring.
 
   json-ensure-allow <settings.json> <prefix> [<prefix> ...]
       Idempotently append permission prefixes into permissions.allow[], in ONE
@@ -97,6 +97,11 @@ Subcommands:
       are written too). Never merges: a merged args list would keep a stale
       flag next to its replacement. Backup before write, refuse invalid JSON
       (exit 2), "unchanged" (no write, no backup) when already identical.
+
+Every subcommand that writes a user's file takes the file's lock (locked_target), keeps a backup
+(_backup) and publishes the new content atomically with the file's permission bits, a symlinked
+file staying a symlink and its target receiving the change (_atomic_replace, _write_json). A
+script that writes a user's settings or catalog file itself calls the same three.
 
 Backups: every write keeps a copy of the file as it was, `<target>.bak.<ten-digit unix time>`.
 Writes in the same second each keep a copy: a name that exists is never overwritten, the next
@@ -295,7 +300,6 @@ def _load_json_target(path: str) -> dict:
 def _write_json(path: str, data: dict) -> None:
     """Publish data as indented JSON with a trailing newline, atomically: a reader
     never sees a half-written file."""
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     _atomic_replace(path, json.dumps(data, indent=2) + "\n")
 
 
@@ -541,7 +545,7 @@ def cmd_toml_ensure_table(args: list[str]) -> int:
 
     body_raw = sys.stdin.read()
 
-    # Check existence
+    existing = ""
     if os.path.exists(target_path):
         if _toml_table_exists_tomllib(target_path, header_stripped):
             print("exists")
@@ -549,15 +553,19 @@ def cmd_toml_ensure_table(args: list[str]) -> int:
         # Backup before modifying
         bak = _backup(target_path)
         print(f"backup -> {bak}")
+        with open(target_path, encoding="utf-8") as fh:
+            existing = fh.read()
 
-    # Append block to file (preserves all existing content + comments)
-    os.makedirs(os.path.dirname(os.path.abspath(target_path)), exist_ok=True)
-    with open(target_path, "a", encoding="utf-8") as fh:
-        fh.write("\n")
-        fh.write(header_stripped + "\n")
-        if body_raw.strip():
-            # Ensure body ends with a newline
-            fh.write(body_raw.rstrip("\n") + "\n")
+    # Append block to the file's text (preserves all existing content + comments)
+    addition = "\n" + header_stripped + "\n"
+    if body_raw.strip():
+        # Ensure body ends with a newline
+        addition += body_raw.rstrip("\n") + "\n"
+    try:
+        _atomic_replace(target_path, existing + addition)
+    except OSError as exc:
+        print(f"x cannot write {target_path}: {exc}. Nothing was recorded.", file=sys.stderr)
+        return 1
 
     print(f"appended -> {target_path}")
     return 0
@@ -607,22 +615,9 @@ def cmd_toml_append_array_item(args: list[str]) -> int:
     if body_raw.strip():
         addition += body_raw.rstrip("\n") + "\n"
 
-    # ATOMIC publish: write a sibling temp file, then os.replace it over the
-    # target - same discipline as 45-venv.sh's _upsert_instance_keys. An
-    # in-place append (the prior "a" mode) leaves a window in which the
-    # host's only instance catalog is truncated/partial if the process is
-    # killed mid-write.
-    os.makedirs(os.path.dirname(os.path.abspath(target_path)), exist_ok=True)
-    tmp = "%s.tmp.%d" % (target_path, os.getpid())
     try:
-        with open(tmp, "w", encoding="utf-8") as fh:
-            fh.write(existing + addition)
-        os.replace(tmp, target_path)
+        _atomic_replace(target_path, existing + addition)
     except OSError as exc:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
         print(f"x cannot write {target_path}: {exc}. Nothing was recorded.", file=sys.stderr)
         return 1
 
@@ -718,9 +713,10 @@ def _atomic_replace(path: str, text: str) -> None:
     """Publish `text` as the new content of `path` atomically, KEEPING what the
     file already is: a symlink stays a symlink (its TARGET is replaced, in the
     target's directory), and the target's permission bits carry over (a 0600
-    catalog must not come back world-readable). Raises OSError; the temp file is
-    removed on failure."""
+    catalog must not come back world-readable). A missing directory is created.
+    Raises OSError; the temp file is removed on failure."""
     real = os.path.realpath(path)
+    os.makedirs(os.path.dirname(real), exist_ok=True)
     try:
         mode = os.stat(real).st_mode & 0o7777
     except FileNotFoundError:
@@ -800,7 +796,9 @@ def cmd_toml_upsert_instance_keys(args: list[str]) -> int:
     An empty <profile> selects the unprofiled block. Refuses (exit 1, file
     untouched) when the series has only profiled blocks and no profile was
     given, and when no block matches. A replaced assignment keeps its own
-    indentation and its inline comment. The new catalog is published atomically
+    indentation and its inline comment. A write that changes the file keeps a
+    backup first; a write that would not change it touches nothing. The new
+    catalog is published atomically
     (sibling temp file + os.replace), never truncated in place: a crash in an
     in-place write loses every declared instance on the host. The file keeps
     its permission bits, and a symlinked catalog stays a symlink (its target is
@@ -854,10 +852,11 @@ def cmd_toml_upsert_instance_keys(args: list[str]) -> int:
 
     try:
         with open(path, encoding="utf-8") as fh:
-            lines = fh.read().splitlines(keepends=True)
+            original = fh.read()
     except OSError as exc:
         print("x cannot read %s: %s" % (path, exc), file=sys.stderr)
         return 1
+    lines = original.splitlines(keepends=True)
     if lines and not lines[-1].endswith("\n"):
         lines[-1] += "\n"
 
@@ -909,7 +908,9 @@ def cmd_toml_upsert_instance_keys(args: list[str]) -> int:
         out[first:last + 1] = [line]
 
     try:
-        _atomic_replace(path, "".join(out))
+        if "".join(out) != original:
+            _backup(path)
+            _atomic_replace(path, "".join(out))
     except OSError as exc:
         print("x cannot write %s: %s. Nothing was recorded." % (path, exc), file=sys.stderr)
         return 1
@@ -1423,6 +1424,8 @@ LOCKED_TARGET_ARG = {
     "json-prune-tagged": 0,
     "json-ensure-first": 0,
     "mcp-server-set": 1,
+    "toml-ensure-table": 0,
+    "toml-append-array-item": 0,
     "toml-upsert-instance-keys": 0,
 }
 
