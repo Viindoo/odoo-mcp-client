@@ -103,10 +103,11 @@ Subcommands:
       flag next to its replacement. Backup before write, refuse invalid JSON
       (exit 2), "unchanged" (no write, no backup) when already identical.
 
-Backups: every write keeps a copy of the file as it was, `<target>.bak.<unix time>`; a copy of
-that name that already exists is never overwritten. A copy this code made is removed only when
-it is older than BACKUP_MAX_AGE_DAYS and not among the BACKUPS_KEPT newest; a file of any other
-name is never touched.
+Backups: every write keeps a copy of the file as it was, `<target>.bak.<ten-digit unix time>`.
+Writes in the same second each keep a copy: a name that exists is never overwritten, the next
+free second is used. A copy this code made is removed only when it was made more than
+BACKUP_MAX_AGE_DAYS ago and is not among the BACKUPS_KEPT newest, its age read from the time in
+its name (see _backup_made_at); a file of any other name is never touched.
 
 Exit codes:
   0  success / no change needed
@@ -161,50 +162,85 @@ def _backup_ts() -> int:
     return int(time.time())
 
 
-# Backups of one target this code made are removed only when they are BOTH older than
-# BACKUP_MAX_AGE_DAYS (by file time) AND not among the BACKUPS_KEPT newest of them, so a file
-# written at every session start keeps its copies bounded without losing, within a month, the copy
-# from before the plugin first touched it. Only names of the exact shape _backup writes,
+# Backups of one target this code made are removed only when they were BOTH made more than
+# BACKUP_MAX_AGE_DAYS ago AND are not among the BACKUPS_KEPT newest of them, so a file written at
+# every session start keeps its copies bounded without losing, within a month, the copy from
+# before the plugin first touched it. Only names of the exact shape _backup writes,
 # `<target>.bak.<ten-digit unix time>`, are ever considered; any other file is never touched.
 BACKUPS_KEPT = 5
 BACKUP_MAX_AGE_DAYS = 30
+_BACKUP_NAME_DIGITS = 10
 
 
 def _backup(path: str) -> str:
-    """Copy path to <path>.bak.<ts> and return the backup path. A backup of that name that
-    already exists is kept as it is (it holds the older state); then the backups of path this
-    code made that are both old and beyond the newest few are removed (see BACKUPS_KEPT)."""
+    """Copy path to a backup that is new, and return its path. The name is
+    `<path>.bak.<ten-digit unix time>`: the current second, or the next second whose name is
+    free, so several writes in one second - from one process or from several - each keep their
+    own copy and no existing copy is overwritten. The name is claimed with an exclusive create,
+    so two processes never take the same one. Then the backups of path this code made that are
+    both old and beyond the newest few are removed (see BACKUPS_KEPT)."""
     ts = _backup_ts()
-    dst = f"{path}.bak.{ts}"
-    if not os.path.lexists(dst):
-        shutil.copy2(path, dst)
-        os.utime(dst, None)  # the backup's own time is when it was made
+    while True:
+        dst = f"{path}.bak.{ts:0{_BACKUP_NAME_DIGITS}d}"
+        try:
+            out = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            ts += 1
+            continue
+        break
+    try:
+        with os.fdopen(out, "wb") as target, open(path, "rb") as source:
+            shutil.copyfileobj(source, target)
+        shutil.copymode(path, dst)
+    except BaseException:
+        try:
+            os.unlink(dst)
+        except OSError:
+            pass
+        raise
     _drop_old_backups(path, keep=dst)
     return dst
 
 
+def _backup_made_at(name_time: int, file_time: float, now: float) -> float:
+    """When a backup was made. Every plugin version names its copy by the second it made it, so
+    that time is the one to trust; the file time of a copy made by an earlier version is the
+    file time of the settings file at that moment, which can be far older. A name time later
+    than now is no time a copy was made at, so then the file time stands. A copy whose file time
+    is later than its name (touched since) counts from the later time: it is kept, never
+    removed early."""
+    return max(name_time if name_time <= now else 0, file_time)
+
+
 def _drop_old_backups(path: str, keep: str = "") -> None:
-    """Remove the backups of path this code made (`<path>.bak.<ten digits>`) that are older
-    than BACKUP_MAX_AGE_DAYS and not among the BACKUPS_KEPT newest of them, by file time;
-    `keep` is never removed."""
+    """Remove the backups of path this code made (`<path>.bak.<ten digits>`) that were made
+    more than BACKUP_MAX_AGE_DAYS ago and are not among the BACKUPS_KEPT newest of them, the
+    age of each read by _backup_made_at; `keep` is never removed."""
     directory = os.path.dirname(os.path.abspath(path))
-    pattern = re.compile(re.escape(os.path.basename(path)) + r"\.bak\.[0-9]{10}$")
+    pattern = re.compile(re.escape(os.path.basename(path))
+                         + r"\.bak\.([0-9]{%d})$" % _BACKUP_NAME_DIGITS)
     try:
-        names = [n for n in os.listdir(directory) if pattern.match(n)]
+        names = os.listdir(directory)
     except OSError:
         return
+    now = time.time()
     found = []
     for name in names:
+        match = pattern.match(name)
+        if not match:
+            continue
         full = os.path.join(directory, name)
         try:
-            found.append((os.lstat(full).st_mtime, full))
+            file_time = os.lstat(full).st_mtime
         except OSError:
             continue
+        name_time = int(match.group(1))
+        found.append((_backup_made_at(name_time, file_time, now), name_time, full))
     found.sort(reverse=True)
-    cutoff = time.time() - BACKUP_MAX_AGE_DAYS * 86400
+    cutoff = now - BACKUP_MAX_AGE_DAYS * 86400
     keep_real = os.path.abspath(keep) if keep else ""
-    for mtime, full in found[BACKUPS_KEPT:]:
-        if mtime < cutoff and os.path.abspath(full) != keep_real:
+    for made, _name_time, full in found[BACKUPS_KEPT:]:
+        if made < cutoff and os.path.abspath(full) != keep_real:
             try:
                 os.unlink(full)
             except OSError:
