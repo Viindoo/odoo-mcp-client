@@ -36,22 +36,21 @@ unreadable or has an unexpected shape adds nothing and is named in SKIPPED_PLUGI
 
 Subcommands (all read-only except ``set``):
   measure [--window TOKENS] [--cwd DIR]   KEY=VALUE facts about the listing and the decision
-  set <settings.json> <fraction>          write skillListingBudgetFraction (backup, refuse bad JSON)
+  set <settings.json> <fraction>          write skillListingBudgetFraction (one backup, atomic, a
+                                          symlinked file keeps its link, refuse bad JSON)
 """
 import glob
 import json
 import math
 import os
 import re
-import shutil
 import sys
-import time
 
 _LIB_DIR = os.path.dirname(os.path.abspath(__file__))
 if _LIB_DIR not in sys.path:
     sys.path.insert(0, _LIB_DIR)
 from claude_settings import config_dir_path, settings_files, user_settings_path  # noqa: E402,F401
-from config_merge import locked_target  # noqa: E402  (sibling lib; one lock for settings writers)
+import config_merge  # noqa: E402  (sibling lib: the one lock, backup and atomic write of settings writers)
 
 # Claude Code's defaults (see the module docstring).
 DEFAULT_FRACTION = 0.01
@@ -517,25 +516,22 @@ def measure(window_tokens=None, cwd=None, config_dir=None, environ=None):
 # --------------------------------------------------------------------------- #
 def set_fraction(settings_path, fraction):
     """Set skillListingBudgetFraction in one settings file. Exit codes: 0 ok, 2 refused."""
-    with locked_target(settings_path):
+    with config_merge.locked_target(settings_path):
         return _set_fraction_locked(settings_path, fraction)
 
 
 def _set_fraction_locked(settings_path, fraction):
     data = {}
-    if os.path.exists(settings_path):
+    exists = os.path.exists(settings_path)
+    if exists:
         data = _read_json(settings_path)
         if not isinstance(data, dict):
             print(f"refusing to edit {settings_path}: not a JSON object", file=sys.stderr)
             return 2
-        shutil.copy2(settings_path, f"{settings_path}.bak.{time.strftime('%Y%m%d%H%M%S')}")
     data["skillListingBudgetFraction"] = fraction
-    os.makedirs(os.path.dirname(settings_path) or ".", exist_ok=True)
-    tmp = f"{settings_path}.tmp.{os.getpid()}"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(data, fh, indent=2)
-        fh.write("\n")
-    os.replace(tmp, settings_path)
+    if exists:
+        config_merge._backup(settings_path)
+    config_merge._write_json(settings_path, data)
     return 0
 
 

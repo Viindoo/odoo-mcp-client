@@ -23,6 +23,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import textwrap
@@ -223,7 +224,9 @@ def test_upsert_through_a_symlinked_catalog_writes_the_target_and_keeps_the_link
     assert link.is_symlink() and link.resolve() == target.resolve()
     assert tomllib.loads(target.read_text())["instance"][1]["python"] == "/v/bin/python"
     assert (target.stat().st_mode & 0o777) == 0o640
-    assert sorted(p.name for p in link.parent.iterdir()) == ["instances.toml"], "no temp debris"
+    debris = [p.name for p in link.parent.iterdir()
+              if p.name != "instances.toml" and not re.fullmatch(r"instances\.toml\.bak\.[0-9]{10}", p.name)]
+    assert debris == [], "no temp debris: the only other file is the backup of the write"
 
 
 @pytest.mark.parametrize("before, after", [
