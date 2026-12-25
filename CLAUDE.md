@@ -71,7 +71,10 @@ gen-idempotency check, and the orchestration + workflow-schema lints (both STRIC
 every PR. Match these locally with `make validate` before pushing. Every PR also installs the
 plugins of its own commit in Claude Code and fails when one does not load
 (`scripts/install_check.py`; the install settings are the live catalog's of `Viindoo/claude-plugins`,
-never a copy kept here), and prints what the marketplace pin would decide for it. A newer push to a pull request
+never a copy kept here), and prints what the marketplace pin would decide for it. A CI script that
+fetches from the network asks again through `try_again` of `scripts/marketplace_catalog.py` when
+the failure can pass (a 5xx or 429 answer, no answer, a cut connection), and reports a refusal that
+stands at once. A newer push to a pull request
 cancels the run of the push before it; a job GitHub stopped is started again by
 `.github/workflows/rerun-unassigned.yml` (the rule: `scripts/ci_rerun_decision.py`) - one no hosted
 runner picked up four times at most, one stopped at its time limit once, on the run's first attempt -

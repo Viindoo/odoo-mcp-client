@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -35,13 +36,44 @@ DEFAULT_REPOSITORY = "Viindoo/odoo-mcp-client"
 # GitHub computes the merge of an open pull request when it is asked for it: `mergeable` is null until then.
 MERGE_TRIES = 6
 MERGE_PAUSE = 5
+# Seconds one GitHub call may take.
+GH_TIMEOUT = 60
+# `gh api --include` puts the status line and the headers of each response before its body.
+STATUS_LINE = re.compile(r"^HTTP/\S+ (\d{3})", re.MULTILINE)
+RESPONSE_HEAD = re.compile(r"^HTTP/\S+ \d{3}.*?^\r?\n", re.MULTILINE | re.DOTALL)
 
 
-def gh_api(path, *args):
-    done = subprocess.run(["gh", "api", path, *args], capture_output=True, text=True, timeout=120)
+def is_momentary(code, statuses):
+    """True when a failed `gh api` call can succeed if asked again. `code` is its exit status and
+    `statuses` the HTTP status of each response it printed: none, or a success it then failed to read
+    or to follow, is no complete answer; 408, 429 and 5xx ask to try later; any other status is a
+    refusal that stands, as is exit status 4 (gh has no credentials)."""
+    if code == 4:
+        return False
+    if not statuses:
+        return True
+    last = statuses[-1]
+    return 200 <= last < 300 or last in (408, 429) or last >= 500
+
+
+def gh_api(path, *args, run=subprocess.run):
+    """The body `gh api` prints for `path`, every page of it; a momentary failure is asked again."""
+    def attempt():
+        try:
+            done = run(["gh", "api", path, "--include", *args], capture_output=True, text=True, timeout=GH_TIMEOUT)
+        except subprocess.TimeoutExpired as exc:
+            return exc, "ci_pin_preview: GitHub did not answer %s within %d s" % (path, GH_TIMEOUT)
+        statuses = [int(s) for s in STATUS_LINE.findall(done.stdout)]
+        if done.returncode and is_momentary(done.returncode, statuses):
+            return done, "ci_pin_preview: the GitHub call %s failed: %r" % (path, done.stderr.strip())
+        return done, None
+
+    done = mc.try_again(attempt)
+    if isinstance(done, subprocess.TimeoutExpired):
+        raise done
     if done.returncode:
         raise ValueError("the GitHub call %s failed: %s" % (path, done.stderr.strip()))
-    return done.stdout
+    return RESPONSE_HEAD.sub("", done.stdout)
 
 
 def merged_commit(pull):

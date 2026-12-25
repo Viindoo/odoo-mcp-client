@@ -20,6 +20,9 @@ in this checkout, and reports no load error.
 
 The configuration directory, HOME and every cache the child process writes live in a temporary
 directory that is removed at the end; the person's own configuration is never read or changed.
+A command that fetches (adding a marketplace, installing a plugin) and exits non-zero is run again a
+bounded number of times before it counts.
+
 Needs `claude` on PATH. Exit 0 pass, 1 the plugins do not install or load, 2 it could not run,
 3 the pin never showed up in the published marketplace. Stdlib only.
 """
@@ -102,6 +105,18 @@ class Runner:
             return 124, "no answer within %d s" % STEP_TIMEOUT
         return done.returncode, (done.stdout + done.stderr).strip()
 
+    def fetch(self, *args):
+        """run() for a command that fetches: one that exits non-zero is run again, as what it fetches
+        from can refuse for a moment. One that gave no answer within its time limit is not."""
+        def attempt():
+            code, output = self.run(*args)
+            if code in (0, 124):
+                return (code, output), None
+            return (code, output), "install_check: `claude %s` exited %d: %s" % (
+                " ".join(args), code, " ".join(output.split())[-200:])
+
+        return mc.try_again(attempt)
+
 
 def wait_for_pin(names, sha, seconds, read, refresh, sleep=time.sleep, clock=time.monotonic):
     """The catalog `read()` returns once it pins every plugin of `names` to `sha`, else the last one
@@ -160,7 +175,7 @@ def cannot_add(names):
 def add_dependency_marketplaces(runner, names, problems):
     # A machine with no interactive session yet does not know the marketplaces the dependencies live in.
     for name in names:
-        code, output = runner.run("plugin", "marketplace", "add", mc.KNOWN_MARKETPLACES[name])
+        code, output = runner.fetch("plugin", "marketplace", "add", mc.KNOWN_MARKETPLACES[name])
         if code:
             print(output)
             problems.append(("marketplace-add-failed", name, ""))
@@ -192,13 +207,13 @@ def run_in(work, args, claude, plugins, live):
             if code:
                 print(output)
                 problems.append(("validate", plugin["name"], ""))
-        code, output = runner.run("plugin", "marketplace", "add", str(root))
+        code, output = runner.fetch("plugin", "marketplace", "add", str(root))
         if code:
             print(output)
             print("FAIL: marketplace add failed")
             return FAILED
     else:
-        code, output = runner.run("plugin", "marketplace", "add", mc.LIVE_REPOSITORY)
+        code, output = runner.fetch("plugin", "marketplace", "add", mc.LIVE_REPOSITORY)
         if code:
             print(output)
             print("FAIL: marketplace add failed")
@@ -232,7 +247,7 @@ def install_and_judge(runner, plugins, expected, catalog, problems, source):
     marketplace = catalog["name"]
     for plugin in plugins:
         plugin_id = "%s@%s" % (plugin["name"], marketplace)
-        code, output = runner.run("plugin", "install", plugin_id)
+        code, output = runner.fetch("plugin", "install", plugin_id)
         print(output)
         if code:
             problems.append(("install-failed", plugin_id, ""))
