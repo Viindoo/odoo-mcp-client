@@ -6,12 +6,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [8.23.3] - 2026-12-25
+
+### Fixed
+
+- Claude settings: the plugin no longer writes a Bash permission rule for
+  `scripts/lib/resolve_project_dir.sh`, and a session start removes the ones its releases wrote -
+  two for each cached plugin version, twenty on a machine with ten versions cached. Agents
+  resolve the project directory through the `project_dir` tool, so no agent ran the command
+  those rules allowed. A session still running an earlier release writes them again at its own
+  start; the next start of this version removes them.
+- Settings backups: every write keeps its own copy of the file as it was, also when several
+  session-start hooks write in the same second (they shared one copy, and the states in between
+  were lost). A backup is aged from when it was made: a copy an earlier release made of a
+  long-unchanged file was removed before its 30 days.
+- After a settings update the session-start hooks say one thing - start a new session - where
+  two of them said to restart Claude Code.
+- Forward-port: the two passages that ask git-ops for a file list say that the request names the
+  file the list is written to.
+- CI: a job no hosted runner picked up is started again four times at most, five attempts in
+  all, where it was twice, and the macOS test jobs alternate between their two arm64 images on
+  each of them. The run that published 8.23.2 went green on its last attempt.
+- git-toolkit 0.11.12 -> 0.11.13: the result block of `git-operator` allows `findings_file: n/a`,
+  as the blocks of the other two agents do.
+
 ## [8.23.2] - 2026-12-24
 
 ### Fixed
 
 - Session start: the hooks that keep the Claude settings in step with the plugin (state-root
-  permissions, browser permissions, auto-mode entries) finish in under half a second. Each
+  permissions, browser permissions, auto-mode entries) finish in about a second. Each
   started one process per rule, entry or repository, so its cost grew with the cached plugin
   versions and the catalog: with several versions cached the state-root hook ran 26 s against
   its 8 s limit, was cancelled at every session start, and the permission rules and auto-mode
