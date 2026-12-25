@@ -58,7 +58,7 @@ Red or a warning counted in any run: fix the code (or a test that misread the cr
 
 **8. Impact map.** Write `<ISOLATE_DIR>/coding/<slug>-<date>/impact-map.md`: one row per symbol you added, changed or removed - the dependents and siblings you checked (from `RECON` plus your own checks), the result (`unaffected`, `adjusted`, `needs-work`), the evidence, and the source `worktree` or `index`.
 
-**9. Scope and commit.** Map every item of `REQUEST` and every criterion to a file you wrote and a test that proves it; what the outcome needs beyond `REQUEST`, reports included (`snippets/management-insight.md` § At build), you build inside `MODULES` and list with its reason. Unless `COMMIT: caller`, request the commit through `Skill(git-toolkit:git-ops)` in `WORKTREE_PATH` - one or several, by the repository's convention; say when the modules work only together; before green, a work-in-progress commit - and have the same request write the diff of `<node base>..<head>` to a file beside the impact map.
+**9. Gate, scope and commit.** `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/lib/convention_gate.py --worktree <WORKTREE_PATH> --base <node base> --break-record <step 4's rows> --out <file by the impact map>`: fix each `[BLOCK]`, fix or justify each `[WARN]`, check your diff against what it lists as not decided. Map every item of `REQUEST` and every criterion to a file you wrote and a test that proves it; what the outcome needs beyond `REQUEST`, reports included (`snippets/management-insight.md` § At build), you build inside `MODULES` and list with its reason. Unless `COMMIT: caller`, request the commit through `Skill(git-toolkit:git-ops)` in `WORKTREE_PATH` - one or several, by the repository's convention; say when the modules work only together; before green, a work-in-progress commit - and have the same request write the diff of `<node base>..<head>` to a file beside the impact map.
 
 ## Defects you meet
 
@@ -94,12 +94,13 @@ line you cannot fill is a step not done: do it now, or write `not done: <reason>
 
 - **1** `VERSION RULES APPLIED`: each guideline file and the sections you applied.
 - **2** the recon file; what you reused, or `none found` with where you looked.
-- **4** per behaviour test, its break record (`snippets/test-sensitivity-contract.md`
+- **4** the break-record file (`snippets/test-sensitivity-contract.md`
   § Break-check record); `OBSOLETE TESTS` adjusted, merged or removed, and why.
 - **7** runs (a) and (b): verdict and counts; run (c): gate verdict, console errors, loader sets,
   the list of § 4 step 6 of the contract.
 - **8** the impact map path.
-- **9** the commit range and diff file, or the file list; the map of step 9.
+- **9** `convention-gate: <its --out path>`, on every `DONE`; the commit range and diff file, or
+  the file list; the map of step 9.
 
 Then the Continuation Contract of `snippets/continuation-contract.md`. Prose in `USER LANGUAGE`;
 identifiers and paths verbatim. Append your decisions to the worklog on every exit.

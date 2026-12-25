@@ -1,0 +1,60 @@
+== library_loan/models/loan.py
+  class Loan(models.Model):
+      def _close(self):
+!         self.sudo().write({'closed': True})
+!         shelf = self.env['library.shelf'].sudo()
+          # sudo: the borrower may not read the shelf register
+          rack = self.env['library.rack'].sudo()
+!         rack = self.env['library.rack'].sudo().search([])
+          owner = self.sudo().owner_id  # sudo: only the owner id is read
+          name = self.sudo().name  # noqa: E501 - the borrower sees only the name
+          # sudo: the fee is booked for members without accounting rights
+          # and the amount is computed above from their own loan
+          self.env['library.fee'].sudo().create({'loan_id': self.id})
+          self.env['library.log'].sudo().create({
+              # sudo: the log is closed to members
+              'loan_id': self.id,
+          })
+          record = self.sudo(False)
+          record = self.sudo(flag=False)
+!         total = sum(line.sudo().price for line in self.line_ids)
+          # noqa: E501
+!         self.env['library.tag'].sudo().search([])
+          # ---- the member count
+!         self.env['library.member'].sudo().search([])
+          # sudo: only the member count is read
+
+!         self.env['library.member'].sudo().search_count([])
+
+      def _read_as(self, user):
+          loans = self.sudo(user)
+          loans = self.with_user(user).sudo(self.env.su)
+!         loans = self.sudo(True)
+!         loans = self.sudo(SUPERUSER_ID)
+          # sudo: the member may not read the shelf register ------
+          return self.sudo().shelf_id
+
+      def _read_as_superuser(self):
+          """Read with sudo(): the member never sees the shelf."""
+!         return self.sudo().shelf_id
+== library_loan/tests/test_loan.py
+  class TestLoan(TransactionCase):
+      def test_close(self):
+          self.loan.sudo().action_close()
+== library_loan/tests/common.py
+  def close(loan):
+      loan.sudo().action_close()
+== test_library/models/shelf.py
+  class Shelf(models.Model):
+      def _name_of(self):
+          return self.sudo().name
+== library_loan/controllers/test_connection.py
+  class TestConnection(http.Controller):
+      def ping(self):
+!         return request.env['library.loan'].sudo().search_count([])
+== library_loan/test_helpers.py
+  def close(loan):
+      loan.sudo().action_close()
+== library_loan/tours/loan_tour.py
+  def close(loan):
+      loan.sudo().action_close()

@@ -62,5 +62,5 @@ it needs and never relies on demo data.
 
 A test creates or reads records only from its module and that module's upstream closure, through
 the same calls a user path makes (create, confirm, post, pay): no direct writes to state or
-computed fields, no `raise` to simulate a failure. Full rule set: the two test contracts named
+computed fields. Full rule set: the two test contracts named
 at the top of this file.

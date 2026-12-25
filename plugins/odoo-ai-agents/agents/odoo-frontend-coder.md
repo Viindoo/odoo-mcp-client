@@ -88,6 +88,10 @@ informational here: the plan's pre-PR gate runs lint once over the whole change.
 needs a running server belongs to `odoo-coder`'s whole-node verification
 (`${CLAUDE_PLUGIN_ROOT}/snippets/test-execution-handoff.md`).
 
+**7. Convention gate.**
+`python3 ${CLAUDE_PLUGIN_ROOT}/scripts/lib/convention_gate.py --worktree <WORKTREE_PATH> --paths <the files you wrote> --out <ISOLATE_DIR>/convention-gate-frontend.json`:
+fix each `[BLOCK]`, fix or justify each `[WARN]`, check your files against what it lists as not decided.
+
 ## Never
 
 Author or edit a test (`tests/`, `static/tests/`, `static/tours/`): a test your change makes
@@ -99,7 +103,7 @@ and `ISOLATE_DIR`.
 ## Return
 
 First line `DONE`, `BLOCKED` or `NEEDS_CONTEXT`. Then: a `### Wrote <path>` line per file; the
-descriptor change; `VERSION RULES APPLIED`; the gate verdict; one
+descriptor change; `VERSION RULES APPLIED`; the gate verdict; `convention-gate: <its --out path>`; one
 `BEHAVIOR: <the user-visible rule the code now implements>` line per changed behaviour;
 `OBSOLETE TESTS: <ids and why | none>`; what you reused, or `none found` with where you looked;
 the `grounded:` label line; the Continuation Contract of `${CLAUDE_PLUGIN_ROOT}/snippets/continuation-contract.md`. Prose in

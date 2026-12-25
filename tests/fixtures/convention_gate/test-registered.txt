@@ -1,0 +1,23 @@
+== library_fee/__init__.py
+! from . import tests
+  from . import models
+== library_loan/__init__.py
+! from . import models, tests
+== library_rack/__init__.py
+! from .tests import common
+  from . import models
+== library_loan/tests/__init__.py
+  from . import common
+  from . import test_listed
+== library_loan/tests/common.py
+  VALUE = 1
+== library_loan/tests/test_listed.py
+  VALUE = 1
+== library_loan/tests/test_forgotten.py
+! VALUE = 1
+== library_fee/tests/__init__.py
+  # from . import test_commented_out
+== library_fee/tests/test_commented_out.py
+! VALUE = 1
+== library_shelf/tests/test_partial_diff.py
+  VALUE = 1

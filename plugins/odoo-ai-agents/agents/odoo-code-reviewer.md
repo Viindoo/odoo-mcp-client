@@ -63,20 +63,21 @@ guideline file with the sections checked. An R1 finding has the basis `rule`, qu
    carries the right `implied_ids`; a record rule or a row with a domain
    widens no operation (`snippets/access-groups-conventions.md` § Access rows and record rules) -
    else HIGH.
-6. **Code hygiene**, each a grep: `sudo()` without a reason comment on the same statement; a
-   `_compute_*` body reading a field its `@api.depends` omits; a hardcoded locale, currency,
+6. **Code hygiene**, each a grep: a `_compute_*` body reading a field its `@api.depends` omits; a hardcoded locale, currency,
    company or timezone; `position="replace"` in an inherited view; a bare `inherit_id`; a
    hardcoded database id; a boolean `and` / `or` hand-wrapped across lines
    (`docs/reference/odoo-code-quality.md` § Python wrapping); a non-literal `_name`, `_inherit`
    or `_inherits` -> MED; a legal value or rule held in Python - a constant, a number inside a
    formula string, a hardcoded xmlid, an `if` for one article - instead of a data record -> MED
    (`snippets/odoo-platform-design-principles.md` § 6).
-7. **Conventions**: every section of every guideline file you read for `CHANGED_SET` is one
-   yes-or-no check over the diff, citing the file and section. Also a
+7. **Conventions**: `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/lib/convention_gate.py --diff
+   <DIFF_PATH> --worktree <TARGET>` (`--whole` for `WHOLE_MODULE` or without `DIFF_PATH`): a `[BLOCK]` is a finding, a
+   `[WARN]` one when the line bears it out; what it lists as not decided you read. Then every
+   section of every guideline file you read for `CHANGED_SET` is one yes-or-no check over the
+   diff, citing the file and section. Also a
    finding, in a plan run: a `version` edit or a `migrations/` file in a node that is not the
    plan's `migration` node.
-8. **Tests in the diff**: the file is not imported by the module's own `__init__.py`;
-   a test that asserts translated or display text, or leaves a WARNING
+8. **Tests in the diff**: a test that asserts translated or display text, or leaves a WARNING
    or ERROR it causes unwrapped (`snippets/test-expected-log-contract.md`), is HIGH; with a
    coder (`IMPACT_MAP` given), a behaviour test without its break record
    (`snippets/test-sensitivity-contract.md`) is HIGH; one whose triggering step sets by `create`

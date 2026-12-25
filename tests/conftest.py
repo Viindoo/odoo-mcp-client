@@ -517,6 +517,8 @@ SERIAL_TESTS = (
     "tests/test_enforce_teardown.py::test_a_host_without_tac_reads_a_long_transcript_from_its_end_like_one_with_it",
     "tests/test_enforce_teardown.py::test_a_live_lease_is_blocked_in_time_after_hundreds_of_allocator_calls",
     "tests/test_job_wait_hook.py::test_a_long_transcript_that_holds_a_collected_job_is_cleared_well_inside_the_timeout",
+    # The script a hook runs inside its timeout, on a large change.
+    "tests/test_convention_gate.py::test_a_diff_of_twenty_thousand_added_lines_finishes_in_seconds",
     # Port and row timing of the two-phase release; failed once each under five-way load.
     "tests/test_allocator_release_two_phase.py::*",
     "tests/test_report_terminal_status.py::*",

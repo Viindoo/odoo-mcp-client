@@ -1,0 +1,12 @@
+== library_loan/tests/test_loan.py
+  class TestLoan(TransactionCase):
+!     # self.assertEqual(loan.fee, 3.0)
+!     #     loan.action_close()
+!     # fee = loan._compute_fee()
+!     # from odoo import fields
+!     # if loan.is_late():
+      # codes                                (main, origin)
+      # codes (main, origin)
+      # the fee (in company currency) is rounded once
+      # see action_close() for the state change
+      # Note: overdue loans keep their fee

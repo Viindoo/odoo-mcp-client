@@ -1,0 +1,32 @@
+== library_loan/tests/test_loan.py
+  class TestLoan(TransactionCase):
+      def setUpClass(cls):
+!         cls.member = cls.env['res.users'].create({'name': 'M', 'login': 'm'})
+!         cls.clerk = cls.env['res.users'].sudo().create({'name': 'C', 'login': 'c'})
+!         cls.guest = cls.env["res.users"].with_context(no_reset_password=True).create({'login': 'g'})
+!         more = cls.env['res.users'].create([{'login': 'u%d' % i} for i in range(3)])
+          cls.other = new_test_user(cls.env, login='other', groups='base.group_user')
+          found = cls.env['res.users'].search([('login', '=', 'm')])
+          partner = cls.env['res.partner'].create({'name': 'res.users'})
+          loan = cls.env['library.loan'].create({'user_id': cls.env['res.users'].search([], limit=1).id})
+          loan = cls.env['library.loan'].create({})  # never env['res.users'].create({})
+          # cls.env['res.users'].create({})
+          # the rights a new user gets by default are the subject
+          user = cls.env['res.users'].create({'name': 'N', 'login': 'n'})
+          user = cls.env['res.users'].create({  # the default rights are the subject
+              'login': 'n',
+          })
+
+  class Shelf(models.Model):
+      _name = 'test.shelf'
+
+      def _make_member(self):
+          return self.env['res.users'].create({'login': self.name})
+== library_loan/models/loan.py
+  class Loan(models.Model):
+      def _make_member(self):
+          return self.env['res.users'].create({'login': self.name})
+== test_library/models/test_shelf.py
+  class Shelf(models.Model):
+      def _make_member(self):
+          return self.env['res.users'].create({'login': self.name})

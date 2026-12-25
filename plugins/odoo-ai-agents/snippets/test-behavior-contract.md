@@ -1,7 +1,7 @@
 # Test-Behavior Contract (protect the business outcome, drive the real workflow)
 
-Short rules, each with an example. Where a case falls outside them, keep their intent: the test
-must fail when the business rule breaks and keep passing through every correct change.
+Where a case falls outside these rules, keep their intent: the test fails when the business
+rule breaks and keeps passing through every correct change.
 
 ## Existing tests first: reuse, merge, remove
 
@@ -15,11 +15,9 @@ change: one with no assertion on what the module decides (`assertTrue(True)`), o
 another's scenario (keep one), one that only freezes the present or asserts display text (below).
 A test that guards a rule of its own stays, even when a new test reaches that rule on its way;
 one you suspect but cannot show is reported, not removed. Name each test removed or merged with
-its reason: this is cleanup, not loosening.
+its reason.
 
 ## What a test costs
-
-The suite runs on every change, so arrange data is paid for on every run.
 
 - **Shared records are built once per class**, in the class-level setup the series gives
   (`skills/_shared/coding_guidelines/<version>/tests.md` § Python test classes). Each test runs in
@@ -37,9 +35,9 @@ The suite runs on every change, so arrange data is paid for on every run.
 Assert observable business results: the return value, the resulting state, the records produced,
 the exception TYPE. Never assert the HOW - private calls, call counts, intermediate variables, SQL,
 the ORM cache. Example: assert `order.state == 'sale'` after confirming, not that
-`_compute_over_cap` was called once. A test never asserts what core guarantees (the ORM, access rules, view rendering,
-cascades, widgets): it pins what the module's own code decides - its guards, rules, computes,
-messages and exits. Two sharp tests judge a suite before a rewrite: rename a private method, and
+`_compute_over_cap` was called once. A test never asserts what core guarantees (the ORM, access
+rules, view rendering, cascades, widgets) or what a core flow or setting already delivers: it
+pins what the module's own code decides - its guards, rules, computes and exits. Two sharp tests judge a suite before a rewrite: rename a private method, and
 refactor with the same result; a test that goes red pins the how and is deleted, not repaired.
 A legal value or rule (`odoo-platform-design-principles.md` § 6) is tested by changing its record
 or setting and asserting that the result follows - raise the ceiling record, the computed
@@ -47,9 +45,9 @@ allowance follows - never by asserting the value it holds.
 
 A test double sits below the layer that holds the defect, so the code under test still runs: a
 double that wraps the defective code passes whatever the code does. A stand-in for an object many
-layers probe (the HTTP request, the session) answers only what it was given - a bare class whose
-other attributes raise, a real mapping for the session - never a `Mock`, whose truthy answer to
-every attribute steers production code into branches it never takes.
+layers probe (the HTTP request, the session) answers only what it was given - a bare class
+holding those attributes and no other, a real mapping for the session - never a `Mock`, whose
+truthy answer to every attribute steers production code into branches it never takes.
 
 ## Drive the real workflow
 
@@ -67,8 +65,8 @@ row inside the test, never with a weaker user who is stopped earlier by another 
 
 A test creates its users with the series' test-user helper (`new_test_user`, or
 `mail_new_test_user` in a module that depends on `mail`), groups given by xml id, so the user
-holds exactly the groups named; `res.users` is created directly only in a test of the rights a
-new user gets by default.
+holds exactly the groups named; `res.users` is created directly only in a test of user creation
+itself (the rights a new user gets, who may create one), with a comment naming that case.
 
 A tour of a backend screen starts at the web client home of the series and reaches the screen
 the way a user does - the app, the menu, the record - never through an action or record address;
@@ -79,12 +77,31 @@ A module that ships groups, access rows or record rules has ONE access test per 
 group - what the group may and may not do, record rules and multi-company included; extend the
 existing one, never add a second.
 
-## Test code is not product text
+## Test code is not product code
 
-Test code - Python, JS, a tour - never passes its own strings through a translation function
-(`_`, `_lt`, `env._`, `_t`): they would enter the module's translation catalog and make the
-result depend on the language. Where a lint wants a translated message in an exception a test
-raises, pass a constant.
+- **No translation call** (`_`, `_lt`, `env._`, `_t`) in a Python test, a JS test or a test
+  tour: write the literal string. Kept: a test whose subject is the translation mechanism; a model a
+  test module declares.
+- **No `raise` in a Python test.** Fail with `self.fail` or an assertion, skip with
+  `self.skipTest`, make a stand-in fail through the mock's `side_effect` (an exception or a list
+  of answers), roll back on purpose by closing the savepoint with a rollback where the series
+  has that call (without it, that `raise` is kept). Kept: a `side_effect` function that decides
+  from its arguments whether to fail (it raises what the real thing raises, with a constant
+  message); a skip in the class-level setup; a model a test module declares; a block the test
+  enters to assert how the code under test handles the exception raised in it.
+- **No cache reset.** A test never clears or invalidates a cache of the ORM, the environment or
+  the registry, whatever the series names the call: a user cannot, and what the ORM wrote it
+  reads back. Read the value directly after the code under test; the request helpers, `Form`
+  and `assertRaises` of the series reset what a request would (the series' `odoo.tests`
+  shows which). A right is checked by the access-check call, a search or `assertRaises`, never
+  by an attribute another user already read; a value computed by a query is read once, after
+  the change. Kept: after the test changed the database outside
+  the ORM (its own SQL, a hook script, another cursor); a query-count measurement; a test whose
+  subject is a cache. A value stale for any other reason is a product defect: report it.
+
+A kept case carries a comment naming it, on the statement or on the comment lines directly
+above it. The three bind the lines a change adds; a test an upgrade or a port carries keeps its
+own until its code changes. In review each is MED.
 
 ## A module that only serves tests
 
@@ -129,13 +146,14 @@ of the test's own transaction: a test cannot tell a commit that escaped from one
 it. Do not write that assertion; prove the claim by listing every `cr.commit()` call in the source
 and say in the report that it is proof by enumeration.
 
-## Never assert TRANSLATED or DISPLAY text (HARD RULE)
+## Never assert TRANSLATED or DISPLAY text
 
 Labels, `string=`, `help=`, `placeholder`, selection labels, exception message prose, menu /
 action / report / group names, a rendered UI string and every `.po` `msgstr` are improved by
 people who never see the test suite, so a test pinned to that wording (`str(e) == "..."`,
-`assertRaisesRegex` over prose, a translation count or coverage) fails on an improvement. Never
-author one, and reject it on review.
+`assertRaisesRegex` over prose, a translation count or coverage) fails on an improvement. A test
+asserts no word the product's author wrote. It may assert that a message contains a value the
+test chose or read from a record or a fake: a name, a code, a number, a sentinel, a payload.
 
 Assert the stable thing underneath:
 
@@ -150,9 +168,8 @@ Assert the stable thing underneath:
 The i18n MECHANISM stays assertable: a message wrapped in `_()`, a `msgstr` keeping its `msgid`'s
 placeholders, a record resolving under a given `lang` context.
 
-**A text LOCATOR is not a text ASSERTION.** A tour may click an element by its visible label when no
-stable handle exists; prefer a `data-*` or technical selector, and never make the locator the thing
-under test.
+A tour may click an element by its visible label when no stable handle exists; prefer a
+`data-*` or technical selector, and never make the locator the thing under test.
 
 Deleting an existing assertion of this kind is cleanup, not loosening - say which one went and why.
 RELAXING it to keep it green (widening a regex, a case-insensitive compare, a substring) stays

@@ -435,25 +435,29 @@ def test_hooks_json_registers_the_gate_and_its_matcher_reaches_bash():
 
 
 def _registered_denies():
-    return sorted({
-        Path(h["command"].split()[-1].strip('"')).name
-        for g in _pretooluse_groups() for h in g.get("hooks", [])
-        if "block-" in h.get("command", "")
-    })
+    """The registered PreToolUse scripts that can answer `permissionDecision: deny`, read from the
+    scripts themselves so that a deny is counted whatever its file is called."""
+    names = {Path(h["command"].split()[-1].strip('"')).name
+             for g in _pretooluse_groups() for h in g.get("hooks", [])}
+    return sorted(
+        name for name in names
+        if re.search(r'permissionDecision\s*[:=]\s*"deny"',
+                     (HOOKS_JSON.parent / name).read_text(encoding="utf-8")))
 
 
-def test_the_registered_pretooluse_hard_denies_are_exactly_the_four_block_scripts():
+def test_the_registered_pretooluse_hard_denies_are_exactly_these_five_scripts():
     assert _registered_denies() == [
         "block-capture-outside-state-root.sh",
         "block-handback-with-live-lease.sh",
         "block-spawner-code-write.sh",
         "block-unowned-lease-mutation.sh",
+        "enforce-convention-gate.sh",
     ]
 
 
 def test_only_the_command_parsing_denies_source_the_shared_command_segmenter():
-    """The segmenter parses a Bash command; the handback gate parses a report and the capture gate a
-    tool's arguments, so they must not depend on it. The set is read from the scripts."""
+    """The segmenter parses a Bash command; the two handback gates parse a report and the capture
+    gate a tool's arguments, so they must not depend on it. The set is read from the scripts."""
     hooks_dir = HOOKS_JSON.parent
     segmenters = [d for d in _registered_denies()
                   if "command-segments.sh" in (hooks_dir / d).read_text(encoding="utf-8")]

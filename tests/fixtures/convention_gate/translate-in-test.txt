@@ -1,0 +1,61 @@
+== library_loan/tests/test_loan.py
+  class TestLoan(TransactionCase):
+      def test_refusal(self):
+!         label = self.env._('Continue')
+!         raise UserError(_('The loan cannot be closed.'))
+!         raise UserError(self.env._('Unavailable'))
+!         message = _lt("Late")
+!         label = self.loan.with_user(self.member).env._('Overdue')
+!         raise UserError(self.env._(
+              'The shelf is closed.'))
+          raise UserError(PROVIDER_REFUSAL)
+          value = self.env.ref('base.main_company')
+          found = loans.filtered(lambda _l: _l.late)
+          other = my_('text')
+          # the message in the member's language is the subject
+          self.assertEqual(records.env._('Overdue'), 'En retard')
+          self.assertEqual(
+              records.env._('Overdue'),  # the translation is the subject
+              'En retard')
+          for _ in range(3):
+              loans.action_close()
+
+  class ShelfMixin(models.AbstractModel):
+      _name = 'test.shelf.mixin'
+
+      def _refuse(self):
+          raise UserError(self.env._('The shelf is closed.'))
+== library_loan/static/tests/loan_board.test.js
+  test("the board shows its count", () => {
+!     const label = _t("2 loans");
+      expect(queryAllTexts(".o_count")).toEqual(["2"]);
+      const other = format_t("x");
+      // _t("commented")
+      /* the board calls _t("2 loans") itself */
+      setCellContent(model, "A1", `=_t("example")`);
+      setCellContent(model, "A1", '=_t("example")');
+!     const title = `${_t("2 loans")} of ${member.name}`;
+      // the loaded terms are the subject
+      expect(_t("Hello").toString()).toBe("Bonjour");
+      // the loaded terms are the subject
+      expect(
+          _t("Hello").toString()
+      ).toBe("Bonjour");
+  });
+== library_loan/static/tests/loan_terms.test.js
+  test("a term of the module wins over the shared one", () => {
+      patchTranslations({ library_loan: { "1 loan": "one loan" } });
+      expect(String(_t("1 loan"))).toBe("one loan");
+  });
+== library_loan/models/loan.py
+  class Loan(models.Model):
+      def _refuse(self):
+          raise UserError(_('The loan is closed.'))
+== test_library/models/test_shelf.py
+  class ShelfRules(object):
+      def _selection_state(self):
+          return [('open', self.env._('Open'))]
+== library_loan/controllers/test_endpoint.py
+  class TestEndpoint(http.Controller):
+      def ping(self):
+          return _('The connection works.')

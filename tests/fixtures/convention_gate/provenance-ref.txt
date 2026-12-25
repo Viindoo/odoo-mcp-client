@@ -1,0 +1,37 @@
+== library_loan/models/loan.py
+  class Loan(models.Model):
+!     # late fee rounding (ticket #48213)
+!     # see pull request 512 for the reason
+!     # rounded once, bug #48213
+!     # the member pays once (PR #51877)
+      colour = '#48213'
+      def _fee(self):
+!         """Issue #51877: return the fee."""
+          # close a ticket 30 days after the last answer of the member
+          # a task 15 minutes long still counts as half an hour
+          # the gift line is added by Sale Loyalty after the recompute
+          # taxes changed by Fiscal Position mapping keep their sequence
+          # invoice created on 2024-01-31 falls due on the last day of February
+          # loans created in 2024-05 belong to the second quarter
+          # loan names look like S00012, invoice names like #10023
+          # the print tool drops the last row: https://github.com/example/print/issues/2083
+          """Return the fee.
+
+          Visitor #<id> is the label of a guest.
+          """
+          return 0.0  # colour #000000 is the default, #fff on dark
+          # rule #2 of the lending policy
+          # card number 4111 is the test card
+          # a known issue 17.0 shares with the older series
+== library_loan/views/loan_views.xml
+  <odoo>
+!     <!-- ticket #48213: the member sees the fee -->
+      <!-- the third ticket of a member is free -->
+  </odoo>
+== library_loan/static/src/loan.scss
+  // #0008 is the half-transparent shadow of the board
+  /* the overlay keeps the #1118 of the web client */
+== library_loan/static/src/loan.js
+  const name = label.replace(/\/*$/g, "");
+  const reference = "ticket #48213";
+!     // the board shows the fee, ticket #48213
