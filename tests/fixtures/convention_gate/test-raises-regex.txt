@@ -1,0 +1,24 @@
+== library_loan/tests/test_loan.py
+  class TestLoan(TransactionCase):
+      def test_refusals(self):
+!         with self.assertRaisesRegex(UserError, 'cannot be closed twice'):
+              self.loan.action_close()
+!         with self.assertRaisesRegexp(ValidationError, "needs a due date"):
+              self.loan.write({'due': False})
+!         with self.assertRaisesRegex(
+                  UserError,
+                  'is not allowed for this member',
+          ):
+              self.loan.action_lend()
+!         self.assertRaisesRegex(UserError, 'no copy is left', self.loan.action_lend)
+          with self.assertRaises(UserError):
+              self.loan.action_close()
+          with self.assertRaisesRegex(UserError, 'ZZT'):
+              self.loan.action_close()
+          with self.assertRaisesRegex(UserError, self.loan.name):
+              self.loan.action_close()
+          with self.assertRaisesRegex(UserError, 'refused by the fake shelf'):
+              self.loan.action_reserve()
+
+      def _fake_reserve(self):
+          raise UserError('refused by the fake shelf')

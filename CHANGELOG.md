@@ -33,6 +33,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   expects to add, by purpose, and records what it searched. An expected value is changed only by
   its author, on a platform source, the prior series' source or a baseline run; the change is
   listed and written back to the SRS. Oracle readiness leaves a file.
+- Written conventions are checked by a script at the hand-back, not left to memory.
+  `scripts/lib/convention_gate.py` reads the lines a change adds and blocks on the rules whose
+  hits on real changes were measured true at least 95 times in 100 (a `sudo()` in production
+  code without its reason, a ticket number in a comment, a banner or separator comment, a test
+  user created without the test-user helper) and warns on the exact shapes measured on too few
+  cases (history wording from a closed list, commented-out code, an unregistered test file, a
+  translation call in a test, a break record that breaks a test file or shows no failure, and
+  others). `odoo-coder`, `odoo-frontend-coder` and `odoo-test-writer` run it before they return,
+  and a hook runs it again on their hand-back: a `DONE` report whose work still has a blocking
+  hit is refused once with the lines to fix. The mechanical review pass and the closing pass of
+  a fix round run the same script; what a pattern cannot decide is listed by the script for the
+  reader. The rules that reviewers and orchestrators read two ways are rewritten where they
+  live: where the reason of a `sudo()` or a `cr.commit()` may stand, what a test may assert
+  about a message, which "before" wording is history and which is a record's state, and what
+  counts as a requirement label. The break record of a test has one fixed row shape, in a file.
+- Three rules for test code, stated in `snippets/test-behavior-contract.md` § Test code is not
+  product code and checked by the same script: a Python test contains no `raise` (it fails by an
+  assertion, skips by the framework's skip, and makes a stand-in fail through the mock's own
+  mechanism), test code calls no translation function, and a test never clears or invalidates a
+  cache - a user cannot, and the framework's request helpers, `Form` and `assertRaises` already
+  reset what a request would. Each rule names the cases the measurement showed it must keep
+  (a stand-in that decides by its arguments, a class-level skip, a test's own SQL, a query-count
+  measurement, a cache as the subject); a kept case carries a comment naming it, and the rules
+  bind the lines a change adds.
 
 ## [8.23.4] - 2026-12-25
 

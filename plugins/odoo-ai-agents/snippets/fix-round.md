@@ -70,7 +70,8 @@ deliver with them, or redesign through `odoo-solution-design`. An unattended run
 that list in the PR body and finishes the rest of the plan; with an open cause of security, data
 loss or an effect that cannot be taken back it ends `BLOCKED`.
 
-With no cause open, the node's coder fixes the debt list in one pass and returns an item the source refutes
+With no cause open, the node's coder fixes the debt list in one pass, with every `[BLOCK]` of
+`${CLAUDE_PLUGIN_ROOT}/scripts/lib/convention_gate.py` on the whole diff, and returns an item the source refutes
 instead of fixing it. The same runs close the pass and R2 reads its diff once: an item that
 breaks what worked is reverted, the runs repeat once, and it stays on the list. A run still red
 is an open cause of the hand-over. No round follows.

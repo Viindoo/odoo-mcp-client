@@ -1,0 +1,22 @@
+== library_loan/models/loan.py
+  class Loan(models.Model):
+!     # AC-12: the fee is rounded once
+!     # BR-3 keeps the oldest loan
+!     # R2-01 - late members cannot reserve
+!     """AC-U2-4 / U2-6 - the sixth copy gets the next number."""
+!     # S3.4 positive control
+!     # as ruled in decision 21
+      # 10,000 in period N-1 and 2,000 in period N
+      # the statutory form TT99 asks for this column
+      # noqa: BLE001 - last resort guard
+      # paper size A4, ISO-8859-1, UTF-8
+      code = 'AC-12'
+== library_loan/demo/loan_demo.xml
+  <odoo>
+      <!-- SC-10: a loan returned late -->
+      <record id="loan_sc10_demo" model="library.loan"/>
+      <!-- SC-04: a loan of two books -->
+      <record id="loan_sc_4_demo" model="library.loan"/>
+!     <!-- SC-1: a loan nobody returned -->
+!     <!-- SC-11: a loan of a lost book -->
+  </odoo>

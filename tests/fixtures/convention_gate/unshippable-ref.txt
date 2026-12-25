@@ -1,0 +1,14 @@
+== library_loan/models/loan.py
+  class Loan(models.Model):
+!     # see design § 4 for the rounding
+!     # copied from /home/user/project/notes
+!     # the cases are listed in review.md
+!     # rounding rule from the SRS
+!     # see the README for the rounding
+      # the report is written to summary.md by this script
+      path = os.path.join(root, 'home', 'data')
+      # the /home route of the website keeps its own layout
+      url = '/web/home'
+      # the design of the card is the member's choice
+      def _fee(self):
+          """Read the ``.md`` files of the catalogue."""

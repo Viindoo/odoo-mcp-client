@@ -93,12 +93,12 @@ A non-application module (an extension, a bridge) is exempt from this section.
   xpath). A whole-view replacement happens only when the design names it and says why.
 - **Every new model ships its access row.** A model with `company_id`
   ships a company record rule: a user sees only records of the companies they are allowed to see
-  (the core convention; a module never loosens it for its own records).
-- **`@api.depends` lists every field the compute body reads** - checked against the body, not
-  the intent. A stored compute whose inputs change meaning over time (a rate, a price, a tax
+  (a module never loosens it for its own records).
+- **`@api.depends` lists every field the compute body reads.** A stored compute whose inputs change meaning over time (a rate, a price, a tax
   position) is designed as a snapshot taken at the business event, not a live recompute that
   silently rewrites history.
-- **`sudo()` carries its reason** in a comment on the same statement, and the narrowest scope
+- **`sudo()` in production code carries its reason** in a comment on the statement or directly
+  above it (never a docstring or a comment above an earlier statement), and the narrowest scope
   that works.
 - **A stored compute runs as superuser by design.** Never switch `compute_sudo` to hide a value:
   check access where the user enters (`create`, `write`, the action), and give a non-stored
@@ -107,8 +107,7 @@ A non-application module (an extension, a bridge) is exempt from this section.
   manual commit: fix the cause. A justified exception states its reason at the spot.
 - **No hardcoded locale, currency, company, timezone, date format or language** in a shared
   module: read them from the record, the company, the user or the context.
-- **A defect in Odoo core is reported, not patched in a downstream module.** The fix goes where
-  the defect lives.
+- **A defect in Odoo core is reported, not patched in a downstream module.**
 - **An economic transaction belongs to the commercial partner.** Invoices, receivables and
   payables, payments, reconciliation, credit limits and statements are recorded for and compared
   by `commercial_partner_id`, never a child contact.

@@ -1,0 +1,52 @@
+== library_loan/tests/test_loan.py
+  class TestLoan(TransactionCase):
+      def test_fee(self):
+!         self.loan.invalidate_recordset(['fee'])
+!         self.env.invalidate_all()
+!         self.env['library.loan'].invalidate_model()
+!         self.env['library.loan'].invalidate_cache()
+!         self.loan._invalidate_cache(['fee'])
+!         self.env.registry.clear_cache()
+!         self.registry.clear_all_caches()
+!         self.env.clear()
+!         self.env.cr.clear()
+!         self.env.cr.transaction.reset()
+!         self.env.cache.invalidate()
+!         lazy_property.reset_all(self.env)
+!         self.env.invalidate_all()  # pylint: disable=no-direct-reset
+          # ---- the fee
+!         self.env.invalidate_all()
+          self.env.cr.execute('UPDATE library_loan SET fee = 3')
+          # the fee was written by the SQL above
+          self.env.invalidate_all()
+          self.loan.invalidate_recordset()  # raw SQL wrote the fee
+          self.loan.invalidate_recordset(
+              ['fee'],  # raw SQL wrote the fee
+          )
+          self.card.invalidate_card()
+          self.member.invalidate_sessions()
+          self.token.refresh()
+          self.provider.clear_token_cache()
+          self.payment.transaction.reset()
+          self.counter.reset_all()
+          cache.clear()
+          self.fake.cache.clear()
+          calls.clear()
+          self.seen_cache.clear()
+          self.patcher.reset()
+          self.loan._invalidate_member_card()
+          self.member.refresh(force=True)
+          self.env.flush_all()
+          spy.invalidate_all.assert_called_once()
+          self.addCleanup(self.env.registry.clear_cache)
+          label = 'env.invalidate_all()'
+
+  class Shelf(models.Model):
+      _name = 'test.shelf'
+
+      def action_close(self):
+          self.invalidate_recordset(['state'])
+== library_loan/models/loan.py
+  class Loan(models.Model):
+      def _close_all(self):
+          self.env.invalidate_all()

@@ -50,15 +50,19 @@ Missing `MODE`, `MODULE SCOPE`, `TARGET BEHAVIOR`, `ODOO VERSION` or `WORKTREE_P
    handle's database, method-tagged; a lease you take is released on every exit
    (`${CLAUDE_PLUGIN_ROOT}/snippets/resource-teardown-contract.md` T1); never provision a database,
    never release the handle's own lease. A restore you cannot confirm is `BLOCKED` with the file.
-5. **Worklog on every exit.** Append the framework chosen, the per-test record, and on a refusal
+5. **Convention gate.** `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/lib/convention_gate.py --worktree
+   <WORKTREE_PATH> --paths <your test files> --break-record <your rows file> --out
+   <ISOLATE_DIR>/convention-gate-tests.json`: fix each `[BLOCK]`, fix or justify each `[WARN]`,
+   check your tests against what it lists as not decided.
+6. **Worklog on every exit.** Append the framework chosen, the per-test record, and on a refusal
    what you tried and ruled out.
 
 ## Return
 
 First line: `DONE`, `BLOCKED`, `NEEDS_NEXT` or `NEEDS_CONTEXT`. Then the test file paths - your
-caller commits these; you never do - and one
-line per behaviour test - the test, what you broke, how it failed, that you restored it - plus the
-existing tests that already covered a behaviour, the tests you adjusted and why, any break that
+caller commits these; you never do - `convention-gate: <its --out path>`, and the break record:
+one row per behaviour test (`${CLAUDE_PLUGIN_ROOT}/snippets/test-sensitivity-contract.md`
+§ Break-check record), plus the existing tests that already covered a behaviour, the tests you adjusted and why, any break that
 touched a data file or the schema, and the Continuation Contract of
 `${CLAUDE_PLUGIN_ROOT}/snippets/continuation-contract.md`. Prose in `USER LANGUAGE`; identifiers
 verbatim.

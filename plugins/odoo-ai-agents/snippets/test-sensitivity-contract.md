@@ -5,7 +5,7 @@
 The node's coder writes its tests through `odoo-test-writing`: before the code when an acceptance
 criterion carries a comparable expected value (the first red run proves the test can fail), after
 the code for a behaviour discovered while coding. Every expected value comes from the REQUEST or
-the SRS acceptance criteria, never from the code. Nothing is committed between the code and the
+the SRS criteria, never from the code. Nothing is committed between the code and the
 test leg.
 
 While the test-writer works it breaks production code on purpose, so nobody else builds, edits or
@@ -33,8 +33,8 @@ that method and place the test in the module that owns the flow
 
 ## The break-check
 
-A test earns its place only if it FAILS when the business rule it guards is deliberately broken.
-Prove it for real, e.g. for "a customer reference already used by another order is refused":
+A test earns its place only if it FAILS when the business rule it guards is deliberately broken,
+e.g. for "a customer reference already used by another order is refused":
 
 1. Run the test on the unbroken code: it passes. A test red on correct code is wrong - fix it first.
 2. Keep a copy of each production file before you edit it, under `<ISOLATE_DIR>`, never the system temp dir.
@@ -56,8 +56,7 @@ or on the integration worktree only while no agent writes to it; its brief recor
 clean status. A test red only in a combined run and green alone, or a gate failing in a file being
 edited in parallel: look for the concurrent edit in that window before calling a debugger.
 
-**Restore is your own duty.** Never leave production code broken on any path, an early stop
-included. If you cannot restore a file, return `BLOCKED` naming it.
+**Restore is yours.** Never leave production code broken on any path, an early stop included. If you cannot restore a file, return `BLOCKED` naming it.
 
 **Instance.** Run through `Skill(odoo-instance)` inline on the forwarded `INSTANCE_HANDLE`
 (`${CLAUDE_PLUGIN_ROOT}/snippets/instance-handle-contract.md` § Test build on a forwarded handle);
@@ -93,13 +92,14 @@ reference; a policy flag ("a 20% discount sets no flag") by setting the flag at 
 
 ## Break-check record
 
-Report briefly, one free-form line per behavior test: the test, what you broke, how it failed, that
-you restored it. For example:
+One row per behavior test, in a file beside your report that the convention gate reads:
+the test, the production line you broke, how the test failed, that you restored it.
 
-    test_duplicate_client_ref_refused - broke models/sale_order.py:42 (duplicate check skipped) - failed: ValidationError not raised - restored, hash matches
+    test_duplicate_client_ref_refused | models/sale_order.py:42 | failed: ValidationError not raised | restored
 
-Also say which existing tests already cover a behavior (you broke its rule and they failed), and
-which existing tests you adjusted and why. Put the same lines in your worklog entry.
+The broken line is production code, never a test. Also say which existing tests already cover
+a behavior (you broke its rule and they failed), and which you adjusted and why. Put the rows
+in your worklog entry.
 
 ## Adjusting an existing test
 

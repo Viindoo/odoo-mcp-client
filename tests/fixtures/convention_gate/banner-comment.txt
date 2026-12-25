@@ -1,0 +1,37 @@
+== library_loan/models/loan.py
+  class Loan(models.Model):
+!     # ------------------------------------------------------------------
+!     # ---- fee computation
+!     # == helpers ================================
+!     ####################
+      # -1 means "no limit"
+      # Sum of the fees - rounded once
+      separator = '--------------------'
+      total = 0  # -- not a section header
+      # fee  | days
+      # ---- | ----
+      # 3    | 10
+      # ====  =======
+      # -----------> <----------
+      # ****1234 is the masked number the provider returns
+      # the provider masks a key as sk-live-********
+      # _____ is what the bank prints for a missing reference
+!     # ==== fees
+      # sudo: the borrower may not read the shelf register
+== library_loan/views/loan_views.xml
+  <odoo>
+!     <!-- ================================================= -->
+      <!-- loans of the current member -->
+  </odoo>
+== library_loan/static/src/loan.js
+! // ------------------------- helpers
+! // ********************
+  const rule = "--------------------";
+  const clean = name.replace(/\/*$/g, "");
+  const line = "--------";
+  const block = `
+  // --------------------
+  `;
+== library_loan/static/src/loan.scss
+! /* ==== board ==== */
+  .o_board { color: inherit; }

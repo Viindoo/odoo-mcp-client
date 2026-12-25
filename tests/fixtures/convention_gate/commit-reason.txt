@@ -1,0 +1,17 @@
+== library_loan/models/loan.py
+  class Loan(models.Model):
+      def _send(self):
+!         self.env.cr.commit()
+          # pylint: disable=invalid-commit
+!         self.env.cr.commit()
+          total = 1
+!         self.env.cr.commit()  # noqa: E501
+!         cr.commit()
+          # the provider holds the invoice now: its number must survive a later failure
+          self.env.cr.commit()
+          self.env.cr.commit()  # keep the external number if the batch fails later
+          # the outside system cannot roll the message back
+          # pylint: disable=invalid-commit
+          self.env.cr.commit()
+          text = 'never call cr.commit() here'
+          # cr.commit() is not needed

@@ -48,6 +48,11 @@
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/block-handback-with-live-lease.sh\"",
             "timeout": 8
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/enforce-convention-gate.sh\"",
+            "timeout": 30
           }
         ]
       },
@@ -242,6 +247,11 @@
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/enforce-job-wait.sh\"",
             "timeout": 8
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/enforce-convention-gate.sh\"",
+            "timeout": 30
           },
           {
             "type": "command",

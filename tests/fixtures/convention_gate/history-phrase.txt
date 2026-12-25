@@ -1,0 +1,14 @@
+== library_loan/models/loan.py
+  class Loan(models.Model):
+!     # the fee used to be computed per day
+!     # Before the fix the total came back empty
+!     # after the fix the new total is stored
+!     # a pre-existing bug of the shelf register
+      # a loan that is no longer open keeps its fee
+      # a step is done as asked by the member
+      # the key is used to group the lines
+      # the state before the change under test
+      # a pre-existing install keeps its own rate
+      name = fields.Char(help='Loans that used to be late')
+      def _fee(self):
+!         """The old code read the thread flag."""

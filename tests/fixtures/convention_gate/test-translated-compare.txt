@@ -1,0 +1,12 @@
+== library_loan/tests/test_loan.py
+  class TestLoan(TransactionCase):
+      def test_words(self):
+!         self.assertEqual(caught.exception.args[0], _('Closing needs the right to edit.'))
+!         self.assertIn(self.env._('overdue'), body)
+!         self.assertEqual(
+              self.loan.note, env._('Returned late'))
+!         self.assertNotIn(_("lost"), body)
+          self.assertEqual(self.loan.state, 'closed')
+          self.assertIn(self.loan.display_name, body)
+          self.assertEqual(self.loan.note, NOTE)
+          label = self.loan._fields['state']

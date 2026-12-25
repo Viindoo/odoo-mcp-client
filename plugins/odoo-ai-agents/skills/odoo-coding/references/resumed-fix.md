@@ -11,7 +11,7 @@ For `odoo-coder` when its caller resumes it inside a fix round
 | a widened `MODULES` | the steps of your body for the added modules |
 
 Each time, before you return: the tests the ruling names and the stand-alone run of the touched
-modules; the impact map updated; the fix committed
+modules; the convention gate of step 9; the impact map updated; the fix committed
 (`${CLAUDE_PLUGIN_ROOT}/snippets/commit-history.md`). Return the diff file and, per cause or
 item, the change and the test that fails without it.
 

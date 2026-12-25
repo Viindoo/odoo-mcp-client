@@ -1,0 +1,10 @@
+- a comment that restates the code, narrates steps, or tells what the code or the screen did before
+- a comment or docstring the code does not bear out; a docstring that restates the name or tells how
+- a requirement, plan, criterion or round label in a comment or in text a user sees
+- a bare ticket or pull-request number of the change's own tracker (#14261) in a comment
+- a sudo() comment that gives no reason; a sudo() in a test on the action under test
+- a test that asserts a word the product's author wrote: a label, a message, rendered or translated text
+- a test that sets by create or write a field the user enters on the form
+- a test of what core, a core flow or a setting already delivers
+- a break record whose failure is not the failure of the test's own rule
+- a raise in a Python test, or a cache reset in a test, that fits none of the kept cases of snippets/test-behavior-contract.md § Test code is not product code

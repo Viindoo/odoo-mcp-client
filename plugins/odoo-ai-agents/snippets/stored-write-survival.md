@@ -44,10 +44,8 @@ method derives. **Your explicit `8.0` is lost.**
 
 1. Reproduce on the **default company config** (no demo-data DB customization): write the field
    alongside every field in its `depends` that your feature also sets, in a single `write()` call.
-2. Read the field back in a new transaction (flush + invalidate first):
+2. Read the field back after the `write()`; the read runs the pending recompute:
    ```python
-   record.flush_recordset()
-   record.invalidate_recordset()
    assert record.validated_hours == expected  # only green if no clobber
    ```
 3. If the assertion fails → value is clobbered.
@@ -75,7 +73,7 @@ dropping a dependency silently breaks recompute triggers for other paths.
 When reviewing code that calls `.write({'stored_compute_field': value, 'dep_field': other_value})`:
 
 1. Is `dep_field` in the `@api.depends` of `stored_compute_field`? If yes → CLOBBER RISK → HIGH finding.
-2. Is there a unit test that writes both fields and reads the compute field back in a separate
-   flush+invalidate pass? If not → test is missing or tests only the happy-path order.
+2. Is there a unit test that writes both fields in one `write()` and reads the compute field
+   back? If not → test is missing or tests only the happy-path order.
 3. Does the review claim "value survives" based on static inspection alone? That is NOT verification
    - lower confidence or demand a runtime test on the bare `write()` RPC path.

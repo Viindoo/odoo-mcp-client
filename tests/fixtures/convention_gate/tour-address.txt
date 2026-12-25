@@ -1,0 +1,23 @@
+== library_loan/tests/test_loan.py
+  class TestLoanTour(HttpCase):
+      def test_tours(self):
+!         self.start_tour('/odoo/action-library_loan.action_loan', 'loan_tour', login='admin')
+!         self.start_tour("/web#action=library_loan.action_loan", 'loan_tour')
+!         self.start_tour('/web#id=5&model=library.loan', 'loan_tour')
+          self.start_tour('/odoo', 'loan_tour', login='admin')
+          self.start_tour('/web', 'loan_tour')
+          self.start_tour('/my/loans', 'portal_loan_tour', login='portal')
+          self.start_tour('/library/catalogue', 'public_tour')
+== library_loan/static/src/js/tours/loan_tour.js
+  registry.category("web_tour.tours").add("loan_tour", {
+!     url: "/odoo/action-library_loan.action_loan",
+      steps: () => [],
+  });
+  registry.category("web_tour.tours").add("loan_home_tour", {
+      url: "/odoo",
+      steps: () => [],
+  });
+== library_loan/models/loan.py
+  class Loan(models.Model):
+      def _open(self):
+          return {'type': 'ir.actions.act_url', 'url': '/odoo/action-library_loan.action_loan'}

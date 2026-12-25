@@ -153,7 +153,8 @@ Bash or a skill, and no tool result carries one (`tests/test_odoo_media_mcp.py`,
   option the checkout declares, and the result states `developer_server`. Evidence - a capture,
   an acceptance, a review, a recording - is never taken on a developer server.
 - **Repo facts come from a tool, never from agent-run git.** `repo_facts` (script:
-  `scripts/lib/repo_facts.py`, the one place that reads git for an agent) returns the root, the main
+  `scripts/lib/repo_facts.py`, the one place that answers an agent's question about a repository;
+  `frontend_static_checks.py` and `convention_gate.py` read a diff for their own check) returns the root, the main
   checkout behind a linked worktree, branch/ref, short HEAD SHA, origin URL (credentials removed),
   dirty paths and an in-progress merge/rebase. Plugin prose never spells a git command or flag - it
   calls this tool or asks `git-toolkit:git-ops` for a result.
@@ -161,14 +162,16 @@ Bash or a skill, and no tool result carries one (`tests/test_odoo_media_mcp.py`,
   generated config file, named by `-c` and by `$ODOO_RC` (`scripts/lib/odoo_cli_facts.sh`
   `odoo_isolated_rc_env` - where Odoo loads its default rc file at import time, `-c` alone does not
   keep it out).
-- **Hooks gate what a subagent does with a lease.** `hooks/hooks.json` registers exactly FOUR
-  PreToolUse hard denies - spawner source writes, an unowned lease mutation, a
+- **Hooks gate what a subagent does with a lease and with its report.** `hooks/hooks.json`
+  registers exactly FIVE PreToolUse hard denies - spawner source writes, an unowned lease mutation, a
   `SubagentHandback` while a lease the subagent obtained is still live and not forwarded
   (`block-handback-with-live-lease.sh`: a handback delivers the report before SubagentStop, so the
-  SubagentStop teardown gate alone came too late; both share `hooks/teardown-check.sh`), and a
+  SubagentStop teardown gate alone came too late; both share `hooks/teardown-check.sh`), a
   browser capture whose destination is relative or outside the capture area - `<state root>/projects`
   plus the override dirs, never the rest of the state root (`block-capture-outside-state-root.sh`,
-  decided by `scripts/lib/capture_paths.py`). A test
+  decided by `scripts/lib/capture_paths.py`), and a `DONE` hand-back of a source-writing agent
+  (`odoo-coder`, `odoo-frontend-coder`, `odoo-test-writer`) whose change breaks a blocking
+  convention (`enforce-convention-gate.sh`, refused once per request, also on SubagentStop). A test
   pins the set of registered deny scripts - a new deny updates it. Every hook that reads
   a subagent's report reads it through `hooks/final-report.sh`: the `SubagentHandback` message
   delivered since the launcher's latest request, else the final message. A subagent resumed with a
@@ -197,6 +200,14 @@ Bash or a skill, and no tool result carries one (`tests/test_odoo_media_mcp.py`,
   fronts, so a lease released or reclaimed by an older plugin version leaves nothing behind. Every server the spin-up launches runs with Odoo's database manager off (the
   option's spelling is read from the checkout). Nothing gates an exposure: an agent opens one
   when the human is remote or it is asked for (`snippets/public-address.md`).
+- **Conventions a pattern can decide are checked by a script.** `scripts/lib/convention_gate.py`
+  reads the lines a change adds and holds its rules in one table: a rule is `BLOCK` only when its
+  hits on real changes were read and at least 95 in 100 of 20 or more were true, every other rule
+  is `WARN`, and what no pattern decides is listed in `scripts/rules/convention-judgement.txt`,
+  which the script prints on every run. A rule's wording lives in its contract
+  (`snippets/code-comment-contract.md`, `snippets/test-behavior-contract.md`,
+  `snippets/test-sensitivity-contract.md`); a new rule comes with its measurement in the commit
+  message and its fixture under `tests/fixtures/convention_gate/`.
 - **One image command.** `scripts/lib/image_sheet.py` builds a contact sheet and reads image
   sizes; agent prose points at it and no agent writes its own image script.
 - **Model tier and effort are launch parameters.** `skills/_shared/concurrency-guard.md` holds the

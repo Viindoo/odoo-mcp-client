@@ -1,0 +1,159 @@
+== library_loan/tests/test_loan.py
+  def no_network(*args, **kwargs):
+!     raise ConnectionError('no network')
+
+  class FakeProvider:
+      def send(self, loan):
+!         raise UserError('refused by the fake provider')
+
+      @classmethod
+      def restart(cls):
+!         raise UserError('refused by the fake provider')
+
+      def close(self, loan):
+          self.closed += 1
+!         raise UserError('refused by the fake provider')
+
+      def __getattr__(self, name):
+          raise AttributeError(name)
+
+      def fetch(self, loan):
+          if loan.late:
+              raise UserError('refused by the fake provider')
+          return LOAN
+
+  class TestLoan(TransactionCase):
+      def test_refusals(self):
+          def refuse(records):
+!             raise UserError('refused')
+
+          def refuse_and_record(records, *args):
+              """Refuse every loan."""
+              nonlocal seen
+              seen += 1
+              # the ids, not the records
+              calls.append(records.ids)
+!             raise UserError('refused')
+
+!         def one_line(records): raise UserError('refused')
+
+          def refuse_by_argument(records, fee):
+              if fee > 3:
+                  raise UserError('refused')
+
+          def refuse_in_turn(records):
+              for answer in answers:
+                  raise answer
+
+          def close_then_refuse(records):
+              records.action_close()
+              raise UserError('refused')
+
+          def must_not_run(records):
+              raise AssertionError('closed twice')
+
+          def skip(records):
+              raise unittest.SkipTest('no provider')
+
+          @retry(times=3)
+          def fails_under_retry():
+              raise ValueError('one more')
+
+          def fails():
+              calls.append(1)
+              raise ValueError('one more')
+
+          def fails_inside():
+              raise ValueError('one more')
+
+          def on_alarm(signum, frame):
+              raise TimeoutError('too slow')
+
+          wrapped = retry(fails)
+          with ignoring(fails_inside):
+              signal.signal(signal.SIGALRM, on_alarm)
+
+          def refuse_through_a_helper(records):
+!             raise UserError('refused')
+
+          with self._closing(refuse_through_a_helper):
+              self.loan.action_close()
+
+      def test_kept(self):
+          def fail_after_a_write(loans):
+              loans.late = True
+              raise UserError('refused')
+
+          def fail_with_a_message_of_the_loan(loan):
+              message = loan._refusal_message()
+              raise UserError(message)
+
+          # the network guard of every test of the class
+          def no_provider(url):
+              raise ConnectionError(url)
+
+          def no_answer(url):
+              # the real client raises this type when it is offline
+              raise ConnectionError(url)
+
+          with patch.object(Provider, 'send', no_provider), patch.object(Provider, 'get', no_answer):
+              self.loan.action_close()
+
+      def test_error_handling(self):
+          def fails():
+              raise ValueError('boom')
+
+          def fails_in_a_list():
+              raise ValueError('boom')
+
+          def fails_in_an_assertion():
+              raise ValueError('boom')
+
+          def fails_in_a_queue():
+              raise ValueError('boom')
+
+          def fails_when_called():
+              raise ValueError('boom')
+
+          def fails_at_cleanup():
+              raise ValueError('boom')
+
+          run_safely(fails, self.env)
+          self.env['library.job']._run_all([fails_in_a_list, self.close])
+          self.assertIsNone(run_safely(fails_in_an_assertion))
+          with self.assertRaises(ValueError):
+              self.queue.run(fails_in_a_queue)
+          with self.assertRaises(ValueError):
+              fails_when_called()
+          self.addCleanup(fails_at_cleanup)
+
+      def test_installed(self):
+          def fails():
+!             raise ValueError('boom')
+
+          def times_out():
+!             raise TimeoutError('late')
+
+          for label, answer in (('a failure', fails), ('a timeout', times_out)):
+              with self.subTest(label), patch.object(Provider, 'send', answer):
+                  self.loan.action_close()
+
+      def test_nothing_but_a_raise(self):
+          raise unittest.SkipTest('no provider')
+
+      def _get_shelf(self):
+          raise NotImplementedError('each class names its shelf')
+
+  class ShelfFlows(LoanSetup):
+      def _get_shelf(self):
+          raise NotImplementedError
+
+  class Shelf(models.Model):
+      _name = 'test.shelf'
+
+      def action_close(self):
+          raise UserError('a shelf never closes')
+== library_loan/models/loan.py
+  class Loan(models.Model):
+      def _shelf(self):
+          raise NotImplementedError()

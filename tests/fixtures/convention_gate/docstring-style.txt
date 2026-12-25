@@ -1,0 +1,27 @@
+== library_loan/models/loan.py
+  class Loan(models.Model):
+      def _fee(self, days):
+          """Return the fee.
+
+!         Args:
+              days: number of late days
+
+!         Returns:
+              the fee
+
+!         Raises:
+              UserError: when the loan is closed
+          """
+
+      def _walk(self):
+          """Walk the loans.
+
+!         Yields:
+              each loan
+
+          :param days: number of late days
+          :return: the fee
+          The method returns: nothing else.
+          """
+          message = 'Args:'
+          # Returns:

@@ -1,0 +1,49 @@
+== library_loan/tests/test_loan.py
+  class TestLoan(TransactionCase):
+      @classmethod
+      def setUpClass(cls):
+          super().setUpClass()
+          if cls.member.has_group('library.group_clerk'):
+!             raise AssertionError('the member must not be a clerk')
+          assert not cls.member.active, 'the member must not be active'
+          if not cls.env.registry.ready:
+              raise unittest.SkipTest('needs a loaded registry')
+
+      def test_no_call(self):
+          def refuse(url, **kwargs):
+!             raise AssertionError("the provider was called: %s" % url)
+
+          def answer(url, **kwargs):
+              if url != LOAN_URL:
+!                 raise AssertionError(url)
+              return LOAN
+
+          with patch.object(Provider, 'send', refuse):
+              self.loan.action_close()
+          if not self.loan.fee: raise_flag = True
+!         if not self.loan.fee: raise AssertionError
+          with self.assertRaises(AssertionError):
+              self.loan._check_shelf()
+          with self.assertRaises(AssertionError), shelf_lock(self.shelf):
+              # the lock is released when its block fails
+              raise AssertionError
+          with self.assertRaises(AssertionError), shelf_lock(self.shelf):
+!             raise AssertionError
+          # the shelf is broken
+!         raise AssertionError
+          self.fail('raise AssertionError is not used here')
+          # raise AssertionError
+
+  class Shelf(models.Model):
+      _name = 'test.shelf'
+
+      def _check_shelf(self):
+          raise AssertionError('a shelf of this module refuses')
+== library_loan/models/loan.py
+  class Loan(models.Model):
+      def _check(self):
+          raise AssertionError('unreachable')
+== test_library/models/test_shelf.py
+  class ShelfRules(object):
+      def _check(self):
+          raise AssertionError('unreachable')
