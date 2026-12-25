@@ -1,63 +1,82 @@
 # Fix round
 
-How the findings of review, acceptance and UI review become one fix by the coder that built the
-node. It binds whoever owns the round: the plan runner at its `fix-round` node, a skill that
-resumes its coder, the main agent after a standalone review.
+How the findings of review, acceptance, UI review and red tests become one fix by the coder that
+built the node, and when fixing stops. It binds the round's owner: the plan runner at its
+`fix-round` node, a skill that resumes its coder, the main agent after a review. A round is one
+fix by the coder and its verification. Rounds are counted per change, over every review and gate
+of it: a later gate receives the earlier rulings and continues their number.
 
-## 1. Collect every gate, then triage once
+## 1. Collect, then rule
 
-No fix starts while a gate of the change is still running. When review R2, acceptance and UI
-review have all returned, resume R2 once (`SendMessage`) with the acceptance report and the UI
-review: it rewrites the `## Fix list` of `review.md`
-(`${CLAUDE_PLUGIN_ROOT}/skills/odoo-code-review/references/resumed-round.md`). With neither
-report, the fix list R2 already wrote stands. A round driven by one report alone (a debug
-diagnosis, a CI failure, a port's own review) has that report as its fix list.
+No fix starts while a gate of the change still runs. The mechanical pass of a node (R1 after its
+build) needs no ruling: the coder fixes its CRITICAL and HIGH once, or returns one with the words
+of the rule that leave the line out; R1 re-checks once. What is returned or still open joins the
+ruling, its MED and LOW the debt list.
 
-Each item is one cause with the findings, bugs and UI findings it explains:
+When the gates have returned with a CRITICAL, a HIGH, a FAIL or a red test, launch
+`odoo-solution-architect` in `MODE: ruling`
+(`${CLAUDE_PLUGIN_ROOT}/skills/odoo-solution-design/references/ruling.md`); it writes
+`ruling-r<n>.md` beside the review. A proven debug diagnosis is its own ruling. With none of
+those there is no ruling: the MED and LOW are the debt list (§ 4).
 
-| `origin` | The item goes |
+The ruling gives each finding one verdict, each `confirmed` one its severity and origin, and
+marks what the round admits:
+
+| Verdict | It goes |
 |---|---|
-| `code` - the change causes it, its tests included | to the coder |
-| `pre-existing` - proved in a module the change touches | to the coder, in that module's own commit |
-| `msgid` - a source string is wrong | to the coder |
-| `platform` - core or an untouched module behaves so without the change | to the run summary, never to the coder |
-| `oracle` - the expected value contradicts the SRS or the platform | to the summary as a question for the requirement's owner; its scenario leaves the roll-up |
-| `configuration` - the setup of the database produces it and another setup gives the expected result (`${CLAUDE_PLUGIN_ROOT}/snippets/configuration-before-code.md` § 2) | to the summary with the setting to change; the code part of a `both` cause to the coder |
-| `environment` - the instance, the data or the browser | back to its gate, which re-runs the scenario on a corrected environment |
+| `confirmed`, admitted, origin `code`, `msgid`, or `pre-existing` in a module the change touches | to the coder (§ 2) |
+| `confirmed`, origin `oracle` | to the oracle's author, who corrects the value (`${CLAUDE_PLUGIN_ROOT}/snippets/acceptance-oracle-contract.md` invariant 3); what was built or tested to the old value is a cause for the coder, and the scenario runs again in § 3 |
+| `confirmed`, origin `platform` or `configuration` | to the summary, with the evidence or the setting |
+| `confirmed`, origin `environment` | to its gate for one re-run |
+| `not a defect` | to the summary; a CRITICAL or HIGH its finder still holds is settled by running its scenario |
+| `question` | to its finder to run or trace, then ruled |
+| `owner decision` | to the requirement's owner; work it adds is a new node |
+| `debt` | to the debt list (§ 4) |
 
-A scenario explained by several items stays a FAIL while one of them is bound for the coder.
+A re-run, a question and a dispute each happen once per finding; the second time it is an open
+cause.
 
-## 2. Check before you send
+**Admitted**, in any round: a CRITICAL or HIGH a run reproduces (an oracle FAIL and a red test
+count as HIGH); a CRITICAL or HIGH with the basis `rule`; a security defect, a loss or silent
+corruption of data, or an outside effect that cannot be taken back, with a concrete path. From
+a gate's first report on the change: a CRITICAL or HIGH traced in the source. In a later round:
+a cause still open after its fix, and a result right before the fix and wrong after it.
+Everything else real is `debt`.
 
-Open the evidence of every item bound for the coder: the cited lines, the capture, the log. A
-red test is evidence with its traceback and the same test measured on the clean base with the
-same install set; red in the suite and green alone points at another test's leftovers. An
-item whose evidence does not show what it claims goes back to R2 with what you saw. An item whose
-`cause` is `hypothesis` and that rests on an acceptance FAIL goes to `odoo-debug` with the
-tester's repro steps; the report replaces the item and its fix goes to the same coder. Any other
-`hypothesis` travels labelled as one.
+## 2. One resume of the coder
 
-## 3. One resume of the coder
+Open the evidence of each admitted cause yourself; one whose evidence does not show it goes
+back to the architect as a question. Send the coder the ruling path and the cause ids, nothing
+of your own. A cause marked `hypothesis` on an acceptance FAIL goes to `odoo-debug` first with
+the tester's steps; its report replaces the cause. The coder fixes by the ruling or by a proven
+diagnosis; a root it reads differently comes back as evidence under `disputes: ruling` and goes
+to the architect, never to a relaunch. Append to `debt.md` every debt line a coder or a reviewer
+returns.
 
-Send the fix list path and the item ids, never a fix direction. The coder answers per item: the
-root it found, the change, the test that fails without the change, where else it looked for the
-same cause - or `not a defect: <evidence>`, which goes back to R2.
+## 3. Closed by a run
 
-## 4. Verify the fix, start nothing over
+Run the checks the ruling names on the integrated tip: the tests of the touched modules and of
+their dependents, the failed scenarios and those whose expected value changed by the tester, the
+touched screens by the UI reviewer. Then resume R2 with the fix diff and the log paths (a round
+without an R2: read the logs yourself); a cause is `closed` only on a log that shows it. A FAIL
+that does not reproduce goes to `odoo-debug` or stays open.
 
-R2 rules each item `closed` or `open` on the fix diff and reads only the lines the fix wrote;
-acceptance re-runs the failed scenarios and those the fix touched; the UI reviewer re-rates the
-screens it touched.
+## 4. Stop, then close the debt once
 
-## 5. When a fix does not hold
+A cause whose second fix is verified still open is not patched again; a fix in the mechanical
+pass counts. When the third round is verified, nothing more is patched. Hand the human the
+chain, the open causes, the expected values that changed, the debt list and your recommendation:
+deliver with them, or redesign through `odoo-solution-design`. An unattended run delivers with
+that list in the PR body and finishes the rest of the plan; with an open cause of security, data
+loss or an effect that cannot be taken back it ends `BLOCKED`.
 
-An item still `open`, or a new CRITICAL or HIGH in lines a fix wrote, is not patched again: the
-next round carries a proven diagnosis - `odoo-debug` where a scenario reproduces it, otherwise the
-reviewer relaunched one tier up with the chain of findings as evidence. At most three rounds per
-change, counted over every review of it. After the third, or when the diagnosis names the design,
-stop and hand the human the chain and its evidence.
+With no cause open, the node's coder fixes the debt list in one pass and returns an item the source refutes
+instead of fixing it. The same runs close the pass and R2 reads its diff once: an item that
+breaks what worked is reverted, the runs repeat once, and it stays on the list. A run still red
+is an open cause of the hand-over. No round follows.
 
-A finding about how a screen looks: when a human follows the run, show the capture of the screen
-as it is and of the proposed change and wait for the answer before the fix; in an unattended run
-or one told to decide by itself, fix it like any other and put both captures in the summary. A difference from the
-mockup that the UI review marks as core's rendering is a note on the design, never an item.
+## 5. State
+
+After each step write the round, the open causes, the ruling and debt paths to the run file
+(`fix_round`), and remove the entry when the round ends; without a run file they head the
+ruling.

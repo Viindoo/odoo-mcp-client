@@ -11,7 +11,7 @@ convention as a whole, so that count is the size of the step.
 **A product defect seen while documenting** (wrong behaviour, a wrong or missing label or
 translation, a broken screen) stops that page or scene: the writer, the marketer or the video
 producer reports it and goes on with the others, never writing or recording around it. The caller
-sends it through its own fix loop before the push, then has that page or scene, and every shot
+sends it through its fix round (`${CLAUDE_PLUGIN_ROOT}/snippets/fix-round.md`) before the push, then has that page or scene, and every shot
 the fix changed, taken again. Product wording is decided on the screen for its users: a document,
 a screenshot or an older series never justifies keeping a wrong label.
 

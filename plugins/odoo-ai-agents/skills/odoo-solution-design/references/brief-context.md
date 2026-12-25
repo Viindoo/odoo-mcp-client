@@ -1,4 +1,4 @@
-# odoo-solution-design - the three deliverables (reference)
+# odoo-solution-design - the deliverables (reference)
 
 What the architect hands back, so this skill can gate it.
 
@@ -6,6 +6,8 @@ What the architect hands back, so this skill can gate it.
   every later step, in business terms only - its sections and its line against the design:
   `srs-template.md` beside this file. Written only when `SRS_REQUIRED: yes`; otherwise its
   content is the header of the design.
+- **Baseline** (`<SHARE_DIR>/designs/<slug>-<date>-baseline.md`, by `odoo-qa-tester`): what the
+  software without the change already delivers, per requirement and per criterion.
 - **Recon** (`<SHARE_DIR>/recon/<slug>-<date>/recon.md`, by `odoo-impact-recon`): the dependency,
   dependent, sibling, existing-feature and existing-test facts, one row each with its source.
 - **Design** (`<SHARE_DIR>/designs/<slug>-<date>.md`): the HOW. Light (one `## Work units` block) when

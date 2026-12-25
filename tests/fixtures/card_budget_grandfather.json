@@ -10,7 +10,7 @@
     "skills/_shared/odoo-failure-modes.md": 8163,
     "skills/_shared/odoo-frontend-fidelity.md": 13843,
     "skills/_shared/odoo-module-graph.md": 6362,
-    "snippets/acceptance-oracle-contract.md": 5481,
+    "snippets/acceptance-oracle-contract.md": 5356,
     "snippets/acceptance-scope.md": 4968,
     "snippets/access-groups-conventions.md": 9016,
     "snippets/context-handoff-protocol.md": 9322,
@@ -20,7 +20,7 @@
     "snippets/fp-symbol-survival-check.md": 17864,
     "snippets/i18n-mandate-contract.md": 7812,
     "snippets/instance-resolution.md": 4638,
-    "snippets/master-child-design-contract.md": 9324,
+    "snippets/master-child-design-contract.md": 9239,
     "snippets/new-module-manifest.md": 4038,
     "snippets/odoo-bin-resource-limits.md": 4249,
     "snippets/odoo-era-boundaries.md": 10320,
@@ -38,7 +38,7 @@
     "snippets/upg-conventions.md": 7428,
     "snippets/venv-resolution.md": 2482,
     "snippets/visual-evidence-lifecycle-contract.md": 4103,
-    "snippets/dispatch-brief.md": 7475,
+    "snippets/dispatch-brief.md": 7462,
     "snippets/module-coordination-ledger.md": 4824,
     "snippets/git-delegation.md": 7589,
     "snippets/resource-teardown-contract.md": 5512,
@@ -52,11 +52,12 @@
     "skills/workflow-chaining/SKILL.md": 11632,
     "skills/_shared/regression-scope.md": 5486,
     "snippets/test-scope-contract.md": 5327,
-    "snippets/test-sensitivity-contract.md": 8684,
+    "snippets/test-sensitivity-contract.md": 8694,
     "snippets/business-taxonomy.md": 5126,
     "snippets/odoo-platform-design-principles.md": 14827,
     "snippets/odoo-ui-contract.md": 6859,
     "skills/_shared/doc-capture-mechanics.md": 19442,
-    "snippets/code-comment-contract.md": 5906
+    "snippets/code-comment-contract.md": 5906,
+    "snippets/fix-round.md": 5019
   }
 }

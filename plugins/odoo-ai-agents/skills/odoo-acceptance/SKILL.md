@@ -57,14 +57,17 @@ expected to flag and allow, a block to have a way out, a surface to behave as co
    (reverse closure, risk rank, affected screens) into `<ISOLATE_DIR>/qa/<slug>-scope.md`;
    `DEPENDENTS` = the in-repo dependents of `MODULES` from `RECON` and the manifest grep of the
    repo (`none` when there are none).
-3. **Oracle readiness.** Every criterion of `SRS` has a role, a precondition, steps and a
-   comparable expected value. One that does not, or whose expected value is about behaviour the
-   change does not introduce (a role's access to an existing screen, a core control, a core
-   transition): launch `odoo-qa-planner` (`model: sonnet`) for those criteria only, with
-   `REQUIREMENT` = the SRS, `odoo_version`, `CHANGED_SET` and `SCOPE_MANIFEST` = the manifest of
-   step 2, and `SCENARIOS_PATH: <ISOLATE_DIR>/qa/<slug>-scenarios.md`; the result is the
-   `ORACLE_PATH` for them, and a criterion it returns as a question goes back to the caller, never
-   to the tester. Never the planner for any other criterion.
+3. **Oracle readiness**, written to `<ISOLATE_DIR>/qa/<slug>-oracle-readiness.md`, one row per
+   criterion: its basis when the SRS has a basis appendix, and whether it has a role, a
+   precondition, steps and a comparable expected value. A criterion that such an SRS leaves
+   without a basis goes back to the caller for the SRS's author, never to the tester. One that
+   lacks a role, a
+   precondition, steps or a comparable value: launch `odoo-qa-planner` (`model: sonnet`) for
+   those criteria only, with `REQUIREMENT` = the SRS, `odoo_version`, `CHANGED_SET` and
+   `SCOPE_MANIFEST` = the manifest of step 2, and
+   `SCENARIOS_PATH: <ISOLATE_DIR>/qa/<slug>-scenarios.md`; the result is the `ORACLE_PATH` for
+   them, and a criterion it returns as a question goes back to the caller. Never the planner
+   for any other criterion.
 4. **Launch `A1A2`** (`odoo-qa-tester`, `MODE: A1A2`, `model` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Model-tier selection - `haiku` unless a
    Given needs a fixture built): `ORACLE_PATH`, `MODULES`,
    `DEPENDENTS`, `WORKTREE_PATH`, `ODOO VERSION`, `PROFILE`, `RUN_ID`, `SCOPE` (screens and roles
@@ -107,5 +110,5 @@ the tester invokes `odoo-instance` inline for the databases it builds.
 ## Continuation Contract
 
 Append the block of `${CLAUDE_PLUGIN_ROOT}/snippets/continuation-contract.md`: `produced` = the
-scope, oracle and report paths; `status: DONE` with the roll-up; a FAIL is reported in the
+scope, oracle-readiness, oracle and report paths; `status: DONE` with the roll-up; a FAIL is reported in the
 result, never driven into a fix from here.

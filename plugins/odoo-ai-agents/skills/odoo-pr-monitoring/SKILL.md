@@ -74,7 +74,7 @@ Rule: `${CLAUDE_PLUGIN_ROOT}/snippets/visual-evidence-lifecycle-contract.md` Cla
    - **`/schedule` (cron)** - only when the user asked for an unattended, long-running watch that
      must survive across sessions (CI that takes hours, review that takes days). The scheduled run
      re-attaches via `run-<id>.json`.
-3. Initialize `review_round = 0` and read `max_review_rounds` (default a small cap, e.g. 3) from the
+3. Initialize `review_round` to the number of the change's last ruling (`ruling-r<n>.md`; 0 without one) and read `max_review_rounds` (default a small cap, e.g. 3) from the
    run-node `inputs` when present; this bounds the D3 fix loop (below).
 
 ## Phase 2 - Poll PR CI + review state (read-only)
@@ -102,8 +102,10 @@ sees the history.
 
 Root-cause comes before any fix, and the fix is NEVER pushed autonomously.
 
-1. **Bound the loop.** `review_round += 1`. If `review_round > max_review_rounds`, STOP and report
-   `BLOCKED` ("max_review_rounds exhausted - human review") - do not keep re-trying.
+1. **Bound the loop** (`${CLAUDE_PLUGIN_ROOT}/snippets/fix-round.md` § 4). `review_round += 1`.
+   If `review_round > max_review_rounds`, or the cause of this failure was already fixed twice,
+   STOP and report `BLOCKED` naming the bound that was hit (`max_review_rounds` exhausted, or
+   the cause already fixed twice) - do not keep re-trying.
 2. **Diagnose.** Route the failure to `odoo-debug` via the Skill tool, passing the failing
    check log/summary and the PR/branch context. `odoo-debug` does not author the fix.
 3. **Fix.** When the root cause is known, route the fix to `odoo-coding` via the Skill tool. Per the

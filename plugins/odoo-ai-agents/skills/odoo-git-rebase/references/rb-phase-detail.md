@@ -30,7 +30,7 @@ Writers:
 - P5: `<sha>: designed`.
 - P8: `<sha>: resolved` after git-ops continues the stopped rebase past that commit.
 - P8b: `phase: P8b_done` after the collection gate passes.
-- P9b: `<sha>: reviewed` after the code-review loop returns no CRITICAL/HIGH for that commit.
+- P9b: `<sha>: reviewed` once the review and its fix round leave no admitted cause open for that commit.
 
 `rebase_in_progress: false` is a clean checkpoint: skip `done` phases and resume from the last incomplete one. A crash-left integration worktree is found through `integration_worktree` and resumed, never recreated.
 

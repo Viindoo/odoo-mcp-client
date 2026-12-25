@@ -1,35 +1,28 @@
 # A resumed review round
 
-For `odoo-code-reviewer` when its brief carries `ACCEPTANCE_EVIDENCE`, `UI_REVIEW`, `FIX_DIFF` or
-`PRIOR_FINDINGS`. The round it serves: `${CLAUDE_PLUGIN_ROOT}/snippets/fix-round.md`.
+For `odoo-code-reviewer` when its caller resumes it inside a fix round
+(`${CLAUDE_PLUGIN_ROOT}/snippets/fix-round.md`). Each answer is a section appended to your
+report file; you open no new review.
 
-## Triage (`R2`: `ACCEPTANCE_EVIDENCE` or `UI_REVIEW`, no `FIX_DIFF`)
+## Verify a fix (`FIX_DIFF`, `RULING`, `RUN_LOGS`)
 
-Rewrite the `## Fix list` of `review.md`. Put every acceptance FAIL, every tester observation and
-every UI finding under the item whose cause explains it, or open a new item; one cause is one
-item, however many places show it. Set each item's `origin` on evidence:
+`R2`: rule each admitted cause of `RULING` `closed` or `open`. `closed` needs the line of
+`RUN_LOGS` that shows it: the test or scenario the ruling names under `verified by`, green on
+the fixed tip; without that log the cause stays `open` with the run you need. A cause whose
+basis is `rule` is `closed` when the check that found it, run again on the lines `FIX_DIFF`
+wrote, no longer finds it. Read only the
+lines `FIX_DIFF` wrote. A wrong result there is written with its basis and scenario and marked
+`caused by the fix` when the result was right before it; anything else you see is a debt line
+of your answer. `R1` (`PRIOR_FINDINGS`): re-run only the checks of the earlier findings on the
+changed files, once.
 
-- `code` - lines of the diff produce it: cite them;
-- `pre-existing` - the lines that produce it stand outside the diff, in a module the change
-  touches;
-- `platform` - core or a module the change does not touch produces it: the tester's
-  `reproduces without module: yes`, or the source line, opened by you, that shows who owns the
-  behaviour (the groups of a menu, an access rule, a core control); neither at hand, ask the
-  caller for the tester's run without the module;
-- `oracle` - the scenario's expected value contradicts the SRS, or assumes platform behaviour
-  the platform does not have and the SRS does not ask for;
-- `msgid` - a source string, not its translation, is wrong;
-- `environment` - the instance, the data or the browser. Before naming it for a UI symptom, list
-  every template patch the changed modules make on that component (`t-inherit`, `inherit_id`)
-  and exclude each by evidence; the item carries that list.
+## Answer a question (a finding ruled `question`)
 
-A symptom that does not reproduce without the change is never `platform`, whoever owns the
-screen. An item whose cause you cannot read in the source is `cause: hypothesis`, with what
-would prove it; it still carries the `origin` the evidence so far points to, marked provisional.
+Run its scenario or trace it in the source, once, and give the finding its basis (`ran` with
+the log, `traced` with the lines) or withdraw it.
 
-## Verify (`FIX_DIFF`)
+## Read the closing pass (`CLOSING_DIFF`)
 
-`R2`: for each item of the fix list rule `closed` (the new line), `open` (why) or `withdrawn` (the
-coder's evidence it was not a defect). Read only the lines the fix wrote: a new finding there is
-written only when CRITICAL or HIGH, marked `introduced by the fix`; anything else goes to a `debt`
-list. `R1` (`PRIOR_FINDINGS`): re-run only the checks of the earlier findings on the changed files.
+`R2`, once: per debt item, `keep` or `revert`. `revert` when its change breaks what worked - a
+red run in `RUN_LOGS`, or a wrong result you trace in the lines it wrote. No new finding is
+opened from this read.

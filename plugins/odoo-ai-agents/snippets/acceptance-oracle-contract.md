@@ -1,38 +1,33 @@
 # Acceptance Oracle Contract
 
-An oracle derived from the implementation or from the system's current output always passes;
-derived from the REQUIREMENT it catches the gap between what the code does and what the business
-needs.
-
-## The five invariants (non-negotiable)
+## The five invariants
 
 1. **The oracle comes from the requirement, never from the code of the change or its output.**
-   Every `expected` value rests on a requirement sentence it names, or on a value computed
-   independently by hand. An outcome the requirement does not state is a question for its owner,
-   not a scenario. The SRS acceptance criteria (`<SHARE_DIR>/designs/<slug>-<date>-srs.md`, or
-   the header of a design written without an SRS) are the oracle.
-
-   **Independent of the change, not of the platform.** An `expected` about behaviour that exists
-   without the change - who may open a screen or a menu, what a core control does, which
-   transitions core allows - is the platform's own, read from the index or the source of core and
-   of the modules the change does not touch. Where the requirement says in so many words that
-   the change alters it, the requirement wins; an `expected` that merely assumes otherwise is
-   corrected before the run, never executed to a FAIL.
-2. **Author != coder != adjudicator (three separate contexts).** The architect authors the oracle
-   in the SRS before any code exists; `odoo-qa-planner` authors a scenario only for a criterion
-   that lacks a comparable expected value. Neither is the coder (`odoo-coder`) nor the agent that
-   rules PASS or FAIL (`odoo-qa-tester`).
+   Every `expected` names its one basis: `request`, `kept`, `platform` or `computed`
+   (`${CLAUDE_PLUGIN_ROOT}/skills/odoo-solution-design/references/srs-template.md`). An outcome
+   with no basis is a question for the requirement's owner, not a scenario. The SRS
+   acceptance criteria (`<SHARE_DIR>/designs/<slug>-<date>-srs.md`, or the header of a design
+   written without an SRS) are the oracle.
+2. **Author != coder != adjudicator, and the oracle runs before the code exists.** The architect
+   authors it in the SRS; the baseline pass
+   (`${CLAUDE_PLUGIN_ROOT}/skills/odoo-acceptance/references/baseline.md`) runs it on the
+   software without the change: kept behaviour already passes, new behaviour still fails.
+   `odoo-qa-planner` authors a scenario only for a criterion that lacks a comparable expected
+   value. None is the coder, nor the tester that rules PASS or FAIL.
 3. **Never edit `expected` to match `actual`.** A disagreement is a FAIL: nothing is widened,
-   relaxed, deleted or rewritten to make it green. An oracle that is itself wrong is flagged to
-   its author; it is IMMUTABLE to the executor.
+   relaxed, deleted or rewritten to make it green, and the executor edits nothing. Its author
+   alone changes an `expected`, on the platform source, the prior series' source or a baseline
+   run that shows it wrong: the round's report lists the criterion, the old and the new value
+   and that source, and the SRS or the scenario file is updated, so a port has it. A change
+   resting on the requirement, or an added rule, is the owner's decision or a new node.
 4. **PASS requires concrete evidence; missing evidence is UNVERIFIED, never PASS.** Every
    required-evidence item is observed and matches. Reasoning without an artifact is not evidence.
-5. **Coverage is systematic.** The techniques below cover classes of input, boundaries and the
-   negative paths, not only the happy path.
+5. **Coverage is systematic**: classes of input, boundaries and negative paths, by the
+   techniques below.
 
 ## Verdicts and observations
 
-Four verdicts, ruled only on a scenario of the oracle:
+Four verdicts, each on a scenario of the oracle:
 
 - **PASS** - the observed result matches `expected` and every required-evidence item was captured.
 - **FAIL** - the observed result contradicts `expected`, with the evidence of the contradiction.
@@ -41,9 +36,12 @@ Four verdicts, ruled only on a scenario of the oracle:
 - **EXTERNAL** - the scenario needs a third-party system this environment cannot reach. It is
   not run, counts neither for nor against the roll-up, and is listed with the system it needs.
 
+A scenario with a stated number of runs is ruled over all of them: PASS when the threshold
+is met and no forbidden result occurred.
+
 Anything else the tester notices - a screen that blocks, a label a role cannot read, a symptom
 on a screen no scenario names - is an **observation**: recorded with its evidence, never a FAIL and never a bug. Its
-origin is decided at triage (`${CLAUDE_PLUGIN_ROOT}/snippets/fix-round.md`).
+origin is set by the ruling (`${CLAUDE_PLUGIN_ROOT}/snippets/fix-round.md`).
 
 ## Scenario-design techniques (the author applies all that fit)
 

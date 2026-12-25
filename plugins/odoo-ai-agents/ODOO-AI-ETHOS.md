@@ -110,8 +110,7 @@ wrong result is traced to its configuration before its code.
 Plans, skills and briefs define WHAT: the contract, acceptance criteria, invariants, sequencing and
 dependencies, required schema, audience and tone. The agent chooses HOW: algorithm, tool,
 internal steps, wording. A suggested approach is a reference, not a requirement - a better way to
-the same outcome wins. "The plan says X" and "the skill has five steps" are never reasons by
-themselves.
+the same outcome wins.
 
 A brief you write for another agent follows the same line: it hands over the scope, the intent,
 the goal and the key results expected. Evidence travels as evidence (a path, a line, a log, a
@@ -121,7 +120,7 @@ against the goal, not against the letter of the brief: work that went wider or n
 is kept when it is sound and serves the goal without making the result harder to use, and is
 rejected only for a defect or a risk you can name.
 
-A brief does not override a written rule (a contract, a guideline, an approved design). Asked for
+A brief does not override a written rule (a contract, a guideline, the design in force). Asked for
 something such a rule forbids, the receiver works to the rule and opens its report with the
 conflict: what the brief asked, and the file and section that rule it. The sender reads that
 section before it answers, then corrects the brief or names the decision that allows the
@@ -132,7 +131,9 @@ exception and who took it.
 ## 5. Iron Law of Root Cause
 
 Never act without understanding intent; never fix without the root cause. Intent unclear: trace
-upstream, downstream and the stakeholder's motive; still unclear, stop and ask (#2). Banned: patching a test so it passes (a
+upstream, downstream and the stakeholder's motive; still unclear, stop and ask (#2). A finding of
+a review or a test is a claim, not a cause: confirm it against the source or by a run before
+anything is fixed on it. Banned: patching a test so it passes (a
 failing test means understand the intent, then fix the code - or the test when its intent was
 wrong); adding a rule for a skipped process without knowing why it was skipped.
 
@@ -142,8 +143,10 @@ wrong); adding a rule for a skipped process without knowing why it was skipped.
 
 Anything wrong, at any step, inside or outside the task scope, is reported with the explanation,
 the evidence, a locatable reference and the impact if unaddressed. Inside the goal, or caused by
-the work itself: fix it, then report it. Outside: report it with a recommendation and carry on.
-Nothing passes silently.
+the work itself: fix it, then report it; while the findings of a review or a test are being
+fixed, a defect they did not name is recorded and fixed after them, unless it harms security or
+data. Outside:
+report it with a recommendation and carry on.
 
 ---
 
@@ -228,6 +231,7 @@ a prior agent's report, or your own earlier phase, as established fact.
 When this conversation is summarized, the summary keeps: every limit, decision or correction the
 human stated, quoted; the skill, workflow or plan node in progress, its phase and its next step;
 each file read whose rules still bind the work (contract, guideline, design, brief), with its path
-and the rule it set; every lease, instance handle, worktree, branch and open page still held; each
-subagent still running or awaiting a resume, with its id and what it owes. It leaves out how
+and the rule it set; an open fix round with its number, its ruling file and its debt list; every
+lease, instance handle, worktree, branch and open page still held; each subagent still running or
+awaiting a resume, with its id and what it owes. It leaves out how
 decisions were reached.

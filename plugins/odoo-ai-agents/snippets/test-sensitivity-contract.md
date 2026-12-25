@@ -115,11 +115,12 @@ it does and nothing else covers it, keep it running as a real user with that sce
 ## The loop, bounded
 
 Integrated run red: compare each failing test with the REQUEST. Its expectation was changed by the
-REQUEST, or it names a symbol the REQUEST renamed or removed -> re-launch the test-writer. It tests
-behavior the REQUEST did not change -> the code regressed: re-launch the coder. Unsure -> treat the
-code as wrong. Re-launch a worker fresh and tell it what happened before (`PRIOR ATTEMPT`) and what
-is wrong now (the failure evidence). At most 3 rounds, then `BLOCKED` with the evidence. Log each
-round (`${CLAUDE_PLUGIN_ROOT}/snippets/worklog-contract.md`).
+REQUEST, or it names a symbol the REQUEST renamed or removed -> the test is adjusted. It tests
+behavior the REQUEST did not change -> the code regressed: the code is fixed. Unsure -> treat the
+code as wrong. The node's owner makes three runs, then returns `BLOCKED` with the evidence; a red
+test a gate reports afterwards is a finding of the fix round
+(`${CLAUDE_PLUGIN_ROOT}/snippets/fix-round.md`). Log each run
+(`${CLAUDE_PLUGIN_ROOT}/snippets/worklog-contract.md`).
 
 ## Absorption probe
 

@@ -102,8 +102,8 @@ does not apply to the node. The docs repo's `repos[]` entry: `id` = the site row
 the series branch; `odoo-doc-site` creates the worktree itself.
 
 **Design is an INPUT to this plan, never a node of it.** No node's `approach` is
-`odoo-solution-design` and no node launches `odoo-solution-architect`; the design is read by
-pointer and approved before the plan exists. A design is optional at every complexity level
+`odoo-solution-design` and none launches `odoo-solution-architect` except `fix-round` for its
+ruling; the design is read by pointer and approved before the plan exists. A design is optional at every complexity level
 (`${CLAUDE_PLUGIN_ROOT}/snippets/planning-gate-contract.md` § Mandatory-planning rule); its absence
 is carried as `none`, never a node.
 
@@ -154,7 +154,8 @@ place; the rest keep their order.
   # model sonnet when a Given needs a fixture built (concurrency-guard.md, Model-tier selection)
   depends_on: [<last verify>]
   when: the diff touches a screen (odoo-ui-contract.md), a menu, a controller, or a state change of a model with a workflow
-  # A4 (mode A4, model sonnet) follows by step 5 of odoo-acceptance
+  # steps 2-3 of odoo-acceptance (scope, oracle readiness) run before this launch; A4 (mode A4,
+  # model sonnet) follows by its step 5
 - id: ui-review
   approach: odoo-ui-review   # invoked inline with SCREENS = the screens the diff touches, the design's MOCKUPS and SELF_PROVISION: worktree-addons
   approach_kind: skill
@@ -162,11 +163,7 @@ place; the rest keep their order.
   when: the diff touches a screen (odoo-ui-contract.md)
 - id: fix-round
   approach_kind: inline
-  approach: >-
-    the round of ${CLAUDE_PLUGIN_ROOT}/snippets/fix-round.md: triage once by resuming review-r2 with the reports of
-    acceptance and ui-review, check each item bound for the coder, SendMessage the node's coder
-    once with the fix list, then have review-r2, acceptance and the reviewer of ui-review verify
-    what the fix touched
+  approach: the rounds of ${CLAUDE_PLUGIN_ROOT}/snippets/fix-round.md over the reports of review-r2, acceptance and ui-review
   depends_on: [review-r2, acceptance, ui-review]
 - id: i18n
   approach: odoo-translator
@@ -287,9 +284,9 @@ command -v jq >/dev/null 2>&1 && find <ISOLATE_DIR>/integration/ -mindepth 1 -ma
    (`docs-module`) or `FROM CHANGE` (`docs-site`). The two docs nodes capture on different builds
    (`${CLAUDE_PLUGIN_ROOT}/snippets/docs-after-change.md` § One capture instance per build shape):
    `docs-module` takes the `odoo-i18n` export instance when one was handed on, `docs-site` builds
-   its own. A product defect a docs or `video` node reports is a `fix-round` finding: send it to
-   the node's coder before `integrate`, then have only the shots and scenes that show what the
-   fix changed taken again.
+   its own. A product defect a docs or `video` node reports is a finding of the change's fix
+   round (`${CLAUDE_PLUGIN_ROOT}/snippets/fix-round.md`, the count continues) before
+   `integrate`; then only the shots and scenes that show what the fix changed are taken again.
 4. On return, record `status`, `produced`, the commit range and the evidence paths in the run
    file. A build node's return that lacks a line of the coder's § Return goes back to that coder
    once (`SendMessage`) for the missing step. Its range then gets its mechanical review before
@@ -297,14 +294,18 @@ command -v jq >/dev/null 2>&1 && find <ISOLATE_DIR>/integration/ -mindepth 1 -ma
    `odoo-code-reviewer` `MODE: R1` (`model: haiku`; brief:
    `${CLAUDE_PLUGIN_ROOT}/skills/odoo-code-review/references/agent-prompts.md`, `DIFF_PATH` =
    the diff file the coder returned, `RUN_MODULES` = the modules earlier nodes changed), send
-   its CRITICAL and HIGH findings to that node's coder with `SendMessage`, and resume the same
-   reviewer with the diff file of the fix; three rounds, then the node is
-   `BLOCKED` with the findings. Its report path joins the run's `R1_FINDINGS`. Then
+   its CRITICAL and HIGH findings to that node's coder with `SendMessage` once, and resume the
+   same reviewer once with the diff file of the fix; a finding the coder returns as
+   `not a defect` or that is still open joins the ruling of `fix-round`, its MED and LOW the
+   debt list. Its report path joins the run's `R1_FINDINGS`. Then
    cherry-pick a source node's range onto `run-integration` through `git-ops`
    (`${CLAUDE_PLUGIN_ROOT}/skills/_shared/integration-loop.md`; a node that lands its own PR is
    exempt); a continuation `next[]` entry
    with confidence >= 0.5 becomes a dynamic node, below 0.5 a suggestion in the summary.
-5. A worker that returns `BLOCKED` or `NEEDS_CONTEXT` without a `gate:` is launched once more one
+5. A coder's `NEEDS_CONTEXT` under `disputes: ruling` or `disputes: design` carries evidence
+   against the ruling or the design: resume that document's author with it once, then the coder
+   with the answer (`odoo-coding` step 6); never a relaunch. Any other worker that
+   returns `BLOCKED` or `NEEDS_CONTEXT` is launched once more one
    tier higher with its own artifacts as `PRIOR_FINDINGS`; after a second failure the node is set
    aside with its evidence, the nodes that do not depend on it run on, and the run's final report
    presents it for a decision. A resumed round (a fix, a verification of a fix) goes to the SAME
@@ -335,7 +336,8 @@ lint-class gate over the aggregate diff (the module set of
 per module, base modules first and dependents after (the tree unchanged by the rewrite; a
 module the run adds or removes carries in its commit the changes this forces in other modules),
 push it and open ONE PR against the principal branch (update it when a resumed run finds one
-open). A fix made once the PR is open is folded into the commit it corrects
+open); its body carries what the fix round handed over: the open causes, the expected values
+that changed, the debt left. A fix made once the PR is open is folded into the commit it corrects
 (`${CLAUDE_PLUGIN_ROOT}/snippets/commit-history.md`). A
 commit in the middle of the series may not pass the tests of a module that depends on a later
 one; the CI verdict is taken at the branch tip. `monitor` and `merge` are plan nodes, never
@@ -376,7 +378,8 @@ the evidence, what changing it takes), `status`, `cursor`, `budget`, `repos[]` (
 `id` origin-derived, `base`, `verify`, `commit`, `confidential`, `worktree_root` from
 `project_dir` axis `worktree`; the docs repo's entry has no `worktree_root`), `nodes[]` (the Block 1 fields plus `status`
 `PENDING|READY|RUNNING|DONE|FAILED|SKIPPED|BLOCKED|NEEDS_CONTEXT`, `produced`, `contract` = the last
-continuation block), `dynamic_nodes[]`, `gate_log[]`, `completion`. A node that uploaded a video
+continuation block), `fix_round` (`{round, open, ruling, debt}` while a round of `fix-round.md` is
+open, else absent), `dynamic_nodes[]`, `gate_log[]`, `completion`. A node that uploaded a video
 records it in its `produced.videos[]`: `{video_id, lang, purpose, watch_url, embed_url,
 embedded_in: [<repo id>#<PR number>, ...]}` - what `publish-videos` reads to know which video
 belongs to which PR; the runner fills `embedded_in` when `integrate` returns the PR. `repo: null` only for a node

@@ -13,9 +13,9 @@ its own contract; the brief gives it what only the caller knows.
 2. **Evidence, not your conclusion.** What you observed travels as something the agent can open: a
    path and line, a log path, a failing test id with its first traceback line, a finding in a
    report file. Your diagnosis, suspected cause or preferred fix stays out; when it must be said,
-   it is one line labelled `HYPOTHESIS:`. This binds a fix round and a re-dispatch most, because
-   there you hold an analysis: send the findings file and the evidence, and let the agent find the
-   cause.
+   it is one line labelled `HYPOTHESIS:`. This binds a re-dispatch most: there you hold an
+   analysis; a fix round sends the ruling and its cause ids
+   (`${CLAUDE_PLUGIN_ROOT}/snippets/fix-round.md`).
 3. **Resolved values.** Pass the actual path, profile, version, interpreter, `SHARE_DIR` and
    `ISOLATE_DIR`, never "read X to find it". A line number, SHA or count is true only in the tree
    it was measured in: give it with where and at which commit; the receiver re-measures and
@@ -42,7 +42,7 @@ objective), but the content is there.
 | 3 | `SCOPE` | non-trivial work | what is in, what is out |
 | 4 | `INPUTS` | always; `none yet` when nothing exists | absolute paths of prior artifacts under their usual keys (`DESIGN_DOC`, `MASTER_DESIGN_DOC`, `SRS`, `RECON`, `SURVEY`, `GAP_MATRIX`, `ORACLE_PATH`, `CATALOG_PATH`, `DIFF_PATH`); prior findings as `file:line` |
 | 5 | `WORKTREE_PATH` | the work writes git-tracked files | absolute; the worker receives it and never creates it. `SHARE_DIR` and `ISOLATE_DIR` go with it, resolved once against that root (`${CLAUDE_PLUGIN_ROOT}/snippets/state-root-resolution.md` § Cross-worktree dispatch); `BASE` when the agent must know the base ref |
-| 6 | `ACCEPTANCE` | always | a pointer, never a restatement: the design or SRS criteria for a designer or coder, the immutable oracle for a tester, the raw requirement only for the QA planner |
+| 6 | `ACCEPTANCE` | always | a pointer, never a restatement: the design or SRS criteria for a designer or coder, the oracle for a tester, the raw requirement only for the QA planner |
 | 7 | `DELIVERABLE`, `RETURN` | always | the artifact, where it lands, what the final message contains |
 | 8 | `CONSTRAINTS` | when any | hard boundaries: read-only, do not commit, paths not to touch, human gates, confidentiality |
 | 9 | `INSTANCE_HANDLE` | instance work | the handle, or `none provisioned` |

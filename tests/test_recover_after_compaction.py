@@ -145,7 +145,7 @@ def _notice(proc):
 
 
 def _owned_run(tmp_path, run_id="r42", cursor="n2", approach="odoo-test-writing", kind="skill",
-               autonomy=None):
+               autonomy=None, **extra):
     """A run record this session wrote last: a tool call naming it, stamped around the write."""
     isolate = tmp_path / "isolate"
     isolate.mkdir(exist_ok=True)
@@ -155,6 +155,7 @@ def _owned_run(tmp_path, run_id="r42", cursor="n2", approach="odoo-test-writing"
     rf.write_text(json.dumps({
         "run_id": run_id, "status": "NEEDS_NEXT", "cursor": cursor,
         **({"autonomy": autonomy} if autonomy is not None else {}),
+        **extra,
         "nodes": [{"id": "n1", "approach": "odoo-coding", "approach_kind": "skill"},
                   {"id": cursor, "approach": approach, "approach_kind": kind}]}), encoding="utf-8")
     time.sleep(0.05)
@@ -307,6 +308,66 @@ def test_a_run_another_session_wrote_is_not_named(tmp_path):
     assert "Run in progress" not in ctx and "autonomy" not in ctx
 
 
+# --------------------------------------------------------------------------- open fix round
+
+def _notice_for_run(tmp_path, session, **run_extra):
+    """(run file, notice) for a session that owns a run record carrying `run_extra`."""
+    rf, run_lines = _owned_run(tmp_path, **run_extra)
+    t = _transcript(tmp_path, run_lines)
+    env = _env(tmp_path, ODOO_AI_WORKTREE_DIR=str(tmp_path / "isolate"))
+    return rf, _notice(_run(RECOVER, _payload(session_id=session, transcript_path=str(t), cwd=str(tmp_path)), env))
+
+
+def _run_sentence(rf):
+    return f"Run in progress: r42 at {rf}, node n2 (odoo-test-writing) - read the run file before the next step."
+
+
+def _round_sentence(n, ruling):
+    named = f" (ruling: {ruling})" if ruling else ""
+    return f"Fix round {n} is open{named}: read {PLUGIN}/snippets/fix-round.md and the ruling before its next step."
+
+
+@needs_jq
+@pytest.mark.parametrize("ruling", ["/x/ruling-r42.md", ""])
+def test_an_open_fix_round_is_named_right_after_the_run_with_its_ruling_and_contract(tmp_path, ruling):
+    fix = {"round": 3, "open": ["c1"], "ruling": ruling, "debt": "/x/debt.md"}
+    rf, ctx = _notice_for_run(tmp_path, "s-round", fix_round=fix)
+    assert ctx == f"{HEAD} {_run_sentence(rf)} {_round_sentence(3, ruling)} {TAIL}"
+    assert (PLUGIN / "snippets" / "fix-round.md").is_file()
+
+
+@needs_jq
+@pytest.mark.parametrize("extra", [
+    {}, {"fix_round": "round 2"}, {"fix_round": None}, {"fix_round": {"round": -1, "ruling": "/x/r.md"}},
+    {"fix_round": {"round": 0}}, {"fix_round": {"round": 1.5}}, {"fix_round": {"round": "2"}},
+    {"fix_round": {"ruling": "/x/r.md"}},
+])
+def test_a_run_without_a_well_formed_fix_round_gets_the_run_sentence_alone(tmp_path, extra):
+    rf, ctx = _notice_for_run(tmp_path, "s-noround", **extra)
+    assert ctx == f"{HEAD} {_run_sentence(rf)} {TAIL}"
+
+
+@needs_jq
+def test_a_long_or_spread_ruling_path_is_bounded_to_one_line(tmp_path):
+    _, ctx = _notice_for_run(tmp_path, "s-long", fix_round={"round": 1, "ruling": "/x/a\n\t b" + "y" * 20000})
+    named = re.search(r"\(ruling: (.*?)\): read ", ctx).group(1)
+    assert named.startswith("/x/a by") and len(named) <= 300
+
+
+@needs_jq
+def test_steering_records_the_open_fix_round_and_recovery_reads_it_from_the_state_file(tmp_path):
+    fix = {"round": 2, "open": ["c1"], "ruling": "/x/ruling.md", "debt": "/x/debt.md"}
+    rf, run_lines = _owned_run(tmp_path, fix_round=fix)
+    t = _transcript(tmp_path, run_lines)
+    env = _env(tmp_path, ODOO_AI_WORKTREE_DIR=str(tmp_path / "isolate"))
+    assert _run(STEER, _steer_payload("s-sr", t, tmp_path), env).returncode == 0
+    state = json.loads((tmp_path / "state" / "compaction" / "s-sr.json").read_text(encoding="utf-8"))
+    assert state["run"]["round"] == {"n": 2, "ruling": "/x/ruling.md"}
+    rf.unlink()  # only the state file can name the round now
+    ctx = _notice(_run(RECOVER, _payload(session_id="s-sr"), env))
+    assert _round_sentence(2, "/x/ruling.md") in ctx
+
+
 # --------------------------------------------------------------------------- steering + state file
 
 def _steer_payload(session, t, cwd):
@@ -327,7 +388,7 @@ def test_steering_prints_the_ethos_section_and_records_what_recovery_reads(tmp_p
     state = json.loads((tmp_path / "state" / "compaction" / "s-steer.json").read_text(encoding="utf-8"))
     assert state["skills"] == [skill]
     assert state["run"] == {"id": "r42", "path": str(rf), "cursor": "n2",
-                            "approach": "odoo-test-writing", "autonomy": "unattended"}
+                            "approach": "odoo-test-writing", "autonomy": "unattended", "round": None}
     assert "files" not in state
 
     # The transcript is gone by the time recovery runs: the state file alone carries the facts.
