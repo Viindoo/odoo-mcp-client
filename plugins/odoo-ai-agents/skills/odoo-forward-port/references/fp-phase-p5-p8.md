@@ -44,11 +44,11 @@ the OSM grounding in this context.
 
 1. Invoke the `git-toolkit:git-ops` skill (via the Skill tool) for the conflict-marker scan AND the
    list of files the ported range changed (everything after `merge_base` up to the source SHA) in
-   ONE dispatch (git-ops writes both to a findings file, filtered to non-empty entries, and returns
-   the path). The same dispatch proves the lint-only modules (`installable_false: yes`) as
+   ONE dispatch: the request names a file under the run's artifact directory, and git-ops writes
+   both lists there, filtered to non-empty entries. The same dispatch proves the lint-only modules (`installable_false: yes`) as
    `[[fp-installable-false]]` § Lint-only lane states; their files leave the list of step 2 and
    of P7.
-2. Dispatch `Explore` (read-only, `model: haiku` on the launch) over that returned file list to ground every Odoo symbol it
+2. Dispatch `Explore` (read-only, `model: haiku` on the launch) over that file list to ground every Odoo symbol it
    references (field / method / model / view ref / external-id / manifest depend / ORM chain)
    against the TARGET version, per `[[fp-symbol-survival-check]]` sections 1-2.5. Never issue the OSM
    calls here.

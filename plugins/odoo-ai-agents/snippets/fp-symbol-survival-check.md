@@ -19,7 +19,7 @@ Check BOTH categories - do NOT limit to files with conflict markers:
 Invoke the **`git-toolkit:git-ops`** skill (via the Skill tool) to enumerate the source-touched files:
 the files changed by the commits after the merge base of the target and the source ref, up to the
 source ref (`merge_base:` in the run's `range.md`; on a cross-repo port git-ops adds the source
-remote first). git-ops writes the sorted unique file list to a findings file and returns the path.
+remote first). git-ops writes the sorted unique file list to the file the request names.
 Use that list as the scope for categories 1 and 2 below.
 
 Cross-reference that list against the clean working tree files. Category 2 is where

@@ -147,7 +147,7 @@ gate_hit: <protected branch <branch> | S4 dirty tree | ... | n/a>   (populate on
 confirmation_needed: <what the human must confirm | n/a>
 conflicted_files: [<relative paths> | n/a]   (BLOCKED-CONFLICT only: rebase/merge/cherry-pick stopped on an unresolved conflict)
 stopped_commit: <sha | n/a>   (BLOCKED-CONFLICT only: commit SHA where the conflict was detected)
-findings_file: <absolute path>
+findings_file: <absolute path | n/a>
 summary: <one line>
 ```
 
