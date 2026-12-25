@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [8.24.0] - 2026-12-25
+
 ### Changed
 
 - The review-fix loop is one bounded round, stated once in `snippets/fix-round.md` and used by
