@@ -79,7 +79,7 @@ git-surveyor result
 phase: <map | evaluate | verify | analyze>
 findings_file: <absolute path | n/a>
 summary: <one line>
-key_findings:  # <=5 key lines; fact + evidence (SHA/path/count) each
+key_findings:  # fact + evidence (SHA/path/count) each; <=5 lines when a findings file holds the rest
   - <fact + evidence (SHA/path/count)>
   - <fact + evidence>
 verdict: <PASS | FAIL | n/a> (- one-line reason if a verify)

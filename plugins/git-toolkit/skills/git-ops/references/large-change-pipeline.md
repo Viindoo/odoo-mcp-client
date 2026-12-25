@@ -8,9 +8,10 @@ phase tier) lives only in `${CLAUDE_PLUGIN_ROOT}/snippets/git-nesting-protocol.m
 Each leaf brief the lead writes states the phase's request and expected result, never git commands
 or flags: the leaf owns that know-how (the commands are in the recipes named below).
 
-Findings live under `.git-toolkit/<run-slug>/` (gitignore it). Every dispatch is a cold spawn with
-a self-contained brief that names the leaf's findings-file path there; every return is a 5-line
-summary + that path.
+The run's files live in one run directory outside the repository: the one the lead's brief names,
+else one the lead creates with `mktemp -d`; it stays after the report, which names its
+`plan_file`. Every dispatch is a cold spawn with a self-contained brief that names the leaf's
+findings-file path there; every return is a 5-line summary + that path.
 
 ## P1 - MAP (git-surveyor, parallel x N)
 
