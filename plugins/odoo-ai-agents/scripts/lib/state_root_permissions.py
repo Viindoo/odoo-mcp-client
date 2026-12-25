@@ -300,8 +300,7 @@ def cmd_apply(settings_path: str, plugin_root: str, state_root: str) -> int:
         print(f"ok state-root planning permissions allow-listed in {settings_path}:")
         for rule, _is_state_rule in step_rules(plugin_root, state_root):
             print(f"   {rule}")
-        print("i  because permissions are finalized BEFORE SessionStart hooks run, RESTART Claude "
-              "Code once (or start a new session) for them to take effect this session.")
+        print("i  start a new session for them to take effect.")
 
     # Self-verify against what is on disk now.
     if cmd_check_quiet(settings_path, plugin_root, state_root):

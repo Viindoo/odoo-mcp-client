@@ -23,7 +23,7 @@
 #     default root's scratch directory) is never granted rules, and the plugin's own
 #     earlier rules for a root that is gone (or sits under a system temp directory) are
 #     removed - the step script owns both decisions (see its EPHEMERAL STATE ROOTS note).
-#     The restart nudge below is shown only when a rule was really added.
+#     The new-session notice below is shown only when a rule was really added.
 #   - Honours CLAUDE_SETTINGS (the step script reads it) for tests / non-default
 #     homes - never hard-codes the path.
 set -uo pipefail
@@ -51,7 +51,7 @@ if [ "${_rc}" -eq 0 ]; then
     *"allow-listed in"*) ;;
     *) exit 0 ;;
   esac
-  _msg="odoo-ai-agents: NEW state-root planning permissions were just added to Claude settings - because permissions are finalized BEFORE SessionStart hooks run, RESTART Claude Code once (or start a new session) for them to take effect this session."
+  _msg="odoo-ai-agents: state-root planning permissions were added to Claude settings; start a new session for them to take effect."
 else
   _msg="odoo-ai-agents: could not auto-allow state-root planning permissions (rc=${_rc}). Run /odoo-ai-agents:odoo-setup permissions. Detail: ${_out}"
 fi

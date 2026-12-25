@@ -141,7 +141,7 @@ def sessions(tmp_path_factory):
 
 def test_ephemeral_root_under_system_temp_gets_no_rules(sessions):
     assert sessions.after_temp_run == []
-    assert sessions.second_temp_run.stdout == "", "an ephemeral root must not trigger the restart nudge"
+    assert sessions.second_temp_run.stdout == "", "an ephemeral root must not trigger the new-session notice"
 
 
 def test_scratch_dir_of_default_root_gets_no_rules(sessions):

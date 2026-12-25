@@ -87,7 +87,7 @@ session holds (`lease_list` scope `all`, `age_s`) with the `lease_gc` remedy. Th
   every installed version directory of the plugin and removed only for a directory that is
   gone, so sessions of different versions never undo each other's rules.
   Asks [Y/n] itself; after `apply` it prints the exact rules written and
-  instructs ONE restart.
+  says to start a new session.
 - **34-auto-mode** - `propose` derives, from this machine only, the trusted roots (parent of every
   catalog `addons_path` plus the state root's `projects`), the organization (owner of `origin`), the
   fork owner (owner of each other remote the user pushes to, never a fetch-only upstream; one `FORK_QUESTION` only when no clone has a pushed fork - see **Fork resolution**) and the protected branches (the remote's default branch plus
