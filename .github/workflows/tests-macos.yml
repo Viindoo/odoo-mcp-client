@@ -1,0 +1,62 @@
+name: tests-macos
+
+# The test suite on macOS, on Apple Silicon. It is a workflow of its own, outside `validate`,
+# because GitHub does not always give an arm64 job a runner and the marketplace pin waits for
+# `validate` alone (pin-sha.yml): a run of this workflow holds no release. It runs on the same
+# events as `validate`, and a job GitHub stopped is started again (rerun-unassigned.yml).
+
+permissions:
+  contents: read
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+# A newer push to a pull request replaces the run of the push before it, so a run nobody waits
+# for holds no runner. A push to master is its own group: every merge is built to the end.
+concurrency:
+  group: tests-macos-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests-macos:
+    name: tests (${{ matrix.os }}, ${{ matrix.part }})
+    # The same steps as the Linux suite jobs of validate.yml, plus the browser-deps check on the two
+    # shard entries: it needs no runner of its own, and like the install check it runs after the
+    # tests, even when one failed. Each entry names its image, and between them the shard entries
+    # cover both macOS versions. At most two runners at a time (`max-parallel`); the third entry
+    # waits for a free one.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - {os: macos-15, part: serial + install check, test_part: serial, test_shard: '', browser_deps: false}
+          - {os: macos-26, part: parallel 2/2 + browser deps, test_part: parallel, test_shard: '2/2', browser_deps: true}
+          - {os: macos-15, part: parallel 1/2 + browser deps, test_part: parallel, test_shard: '1/2', browser_deps: true}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: make test-run PYTEST="python -m pytest --durations=25" TEST_PART="${{ matrix.test_part }}" TEST_SHARD="${{ matrix.test_shard }}"
+      - if: ${{ !cancelled() && matrix.test_part == 'serial' }}
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - if: ${{ !cancelled() && matrix.test_part == 'serial' }}
+        run: npm install -g @anthropic-ai/claude-code@latest
+      - name: Plugins of this commit install and load in Claude Code
+        if: ${{ !cancelled() && matrix.test_part == 'serial' }}
+        run: make install-check
+      - name: Browser deps install and launch
+        if: ${{ !cancelled() && matrix.browser_deps }}
+        uses: ./.github/actions/browser-deps

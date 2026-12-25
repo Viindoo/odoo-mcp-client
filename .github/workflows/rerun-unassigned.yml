@@ -1,9 +1,9 @@
 name: Re-run jobs GitHub stopped
 
-# A `validate` job can be stopped by GitHub itself: cancelled before a runner took it, or stopped
-# at its time limit while it ran. The run then ends red (or cancelled, when a job stopped at its
-# limit is the only one that did not pass). When those are the only jobs that did not pass, the
-# jobs are started again:
+# A job of `validate` or `tests-macos` can be stopped by GitHub itself: cancelled before a runner
+# took it, or stopped at its time limit while it ran. The run then ends red (or cancelled, when a job
+# stopped at its limit is the only one that did not pass). When those are the only jobs that did not
+# pass, the jobs are started again:
 #   - a job no runner picked up, four times at most, so a run has five attempts in all;
 #   - a job stopped at its time limit, once, on the run's first attempt: a stalled download passes
 #     the second time, a job that hangs for a real reason does not. On a later attempt a timed-out
@@ -11,14 +11,15 @@ name: Re-run jobs GitHub stopped
 # A job that ran and failed is left alone, and so is a run that a person or a newer push cancelled
 # (the rule: scripts/ci_rerun_decision.py, tests/test_ci_rerun_decision.py).
 #
-# A push to master that ends not green and is not started again ends this run red, with the commit
-# and the jobs in the way in its message: the commit is not published (pin-sha.yml), and the red
-# run shows in the Actions list and reaches the people GitHub notifies about a failed run. A pull
-# request run that is not started again ends without error.
+# A `validate` run of a push to master that ends not green and is not started again ends this run
+# red, with the commit and the jobs in the way in its message: the commit is not published
+# (pin-sha.yml), and the red run shows in the Actions list and reaches the people GitHub notifies
+# about a failed run. A `tests-macos` run holds no release and a pull request run publishes nothing:
+# one that is not started again ends this run without error.
 
 on:
   workflow_run:
-    workflows: [validate]
+    workflows: [validate, tests-macos]
     types: [completed]
 
 # actions: write starts the failed jobs again; checks: read reads the annotations that say why a
@@ -67,6 +68,7 @@ jobs:
       - name: Fail, naming the master commit that is not published
         if: >-
           !cancelled() &&
+          github.event.workflow.name == 'validate' &&
           github.event.workflow_run.event == 'push' &&
           github.event.workflow_run.head_branch == 'master' &&
           steps.again.outcome != 'success'

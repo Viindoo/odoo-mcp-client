@@ -62,11 +62,12 @@ runs alone after the parallel pass. Distribution is by file, so a module-scoped 
 once per file and a fixed port belongs to one file only. `requirements.txt` is read by `make setup`
 and by CI only; nothing in it is installed on a plugin user's machine.
 
-CI (`.github/workflows/validate.yml`) runs the suite on Linux and on macOS, each as three
-jobs (the serial pass, and the parallel pass as two shards split by test file:
+CI runs the suite on Linux (`.github/workflows/validate.yml`) and on macOS
+(`.github/workflows/tests-macos.yml`, Apple Silicon), each as three jobs (the serial pass, and the
+parallel pass as two shards split by test file:
 `make test-run TEST_PART=<serial|parallel> TEST_SHARD=<i>/<n>`) - concurrent on Linux, at most two
-macOS arm64 runners at a time, with the macOS arm64 browser-deps checks riding on those test
-jobs - plus `check_deps.py`, the
+at a time on macOS, where the Apple Silicon browser-deps checks ride on the shard jobs. `validate`
+also runs `check_deps.py`, the
 gen-idempotency check, and the orchestration + workflow-schema lints (both STRICT/enforced) on
 every PR. Match these locally with `make validate` before pushing. Every PR also installs the
 plugins of its own commit in Claude Code and fails when one does not load
@@ -75,12 +76,14 @@ never a copy kept here), and prints what the marketplace pin would decide for it
 fetches from the network asks again through `try_again` of `scripts/marketplace_catalog.py` when
 the failure can pass (a 5xx or 429 answer, no answer, a cut connection), and reports a refusal that
 stands at once. A newer push to a pull request
-cancels the run of the push before it; a job GitHub stopped is started again by
-`.github/workflows/rerun-unassigned.yml` (the rule: `scripts/ci_rerun_decision.py`) - one no hosted
-runner picked up four times at most, one stopped at its time limit once, on the run's first attempt -
-and a macOS test job alternates between the two arm64 macOS images from one attempt to the next. A
-push to master whose run ends not green and is not started again ends that workflow's run red,
-naming the commit that was not published.
+cancels the run of the push before it; a job of either workflow that GitHub stopped is started
+again by `.github/workflows/rerun-unassigned.yml` (the rule: `scripts/ci_rerun_decision.py`) - one
+no hosted runner picked up four times at most, one stopped at its time limit once, on the run's
+first attempt. A push to master whose `validate` run ends not green and is not started again ends
+that workflow's run red, naming the commit that was not published.
+A release waits for `validate` alone, and no job of `validate` asks for a macOS arm64 runner:
+GitHub does not always provide one. A check that needs Apple Silicon goes in `tests-macos.yml`,
+never in `validate`; a red `tests-macos` run holds no release, so read it before merging.
 `pin-sha.yml` publishes a master commit to the marketplace only after its `validate` run ended
 green, when plugin content changed since the commit pinned now, and never moves the pin backwards
 (`scripts/ci_pin_decision.py`); it then installs the published plugins and fails, with the

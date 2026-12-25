@@ -93,20 +93,19 @@ def _workflow(name):
     return yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text())
 
 
-@pytest.mark.parametrize("name", ["validate.yml", "pin-sha.yml"])
+@pytest.mark.parametrize("name", ["validate.yml", "tests-macos.yml", "pin-sha.yml"])
 def test_every_job_of_the_workflow_has_a_time_limit(name):
     for job, spec in _workflow(name)["jobs"].items():
         assert isinstance(spec.get("timeout-minutes"), int), f"{name}: job {job} has no timeout-minutes"
 
 
 def test_the_suite_runs_on_both_oses_as_a_serial_job_and_two_parallel_shards():
-    jobs = _workflow("validate.yml")["jobs"]
-    for name, prefix in (("tests-linux", "ubuntu"), ("tests-macos", "macos")):
-        include = jobs[name]["strategy"]["matrix"]["include"]
+    for workflow, name, prefix in (("validate.yml", "tests-linux", "ubuntu"),
+                                   ("tests-macos.yml", "tests-macos", "macos")):
+        include = _workflow(workflow)["jobs"][name]["strategy"]["matrix"]["include"]
         assert {(e["test_part"], e["test_shard"]) for e in include} == {
             ("serial", ""), ("parallel", "1/2"), ("parallel", "2/2")}
         assert len(include) == 3 and all(e["os"].startswith(prefix) for e in include)
-        assert all(image.startswith(prefix) for e in include for image in e.get("runners", [e["os"]]))
 
 
 def test_the_marketplace_pin_waits_for_a_successful_validate_run_of_a_master_push():

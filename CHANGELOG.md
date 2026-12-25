@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- CI: the macOS run of the test suite is a workflow of its own, `tests-macos`, and `validate`
+  asks GitHub for no macOS arm64 runner. A commit is published once `validate` is green, so a job
+  GitHub gives no arm64 runner can no longer hold a release back. `tests-macos` runs on the same
+  events as `validate` and its jobs are started again by the same rule when GitHub stops them; a
+  red `tests-macos` run is read on the pull request, before the merge. The two-image alternation
+  between attempts is removed: GitHub left the same share of jobs without a runner on each image.
+
 ### Fixed
 
 - CI: the install check and the pin preview ask again, a bounded number of times, when a host

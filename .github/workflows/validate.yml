@@ -22,7 +22,7 @@ jobs:
     # Linux runners are plentiful: the suite runs as three concurrent jobs - the timing-sensitive
     # serial pass alone, and the parallel pass as two shards split by test file
     # (`make test-run TEST_PART=... TEST_SHARD=...`; tests/conftest.py `--shard`). The macOS jobs
-    # run the same steps in `tests-macos`.
+    # run the same steps in tests-macos.yml.
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -56,57 +56,6 @@ jobs:
       - name: Plugins of this commit install and load in Claude Code
         if: ${{ !cancelled() && matrix.test_part == 'serial' }}
         run: make install-check
-
-  tests-macos:
-    name: tests (${{ matrix.os }}, ${{ matrix.part }})
-    # macOS arm64 runners are scarce and GitHub cancels a job it did not assign one to in time, so
-    # this job asks for at most two at a time (`max-parallel`); the third entry waits for a
-    # free one. Together with browser-deps (one Intel runner) that is every macOS runner a run
-    # requests. Same steps as tests-linux, plus the browser-deps check on the entries that carry
-    # it: it needs no runner of its own, and like the install check it runs after the tests,
-    # even when one failed.
-    # Each entry names its two arm64 images, and the attempts of the workflow run
-    # (`github.run_attempt`) alternate between them: the first image on attempts 1, 3 and 5, the
-    # second on attempts 2 and 4. A re-run of a job no runner picked up (rerun-unassigned.yml, up to
-    # the fifth attempt) therefore asks the other image than the one that had no machine. Attempt 1
-    # covers both macOS versions. An expression has no arithmetic, so the expression names the even
-    # attempts the automatic re-run reaches and every other attempt asks the first image; its
-    # alternation reaches as far as the automatic re-run does (tests/test_ci_runner_budget.py checks
-    # both). The job name names no image, so it is the same on every attempt; the first step logs
-    # the image and CPU the job really got.
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        include:
-          - {os: macos, runners: [macos-15, macos-26], part: serial + install check, test_part: serial, test_shard: '', browser_deps: false}
-          - {os: macos, runners: [macos-26, macos-15], part: parallel 2/2 + browser deps, test_part: parallel, test_shard: '2/2', browser_deps: true}
-          - {os: macos, runners: [macos-15, macos-26], part: parallel 1/2 + browser deps, test_part: parallel, test_shard: '1/2', browser_deps: true}
-    runs-on: ${{ github.run_attempt == 2 && matrix.runners[1] || github.run_attempt == 4 && matrix.runners[1] || matrix.runners[0] }}
-    steps:
-      - name: Runner image and CPU architecture
-        run: echo "image ${ImageOS:-unknown} ${ImageVersion:-unknown}, macOS $(sw_vers -productVersion), CPU $(uname -m)"
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - run: pip install -r requirements.txt
-      - run: make test-run PYTEST="python -m pytest --durations=25" TEST_PART="${{ matrix.test_part }}" TEST_SHARD="${{ matrix.test_shard }}"
-      - if: ${{ !cancelled() && matrix.test_part == 'serial' }}
-        uses: actions/setup-node@v6
-        with:
-          node-version: '22'
-      - if: ${{ !cancelled() && matrix.test_part == 'serial' }}
-        run: npm install -g @anthropic-ai/claude-code@latest
-      - name: Plugins of this commit install and load in Claude Code
-        if: ${{ !cancelled() && matrix.test_part == 'serial' }}
-        run: make install-check
-      - name: Browser deps install and launch
-        if: ${{ !cancelled() && matrix.browser_deps }}
-        uses: ./.github/actions/browser-deps
 
   deps-check:
     name: Skill ↔ Tool dependency check
@@ -227,19 +176,13 @@ jobs:
     # manual dispatch) so a regression in the setup step is caught before merge, not after.
     # Linux runners have passwordless sudo so the apply path can exercise
     # `playwright install-deps`; macOS needs no system packages (binary-only).
-    # This job holds the three Ubuntu versions and the one macOS runner of Intel (x86_64; the
-    # Playwright browser binary differs by CPU arch, not by OS minor, so one Intel job guards the
-    # x64 download). macOS 15 and 26 on arm64 (Apple Silicon) ride on the tests-macos jobs that
-    # run on those images (the first attempt of a run), so a run asks for no runner for them.
-    # The test jobs ask for no Intel image on any attempt, so this job holds the one Intel runner
-    # of a run.
-    # ubuntu-26.04 is in public preview (announced 2026-06-11) and is the OS that
-    # first required the Playwright 1.61 pin; preview images may have longer queues.
-    # Do NOT add macos-13 or macos-14: GitHub retired those runner images (2025-12-08 and
-    # 2026-11-02; the retirement brownouts cancel a pinned job within seconds), so a job pinned
-    # to either never gets a runner. The script's macOS branch is binary-only and
-    # version-agnostic, so it still works on macOS 13+ for users - CI simply can't
-    # host those runners anymore.
+    # This job holds the three Ubuntu versions and macOS on Intel (x86_64; the Playwright browser
+    # binary differs by CPU arch, not by OS minor, so one Intel job guards the x64 download).
+    # macOS 15 and 26 on Apple Silicon (arm64) ride on the shard jobs of tests-macos.yml, outside
+    # `validate`: GitHub does not always give an arm64 job a runner, and such a job must not keep a
+    # commit from being published.
+    # GitHub hosts no macos-13 or macos-14 image, so a job pinned to either never gets a runner.
+    # The script's macOS branch is binary-only and version-agnostic, so it works on macOS 13+.
     strategy:
       fail-fast: false
       matrix:
