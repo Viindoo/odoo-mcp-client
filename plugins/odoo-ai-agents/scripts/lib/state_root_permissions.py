@@ -32,13 +32,12 @@ the two decisions the step delegates:
   apply <settings.json> <plugin-root> <state-root>
       The whole of setup step 32 (32-permissions-state-root.sh owns the opt-out and the
       confirmation prompt), in one process with the settings file read once. The rules: the
-      Bash rules of every installed version directory (plugin_version_rules.py `roots`), the
-      Read/Edit pair of <state-root> (withheld when it is ephemeral), and the routine tool
-      rules of the plugin's local servers (plugin_mcp_servers.py `routine`). A rule an allow
-      entry already grants is not added (config_merge.py json-rule-covered, and
-      plugin_mcp_servers.py rule-covered for a local-server rule). Stale state-root pairs
-      (`prune` above) and the Bash rules of removed version directories
-      (plugin_version_rules.py `prune`) are removed.
+      Read/Edit pair of <state-root> (withheld when it is ephemeral) and the routine tool rules
+      of the plugin's local servers (plugin_mcp_servers.py `routine`). A rule an allow entry
+      already grants is not added (config_merge.py json-rule-covered, and plugin_mcp_servers.py
+      rule-covered for a local-server rule). Two kinds of entry are removed: stale state-root
+      pairs (`prune` above) and the Bash rules for scripts/lib/resolve_project_dir.sh of this
+      plugin (`retired_rules` below). No Bash rule is ever added.
       check: exit 0 when nothing would be added or removed, 1 otherwise; it also says on
       stderr when no Odoo Semantic allow rule is present (not this step's rule to write).
       apply: decides on a plain read and takes the settings lock only to write (deciding
@@ -51,6 +50,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -146,24 +146,46 @@ def cmd_prune(args: list[str]) -> int:
     return 0
 
 
-# The script the Bash rules run, relative to a plugin directory.
-RESOLVE_SCRIPT_REL = "scripts/lib/resolve_project_dir.sh"
 _OSM_PREFIXES = ("mcp__plugin_odoo-semantic-mcp_odoo-semantic", "mcp__odoo-semantic")
 
+_VERSION = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+_RETIRED_HEAD = "Bash(bash "
+# The command a retired Bash rule runs, in each shape a plugin release writes it: `share` or
+# `isolate`, bare or followed by ` *`.
+_RETIRED_TAILS = tuple(f"/scripts/lib/resolve_project_dir.sh {arg}{star})"
+                       for arg in ("share", "isolate") for star in ("", " *"))
 
-def step_rules(plugin_root: str, state_root: str) -> list[tuple[str, bool]]:
-    """Every rule step 32 manages, in write order, each with whether it is a Read/Edit
-    state-root rule (the only ones withheld for an ephemeral root): the Bash rules (own
-    directory first), the Read/Edit pair, the local-server tool rules."""
+
+def retired_rules(allow: list, plugin_root: str) -> list[str]:
+    """The allow[] entries that are Bash rules for scripts/lib/resolve_project_dir.sh of this
+    plugin: those naming <plugin-root> itself and, when its last path segment is a
+    MAJOR.MINOR.PATCH version, those naming any version directory beside it (whether or not
+    that directory still exists). Another plugin's rule, a rule for another script and every
+    other shape of rule for this script are the user's and stay."""
+    own = plugin_root.rstrip("/")
+    parent, name = os.path.split(own)
+    versions_parent = parent if parent and _VERSION.match(name) else ""
+    doomed = []
+    for entry in allow:
+        if not (isinstance(entry, str) and entry.startswith(_RETIRED_HEAD)):
+            continue
+        for tail in _RETIRED_TAILS:
+            if entry.endswith(tail):
+                root = entry[len(_RETIRED_HEAD):-len(tail)]
+                if root == own or (versions_parent and os.path.dirname(root) == versions_parent
+                                   and _VERSION.match(os.path.basename(root))):
+                    doomed.append(entry)
+                break
+    return doomed
+
+
+def step_rules(state_root: str) -> list[tuple[str, bool]]:
+    """Every rule step 32 adds, in write order, each with whether it is a Read/Edit state-root
+    rule (the only ones withheld for an ephemeral root): the Read/Edit pair, then the
+    local-server tool rules."""
     import plugin_mcp_servers  # noqa: PLC0415  (sibling lib)
-    import plugin_version_rules  # noqa: PLC0415  (sibling lib)
 
-    rules = []
-    for root in plugin_version_rules.roots(plugin_root, RESOLVE_SCRIPT_REL) or [plugin_root.rstrip("/")]:
-        rules.append((f"Bash(bash {root}/{RESOLVE_SCRIPT_REL} share *)", False))
-        rules.append((f"Bash(bash {root}/{RESOLVE_SCRIPT_REL} isolate *)", False))
-    rules.append((f"Read(/{state_root}/**)", True))
-    rules.append((f"Edit(/{state_root}/projects/**)", True))
+    rules = [(f"Read(/{state_root}/**)", True), (f"Edit(/{state_root}/projects/**)", True)]
     rules.extend((rule, False) for rule in plugin_mcp_servers.routine_tools())
     return rules
 
@@ -178,18 +200,16 @@ def _covered(allow: list, rule: str) -> bool:
 
 
 def converge(allow: list, plugin_root: str, state_root: str) -> dict:
-    """What step 32 does to `allow`, in memory: {allow, stale, vanished, added, log}, `log`
+    """What step 32 does to `allow`, in memory: {allow, stale, retired, added, log}, `log`
     naming each rule in write order with what was done with it ("withheld", "covered" or
     "added"). `allow` is not modified."""
-    import plugin_version_rules  # noqa: PLC0415  (sibling lib)
-
     stale = stale_rules(allow, state_root)
     kept = [e for e in allow if e not in stale]
-    vanished = plugin_version_rules.vanished_rules(kept, plugin_root, RESOLVE_SCRIPT_REL)
-    kept = [e for e in kept if e not in vanished]
+    retired = retired_rules(kept, plugin_root)
+    kept = [e for e in kept if e not in retired]
     ephemeral = is_ephemeral(state_root)
     added, log = [], []
-    for rule, is_state_rule in step_rules(plugin_root, state_root):
+    for rule, is_state_rule in step_rules(state_root):
         if ephemeral and is_state_rule:
             log.append(("withheld", rule))
         elif _covered(kept, rule):
@@ -198,11 +218,11 @@ def converge(allow: list, plugin_root: str, state_root: str) -> dict:
             kept.append(rule)
             added.append(rule)
             log.append(("added", rule))
-    return {"allow": kept, "stale": stale, "vanished": vanished, "added": added, "log": log}
+    return {"allow": kept, "stale": stale, "retired": retired, "added": added, "log": log}
 
 
 def _converged(outcome: dict) -> bool:
-    return not (outcome["stale"] or outcome["vanished"] or outcome["added"])
+    return not (outcome["stale"] or outcome["retired"] or outcome["added"])
 
 
 def _allow_of(data):
@@ -286,9 +306,9 @@ def cmd_apply(settings_path: str, plugin_root: str, state_root: str) -> int:
 
     if outcome["stale"]:
         print(f"ok removed stale state-root rules from {settings_path}: {outcome['stale']}.")
-    if outcome["vanished"]:
-        print(f"ok removed rules of removed plugin versions from {settings_path}: "
-              f"{outcome['vanished']}.")
+    if outcome["retired"]:
+        print(f"ok removed the Bash rules for resolve_project_dir.sh from {settings_path}: "
+              f"{outcome['retired']}.")
     for done, rule in outcome["log"]:
         if done == "withheld":
             print(f"i  {state_root} is an ephemeral state root - not adding {rule}.")
@@ -298,7 +318,7 @@ def cmd_apply(settings_path: str, plugin_root: str, state_root: str) -> int:
             print(f"ok Added {rule} to permissions.allow in {settings_path}.")
     if outcome["added"]:
         print(f"ok state-root planning permissions allow-listed in {settings_path}:")
-        for rule, _is_state_rule in step_rules(plugin_root, state_root):
+        for rule, _is_state_rule in step_rules(state_root):
             print(f"   {rule}")
         print("i  start a new session for them to take effect.")
 

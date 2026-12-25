@@ -69,7 +69,7 @@ session holds (`lease_list` scope `all`, `age_s`) with the `lease_gc` remedy. Th
 - **30-permissions** - appends browser tool prefixes to `permissions.allow[]`
   in `$CLAUDE_SETTINGS` = `~/.claude/settings.json`. Asks [Y/n] itself.
 - **32-permissions-state-root** - appends to `permissions.allow[]` in the same `$CLAUDE_SETTINGS`
-  the narrow state-root Bash/Read/Edit rules the planning pipeline needs (resolving and writing
+  the narrow state-root Read/Edit rules the planning pipeline needs (reading and writing
   under `$ODOO_AI_HOME`), and every tool of the `odoo-local` and `odoo-media` servers except the ones a human decides
   (`lease_gc`, `youtube_upload`, `youtube_set_privacy`, `youtube_delete`), so leasing, building,
   serving and giving back a test instance never waits on the auto-mode classifier; these tool
@@ -83,9 +83,8 @@ session holds (`lease_list` scope `all`, `age_s`) with the `lease_gc` remedy. Th
   only reports its absence and points there. Honours `ODOO_AI_NO_AUTO_PERMS=1`.
   Grants no Read/Edit rule to an ephemeral state root (under a system temp
   directory or the default root's `scratch/`) and removes its own earlier
-  pairs whose root is gone or under a system temp directory. Its Bash rules are written for
-  every installed version directory of the plugin and removed only for a directory that is
-  gone, so sessions of different versions never undo each other's rules.
+  pairs whose root is gone or under a system temp directory. It grants no Bash rule and
+  removes the `resolve_project_dir.sh` Bash rules a release of the plugin wrote.
   Asks [Y/n] itself; after `apply` it prints the exact rules written and
   says to start a new session.
 - **34-auto-mode** - `propose` derives, from this machine only, the trusted roots (parent of every

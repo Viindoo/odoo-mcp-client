@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ensure-state-root-permissions.sh - SessionStart self-apply of the narrow
-# state-root Bash/Read/Edit permission rules into ~/.claude/settings.json
+# state-root Read/Edit permission rules into ~/.claude/settings.json
 # so the planning pipeline (odoo-planner / intake Phase P)
 # runs without a per-call approval prompt for its routine $ODOO_AI_HOME reads
 # and writes.
@@ -23,6 +23,8 @@
 #     default root's scratch directory) is never granted rules, and the plugin's own
 #     earlier rules for a root that is gone (or sits under a system temp directory) are
 #     removed - the step script owns both decisions (see its EPHEMERAL STATE ROOTS note).
+#   - The step also removes the Bash rules for scripts/lib/resolve_project_dir.sh (see its
+#     NO BASH RULE FOR resolve_project_dir.sh note); a start that only removes rules is silent.
 #     The new-session notice below is shown only when a rule was really added.
 #   - Honours CLAUDE_SETTINGS (the step script reads it) for tests / non-default
 #     homes - never hard-codes the path.

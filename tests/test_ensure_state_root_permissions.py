@@ -3,7 +3,7 @@
 `hooks/ensure-state-root-permissions.sh` is a thin SessionStart wrapper around
 `scripts/setup-steps/32-permissions-state-root.sh` - the ONE machine-level bit that
 cannot ship in the repo: it idempotently self-applies the narrow state-root
-Bash/Read/Edit permission rules to the user's settings.json so the planning
+Read/Edit permission rules to the user's settings.json so the planning
 pipeline (odoo-planner / intake Phase P) runs without a per-call
 approval prompt. Modeled on tests/test_ensure_browser_permissions.py (its sibling hook
 for the browser-MCP permission surface) and reuses tests/test_state_root_permissions.py's
@@ -23,6 +23,9 @@ already covers step 32's internal rule set; this file does not re-test that):
     `additionalContext` JSON on stdout plus a console nudge on stderr;
   - idempotent: once `check` already passes, a second run is a silent no-op (no re-apply,
     no output) - only the FIRST apply is newsworthy;
+  - a start that only removes Bash rules for resolve_project_dir.sh says nothing and writes once
+    with one backup; a start with nothing to change writes nothing, makes no backup, says nothing
+    and never waits for the settings lock;
   - runs non-interactively (stdin closed) and always exits 0 (never blocks the session).
 
 Drives a throwaway settings.json (CLAUDE_SETTINGS) and a throwaway state root
@@ -33,6 +36,11 @@ import json
 import os
 import subprocess
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # no flock on this platform
+    fcntl = None
 
 import pytest
 
@@ -187,3 +195,48 @@ def test_silent_when_step_script_absent(settings, odoo_ai_home, tmp_path):
         f"must stay silent when step 32 is absent; stdout={r.stdout!r} stderr={r.stderr!r}"
     )
     assert _allow(settings) == set(), "must write nothing when step 32 is absent"
+
+
+def _retired_rules(root):
+    script = f"Bash(bash {root}/scripts/lib/resolve_project_dir.sh"
+    return [f"{script} share)", f"{script} isolate)", f"{script} share *)", f"{script} isolate *)"]
+
+
+def _backups(settings):
+    return sorted(settings.parent.glob(f"{settings.name}.bak.*"))
+
+
+def test_a_start_that_only_removes_the_bash_rules_is_silent_and_writes_once(settings, odoo_ai_home):
+    """Everything else is converged and only the Bash rules for resolve_project_dir.sh are left
+    (this plugin's own directory): the start removes them in one
+    write with one backup of the file as it was, and tells the user nothing - the notice is for
+    rules that were added."""
+    assert _run(settings, odoo_ai_home).returncode == 0
+    data = json.loads(settings.read_text(encoding="utf-8"))
+    data["permissions"]["allow"] += _retired_rules(PLUGIN)
+    settings.write_text(json.dumps(data), encoding="utf-8")
+    before, backups = settings.read_bytes(), _backups(settings)
+
+    r = _run(settings, odoo_ai_home)
+
+    assert r.returncode == 0 and r.stdout == "" and r.stderr == "", (r.stdout, r.stderr)
+    assert not [a for a in _allow(settings) if "resolve_project_dir" in a]
+    made = [b for b in _backups(settings) if b not in backups]
+    assert len(made) == 1 and made[0].read_bytes() == before, "one write, one backup of the original"
+
+
+@pytest.mark.skipif(fcntl is None, reason="needs flock")
+def test_a_start_with_nothing_to_change_writes_nothing_and_never_takes_the_settings_lock(
+        settings, odoo_ai_home):
+    _run(settings, odoo_ai_home)
+    settled, stamp, backups = settings.read_bytes(), settings.stat().st_mtime_ns, _backups(settings)
+    fd = os.open(str(settings.parent), os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)  # a writer holds the lock: only a write would wait for it
+        r = _run(settings, odoo_ai_home)
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+    assert r.returncode == 0 and r.stdout == "" and r.stderr == "", (r.stdout, r.stderr)
+    assert settings.read_bytes() == settled and settings.stat().st_mtime_ns == stamp
+    assert _backups(settings) == backups
