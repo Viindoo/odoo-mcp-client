@@ -3,7 +3,7 @@
 
 Each session's SessionStart hooks converge three things in the shared files:
   - the ETHOS @import block of CLAUDE.md                (hooks/ensure-ethos-import.sh),
-  - the Bash/Read/Edit/MCP allow rules                   (hooks/ensure-state-root-permissions.sh),
+  - the Read/Edit/MCP allow rules                        (hooks/ensure-state-root-permissions.sh),
   - the autoMode entries and the push guard              (hooks/ensure-auto-mode.sh).
 
 The contract, stated as behaviour:
@@ -11,9 +11,9 @@ The contract, stated as behaviour:
     wrote, and the newer version's start repairs what is missing;
   - against the releases that already shipped (their real scripts, taken from pinned commits and
     run unchanged), what a session needs at runtime does not depend on an entry those releases
-    rewrite: the permission rules a command needs and the autoMode entries survive their start;
-    the one entry they still rewrite - the ETHOS import path - is put back by the next start of
-    this version;
+    rewrite: the autoMode entries and the rules of this version survive their start; the entries
+    they still rewrite - the ETHOS import path, and the Bash rules for resolve_project_dir.sh,
+    which this version never writes - are put back or removed by the next start of this version;
   - a user's own entries and another plugin's are never touched.
 
 The shipped releases are read with `git archive <pinned commit>` into a temp plugin cache (skipped on
@@ -43,7 +43,6 @@ RELEASES = {
 }
 OLDER_NEW, THIS, NEWER_NEW = "98.0.0", "99.0.0", "99.1.0"  # versions from this one on (copies of the tree)
 
-SCRIPT_REL = "scripts/lib/resolve_project_dir.sh"
 ETHOS_BEGIN = "<!-- BEGIN odoo-ai-agents ETHOS import (managed by ensure-ethos-import.sh - do not edit inside) -->"
 LEGACY_TAG = "odoo-ai-agents: "
 
@@ -224,37 +223,35 @@ def test_a_users_own_claude_md_content_survives_every_version(machine):
 # --------------------------------------------------------------------------- #
 # b) the allow rules of the state-root step
 # --------------------------------------------------------------------------- #
-def _granted(allow, command):
-    """Whether an allow list grants `command`, by the documented Bash rule semantics: a rule with no
-    `*` matches one exact command; a trailing ` *` also matches the bare command."""
-    for rule in allow:
-        if not (rule.startswith("Bash(") and rule.endswith(")")):
-            continue
-        body = rule[len("Bash("):-1]
-        if body == command:
-            return True
-        if body.endswith(" *") and body.count("*") == 1:
-            head = body[:-2]
-            if command == head or command.startswith(head + " "):
-                return True
-    return False
+def _bash_entries(w):
+    return [a for a in w.allow() if a.startswith("Bash(") and "resolve_project_dir" in a]
 
 
-def _commands(w, version):
-    return [f"bash {w.root(version)}/{SCRIPT_REL} {axis}" for axis in ("share", "isolate")]
+def _backups(w):
+    return sorted(w.cfg.glob("settings.json.bak.*"))
 
 
 @pytest.mark.parametrize("release", ["8.12.2", "8.13.0"])
-def test_the_command_of_every_installed_version_stays_granted_across_a_shipped_releases_start(machine, release):
+def test_a_shipped_release_writes_its_bash_rules_again_and_the_next_start_of_this_version_removes_them(
+        machine, release):
+    """The shipped release writes the Bash rules for resolve_project_dir.sh of its own directory
+    (8.13.0: of every installed version directory, this one's included); the next start of this
+    version removes them all in one write, whose backup holds the file as the release left it."""
     world = machine(THIS, "8.12.2", "8.13.0")
     world.start(THIS, "ensure-state-root-permissions.sh")
-    for version in (THIS, "8.12.2", "8.13.0"):
-        for command in _commands(world, version):
-            assert _granted(world.allow(), command), f"after this version's start: {command}"
+    assert _bash_entries(world) == [], "this version writes no Bash rule"
     world.start(release, "ensure-state-root-permissions.sh")
-    for version in (THIS, "8.12.2", "8.13.0"):
-        for command in _commands(world, version):
-            assert _granted(world.allow(), command), f"after {release}'s start: {command}"
+    written = _bash_entries(world)
+    assert written, "premise: the shipped release writes its Bash rules"
+    assert any(str(world.root(release)) in a for a in written)
+    left_by_the_release, backups = world.settings.read_bytes(), _backups(world)
+    world.start(THIS, "ensure-state-root-permissions.sh")
+    assert _bash_entries(world) == []
+    made = [b for b in _backups(world) if b not in backups]
+    assert len(made) == 1 and made[0].read_bytes() == left_by_the_release, "one write, one backup"
+    settled = world.snapshot()
+    world.start(THIS, "ensure-state-root-permissions.sh")
+    assert world.snapshot() == settled
 
 
 def test_the_rules_this_version_wrote_survive_both_shipped_releases_and_nothing_else_is_touched(machine):
@@ -262,8 +259,8 @@ def test_the_rules_this_version_wrote_survive_both_shipped_releases_and_nothing_
     world.settings.write_text(json.dumps({"permissions": {"allow": ["Bash(sudo *)", "mcp__other__tool"]},
                                           "model": "x"}), encoding="utf-8")
     world.start(THIS, "ensure-state-root-permissions.sh")
-    mine = [a for a in world.allow() if a.startswith("Bash(bash ") and a.endswith(" *)")]
-    assert len(mine) == 6, f"two rules for each of the three installed versions; got {mine}"
+    mine = [a for a in world.allow() if a not in ("Bash(sudo *)", "mcp__other__tool")]
+    assert any(a.startswith("Read(//") for a in mine) and any(a.startswith("mcp__") for a in mine)
     world.start("8.12.2", "ensure-state-root-permissions.sh")
     world.start("8.13.0", "ensure-state-root-permissions.sh")
     allow = world.allow()
@@ -272,7 +269,7 @@ def test_the_rules_this_version_wrote_survive_both_shipped_releases_and_nothing_
     assert world.data()["model"] == "x"
 
 
-def test_this_versions_start_after_a_shipped_release_writes_nothing_more_to_converge(machine):
+def test_this_versions_start_after_a_shipped_release_leaves_the_file_converged(machine):
     world = machine(THIS, "8.12.2", "8.13.0")
     world.start(THIS, "ensure-state-root-permissions.sh")
     world.start("8.13.0", "ensure-state-root-permissions.sh")
@@ -288,6 +285,7 @@ def test_versions_from_this_one_on_never_undo_each_others_rules(machine):
     world = machine(OLDER_NEW, THIS, NEWER_NEW)
     world.start(NEWER_NEW, "ensure-state-root-permissions.sh")
     written = world.snapshot()
+    assert _bash_entries(world) == []
     world.start(THIS, "ensure-state-root-permissions.sh")
     world.start(OLDER_NEW, "ensure-state-root-permissions.sh")
     assert world.snapshot() == written

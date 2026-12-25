@@ -315,8 +315,8 @@ drop-in. What it does:
    separate from step 12's register/run); installs Playwright Chromium; checks `ffmpeg`.
 3. **Permissions** - auto-allows the browser MCP tools in Claude permissions
    (`30-permissions`; the allow-list covers all six families, so a re-registration needs no
-   permission change), plus the narrow set of state-root Bash/Read/Edit
-   rules the planning pipeline needs to resolve and write under `$ODOO_AI_HOME`
+   permission change), plus the narrow set of state-root Read/Edit
+   rules the planning pipeline needs to read and write under `$ODOO_AI_HOME`
    without a per-call prompt, and every tool of the `odoo-local` and `odoo-media` servers except
    the ones a human decides (`lease_gc`, `youtube_upload`, `youtube_set_privacy`,
    `youtube_delete`), so leasing, building, serving and giving back a test instance never waits

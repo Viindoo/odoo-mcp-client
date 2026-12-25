@@ -180,7 +180,7 @@ requires_git = pytest.mark.skipif(_GIT is None, reason="needs git")
 def _state_root_costs(base: Path, versions: int) -> tuple[int, int, Machine]:
     m = Machine(base, versions=versions)
     must_write, py_write, _ = m.run("ensure-state-root-permissions.sh")
-    assert must_write.stderr and len(m.allow()) > 2 * versions, "the first start writes and says so"
+    assert must_write.stderr and m.allow(), "the first start writes and says so"
     quiet, py_quiet, _ = m.run("ensure-state-root-permissions.sh")
     assert quiet.stderr == "" and quiet.stdout == "", "a converged start is silent"
     return py_write, py_quiet, m
@@ -190,10 +190,7 @@ def _state_root_costs(base: Path, versions: int) -> tuple[int, int, Machine]:
 def test_the_state_root_hook_starts_as_many_interpreters_for_twelve_versions_as_for_two(tmp_path):
     few_write, few_quiet, _ = _state_root_costs(tmp_path / "few", 2)
     many_write, many_quiet, many = _state_root_costs(tmp_path / "many", 12)
-    allow = many.allow()
-    for root in many.version_roots:
-        assert f"Bash(bash {root}/scripts/lib/resolve_project_dir.sh share *)" in allow, (
-            "every installed version's rules are written")
+    assert not [a for a in many.allow() if "resolve_project_dir" in a], "no Bash rule is written"
     assert (many_write, many_quiet) == (few_write, few_quiet), (
         f"interpreters started: {few_write}/{few_quiet} (write/no write) with 2 versions, "
         f"{many_write}/{many_quiet} with 12 - the cost of a session start must not grow with the "
@@ -234,16 +231,19 @@ def test_the_git_reads_of_the_auto_mode_hook_do_not_grow_with_the_remotes_of_a_r
 # Backups
 # ---------------------------------------------------------------------------
 @requires_git
-def test_a_state_root_start_that_prunes_and_adds_backs_up_the_file_as_it_was_once(tmp_path):
+def test_a_state_root_start_that_removes_and_adds_backs_up_the_file_as_it_was_once(tmp_path):
     m = Machine(tmp_path, versions=6)
     gone = m.version_roots[0].parent / "0.9.0"
     gone.mkdir()  # a removed version: its directory holds no script
     m.settings.write_text(json.dumps({"permissions": {"allow": [
-        f"Bash(bash {gone}/scripts/lib/resolve_project_dir.sh share *)", "Bash(git status)"]}}),
-        encoding="utf-8")
+        *(f"Bash(bash {root}/scripts/lib/resolve_project_dir.sh {arg} *)"
+          for root in (gone, *m.version_roots) for arg in ("share", "isolate")),
+        "Bash(git status)"]}}), encoding="utf-8")
     before = m.settings.read_bytes()
     m.run("ensure-state-root-permissions.sh")
-    assert not any(str(gone) in a for a in m.allow()), "the removed version's rule is pruned"
+    assert not any("resolve_project_dir" in a for a in m.allow()), "every Bash rule for the script is removed"
+    assert "Bash(git status)" in m.allow()
+    assert f"Read(/{m.state}/**)" in m.allow(), "the rules to add are written in the same write"
     backups = m.backups()
     assert len(backups) == 1 and backups[0].read_bytes() == before, (
         "one start writes once, and its backup is the file as it was before the start")
@@ -343,7 +343,7 @@ def test_an_allow_entry_that_is_not_a_string_never_stops_the_rules_from_being_wr
     m.run("ensure-state-root-permissions.sh")
     allow = m.allow()
     assert 42 in allow and {"tool": "x"} in allow and "Bash(git status)" in allow
-    assert f"Bash(bash {m.plugin_root}/scripts/lib/resolve_project_dir.sh share *)" in allow, (
+    assert f"Read(/{m.state}/**)" in allow, (
         "the plugin's rules are written beside an entry that is not a string")
     again, _py, _git = m.run("ensure-state-root-permissions.sh")
     assert again.stderr == "" and again.stdout == ""

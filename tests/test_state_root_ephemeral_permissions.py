@@ -68,11 +68,6 @@ class World:
         assert r.returncode == 0, r.stderr
         return r
 
-    def lay_bash_rules(self):
-        """One ephemeral session: lays the plugin's two Bash rules, no state-root rule."""
-        self.run(self.systemp / "warm-up")
-        assert state_rules(self.allow()) == []
-
     def backups(self):
         return list(self.settings.parent.glob("settings.json.bak.*"))
 

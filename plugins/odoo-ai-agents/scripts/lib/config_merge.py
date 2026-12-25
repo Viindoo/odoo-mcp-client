@@ -84,11 +84,6 @@ Subcommands:
            the unambiguous filesystem-root anchor, so containment is a plain
            string-prefix check, independent of any session's working
            directory.
-        5. For Bash rules only: an existing "Bash(<P> *)" or "Bash(<P>:*)"
-           entry (a literal, wildcard-free <P> followed by the documented
-           trailing-wildcard form) where <rule>'s own command text starts
-           with "<P> " (P then a literal space) - the documented prefix-match
-           semantics for Bash rules.
 
   mcp-server-matches <json|toml> <target> <name>
       Read-only. Read the DESIRED server spec ({"command", "args", "env"}) as JSON
@@ -1193,9 +1188,8 @@ def _rule_is_covered(allow: list[str], rule: str) -> tuple[bool, str]:
     if spec is not None:
         # Form 4: filesystem-root-anchored ("//...") directory glob whose
         # anchor is an existing rule's anchor or a descendant of it. Only
-        # meaningful when OUR OWN rule is also of this exact shape (our 4
-        # rules' Read/Edit entries are; the Bash entries are not, so this
-        # never fires for them).
+        # meaningful when OUR OWN rule is also of this exact shape (the
+        # step's Read/Edit entries are).
         if spec.startswith("//") and spec.endswith("/**"):
             target_anchor = spec[2:-3]
             existing_prefix = f"{tool}(//"
@@ -1206,22 +1200,6 @@ def _rule_is_covered(allow: list[str], rule: str) -> tuple[bool, str]:
                 existing_anchor = existing_spec[2:-3]
                 if target_anchor == existing_anchor or target_anchor.startswith(existing_anchor + "/"):
                     return True, f"{entry!r} already covers this path (ancestor directory)"
-
-        # Form 5: Bash literal-prefix wildcard ("<P> *" / "<P>:*"), P
-        # wildcard-free, where our command text starts with "<P> ".
-        if tool == "Bash":
-            for entry in allow:
-                if not entry.startswith("Bash("):
-                    continue
-                inner = entry[len("Bash(") : -1]
-                if inner.endswith(" *"):
-                    p = inner[:-2]
-                elif inner.endswith(":*"):
-                    p = inner[:-2]
-                else:
-                    continue
-                if "*" not in p and spec.startswith(p + " "):
-                    return True, f"{entry!r} already covers this command (prefix wildcard)"
 
     return False, "not covered by any recognized form - adding"
 

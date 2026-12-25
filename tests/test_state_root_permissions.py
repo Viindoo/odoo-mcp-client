@@ -1,9 +1,10 @@
 """Behavioral + contract tests for `scripts/setup-steps/32-permissions-state-root.sh`.
 
-This is the L2 setup step that auto-allows the narrow set of Bash/Read/Edit
+This is the L2 setup step that auto-allows the narrow set of Read/Edit
 permission rules the planning pipeline (odoo-planner / intake
-Phase P) needs to resolve and write under the machine-global state root
-(`$ODOO_AI_HOME`) without a per-call approval prompt.
+Phase P) needs to read and write under the machine-global state root
+(`$ODOO_AI_HOME`) without a per-call approval prompt, and the routine tool rules
+of the plugin's local servers.
 
 Modeled on tests/test_ensure_browser_permissions.py. Contract under test (the
 behavior/security contract, not the implementation):
@@ -12,6 +13,10 @@ behavior/security contract, not the implementation):
   - writes ONLY `permissions.allow[]` - never `deny[]`/`ask[]`/`additionalDirectories`;
   - never writes an Odoo Semantic rule (that permission's owner is
     odoo-semantic-mcp's connect command, not this step);
+  - writes no Bash rule for scripts/lib/resolve_project_dir.sh, for any plugin directory, and
+    removes the ones that exist: this plugin's own directory and every MAJOR.MINOR.PATCH directory
+    beside it, in the four shapes a plugin release writes (`share` or `isolate`, bare or with a
+    trailing ` *`), whether or not the directory still exists - and nothing else;
   - refuses to write when the target settings file is not valid JSON (exit 2);
   - honours the `ODOO_AI_NO_AUTO_PERMS=1` opt-out (no write at all);
   - targets `${CLAUDE_SETTINGS}`, never `~/.claude.json`;
@@ -119,17 +124,15 @@ def _is_osm_rule(a):
     return any(a == p or a.startswith(p + "__") for p in (_OSM_PLUGIN_RULE, _OSM_SHORT_RULE))
 
 
-def _bash_rules(root):
-    """The two rules of one plugin directory: the command, then a trailing ` *` (documented to
-    match the bare command too; the spelling earlier releases do not recognise and so never prune)."""
-    return [
-        f"Bash(bash {root}/scripts/lib/resolve_project_dir.sh share *)",
-        f"Bash(bash {root}/scripts/lib/resolve_project_dir.sh isolate *)",
-    ]
+def _retired_rules(root):
+    """The four Bash rules a plugin release writes for one plugin directory: `share` and `isolate`,
+    each bare and with a trailing ` *`."""
+    script = f"Bash(bash {root}/scripts/lib/resolve_project_dir.sh"
+    return [f"{script} share)", f"{script} isolate)", f"{script} share *)", f"{script} isolate *)"]
 
 
 def _install_script(root):
-    """Make `root` a plugin directory that holds the script the Bash rules run."""
+    """Make `root` a plugin directory that holds resolve_project_dir.sh."""
     script = Path(root) / "scripts" / "lib" / "resolve_project_dir.sh"
     script.parent.mkdir(parents=True, exist_ok=True)
     script.write_text("#!/usr/bin/env bash\n", encoding="utf-8")
@@ -191,12 +194,11 @@ def test_apply_is_idempotent(applied):
 
 
 def test_exact_rules_written_to_the_file_named_by_claude_settings(applied):
-    """Exactly the 2 Bash rules of this plugin directory and the 2 state-root rules that cover a REAL
-    write path plus the routine local-server tool rules, no more, no fewer - written to the path named by $CLAUDE_SETTINGS and nowhere else
+    """Exactly the 2 state-root rules that cover a REAL write path plus the routine local-server
+    tool rules, no more, no fewer - written to the path named by $CLAUDE_SETTINGS and nowhere else
     (not a sibling settings file, not ~/.claude.json)."""
     expected = {
         *LOCAL_TOOL_RULES,
-        *_bash_rules(STEP.parent.parent.parent),
         # `//<abs-path>` = one extra leading slash over the already-absolute $ODOO_AI_HOME, the
         # Claude Code path-permission marker for an ABSOLUTE (not project-relative) match.
         f"Read(/{applied.home}/**)",
@@ -262,16 +264,11 @@ def test_rules_scoped_to_projects_only(applied):
         )
 
 
-def test_bash_rules_name_one_script_with_only_a_trailing_wildcard(applied):
-    """A Bash rule runs exactly this plugin's resolve script with `share` or `isolate`; the only
-    wildcard is the single trailing ` *` (a `*` anywhere else would widen the rule to other
-    directories or commands, and a wildcard before the subcommand makes Claude Code warn)."""
-    bash_rules = [a for a in applied.allow if a.startswith("Bash(")]
-    assert bash_rules, "apply must write at least one Bash() rule"
-    for rule in bash_rules:
-        assert rule.endswith(" *)") and rule.count("*") == 1, f"only a trailing ' *' is allowed: {rule!r}"
-        assert ":*" not in rule
-        assert "resolve_project_dir.sh" in rule, f"Bash rule must invoke resolve_project_dir.sh: {rule!r}"
+def test_no_bash_rule_is_written(applied):
+    """The plugin grants no Bash rule: nothing an agent runs through the Bash tool needs one, and
+    a rule nobody uses is clutter in the user's settings file."""
+    offenders = [a for a in applied.allow if a.startswith("Bash(") or "resolve_project_dir" in a]
+    assert not offenders, f"step 32 must never write a Bash rule; offenders: {offenders}"
 
 
 def test_no_write_path_rule_is_ever_written(applied):
@@ -363,11 +360,10 @@ def test_opt_out_writes_nothing(settings, odoo_ai_home):
 
 
 # ---------------------------------------------------------------------------
-# Rules keyed to a plugin version directory: the Bash rules embed the directory of the session that
-# runs the command, so a rule covers that directory's sessions and no others. Sessions of several
-# versions share one settings file, so each version writes the rules of EVERY installed version
-# directory and removes only the rules of a directory that no longer holds the script - a version
-# never replaces what another version wrote.
+# No Bash rule for resolve_project_dir.sh: `apply` writes none, for any plugin directory, and
+# removes every one this plugin wrote - for its own directory and for every MAJOR.MINOR.PATCH
+# directory beside it, whether or not that directory still exists, in each of the four shapes -
+# and nothing else.
 # ---------------------------------------------------------------------------
 def _versions(tmp_path, *names):
     """Version directories of one plugin (each holds the script), under a shared parent."""
@@ -382,154 +378,177 @@ def _versions(tmp_path, *names):
 def _apply_from(root, settings, odoo_ai_home):
     r = _run("apply", settings, odoo_ai_home, env_extra={"CLAUDE_PLUGIN_ROOT": str(root)})
     assert r.returncode == 0, f"apply for {root} must exit 0; stderr={r.stderr}"
+    return r
+
+
+def _check_from(root, settings, odoo_ai_home):
+    return _run("check", settings, odoo_ai_home, env_extra={"CLAUDE_PLUGIN_ROOT": str(root)})
 
 
 def _bash(settings):
     return [a for a in _allow(settings) if a.startswith("Bash(")]
 
 
-def test_every_installed_version_directory_gets_its_two_bash_rules(settings, odoo_ai_home, tmp_path):
-    """A session of any installed version runs the script from its own directory, so one start
-    grants the rules of every installed version, not only the starting version's."""
-    old, mid, new = _versions(tmp_path, "4.18.0", "4.18.1", "4.20.0")
-    _apply_from(new, settings, odoo_ai_home)
-    assert sorted(_bash(settings)) == sorted(_bash_rules(old) + _bash_rules(mid) + _bash_rules(new))
+def _backups(settings):
+    return sorted(settings.parent.glob(f"{settings.name}.bak.*"))
 
 
-def test_an_older_versions_start_changes_nothing_a_newer_version_wrote(settings, odoo_ai_home, tmp_path):
-    """No flip-flop between two versions: after the newer version converged the file, the older
-    version's start finds every rule it needs present, so it writes nothing and makes no backup."""
-    old, _, new = _versions(tmp_path, "4.18.0", "4.18.1", "4.20.0")
-    _apply_from(new, settings, odoo_ai_home)
-    settled = settings.read_text(encoding="utf-8")
-    backups = sorted(settings.parent.glob(f"{settings.name}.bak.*"))
-    for root in (old, new):
-        r = _run("check", settings, odoo_ai_home, env_extra={"CLAUDE_PLUGIN_ROOT": str(root)})
-        assert r.returncode == 0, f"check from {root} must pass; stderr={r.stderr}"
-        _apply_from(root, settings, odoo_ai_home)
-    assert settings.read_text(encoding="utf-8") == settled
-    assert sorted(settings.parent.glob(f"{settings.name}.bak.*")) == backups, "a no-op start must not write"
-
-
-def test_a_newer_versions_start_restores_the_rules_of_an_older_directory(settings, odoo_ai_home, tmp_path):
-    """What an earlier release's pruning removed (the rules of another version directory) is
-    missing: `check` says so and the newer version's start writes them back."""
-    old, mid, new = _versions(tmp_path, "4.18.0", "4.18.1", "4.20.0")
-    _apply_from(new, settings, odoo_ai_home)
-    data = json.loads(settings.read_text(encoding="utf-8"))
-    data["permissions"]["allow"] = [a for a in data["permissions"]["allow"]
-                                    if not a.startswith(f"Bash(bash {mid}/")]
-    settings.write_text(json.dumps(data), encoding="utf-8")
-    env = {"CLAUDE_PLUGIN_ROOT": str(new)}
-    assert _run("check", settings, odoo_ai_home, env_extra=env).returncode == 1
-    _apply_from(new, settings, odoo_ai_home)
-    assert set(_bash_rules(mid)) <= set(_bash(settings))
-    assert _run("check", settings, odoo_ai_home, env_extra=env).returncode == 0
-
-
-def test_rules_of_a_removed_version_directory_go_and_check_reports_them(settings, odoo_ai_home, tmp_path):
-    """A directory that no longer holds the script (the version was cleaned from the plugin cache)
-    leaves rules that match nothing: `check` fails while they remain, `apply` removes them - the
-    rules of the exact earlier shape included - and the rules of every other directory stay."""
-    (kept, current) = _versions(tmp_path, "4.18.0", "4.20.0")
-    gone = kept.parent / "4.17.0"
-    gone.mkdir()  # the directory exists, the script does not
-    legacy = f"Bash(bash {gone}/scripts/lib/resolve_project_dir.sh share)"
-    stale = [*_bash_rules(gone), legacy]
-    settings.write_text(json.dumps({"permissions": {"allow": [*stale, "Bash(sudo *)"]}}), encoding="utf-8")
-    env = {"CLAUDE_PLUGIN_ROOT": str(current)}
-    assert _run("check", settings, odoo_ai_home, env_extra=env).returncode == 1
-    _apply_from(current, settings, odoo_ai_home)
-    allow = _allow(settings)
-    assert not set(stale) & set(allow), f"rules of a removed version must go; got {allow}"
-    assert set(_bash_rules(kept) + _bash_rules(current)) <= set(allow)
-    assert "Bash(sudo *)" in allow
-    assert _run("check", settings, odoo_ai_home, env_extra=env).returncode == 0
-
-
-def test_a_rule_in_the_earlier_exact_shape_of_an_installed_version_is_left_alone(
+def test_apply_writes_no_bash_rule_for_a_versioned_directory_its_siblings_or_a_dev_checkout(
         settings, odoo_ai_home, tmp_path):
-    """Another release writes `Bash(... share)` for its own directory; while that directory exists
-    the rule is correct and not this version's to remove."""
-    old, new = _versions(tmp_path, "4.18.0", "4.20.0")
-    legacy = f"Bash(bash {old}/scripts/lib/resolve_project_dir.sh share)"
-    settings.write_text(json.dumps({"permissions": {"allow": [legacy]}}), encoding="utf-8")
-    _apply_from(new, settings, odoo_ai_home)
-    assert legacy in _allow(settings)
+    """Whatever the directory the session runs from - a version directory with installed siblings,
+    or a --plugin-dir checkout without a version segment - no Bash rule is written, and `check`
+    agrees the file is complete."""
+    *_, new = _versions(tmp_path, "4.18.0", "4.18.1", "4.20.0")
+    dev_checkout = tmp_path / "worktrees" / "some-feature-branch" / "plugins" / "odoo-ai-agents"
+    _install_script(dev_checkout)
+    for root in (new, dev_checkout):
+        settings.write_text("{}", encoding="utf-8")
+        _apply_from(root, settings, odoo_ai_home)
+        assert _bash(settings) == [], f"from {root}: {_bash(settings)}"
+        assert not any("resolve_project_dir" in a for a in _allow(settings))
+        assert _check_from(root, settings, odoo_ai_home).returncode == 0
 
 
-def test_prune_never_prunes_different_plugin_same_script(settings, odoo_ai_home, tmp_path):
-    """Anchoring regression guard. Only rules of THIS plugin's removed version directories go:
+def test_apply_removes_every_shape_for_the_own_root_and_every_version_directory_beside_it(
+        settings, odoo_ai_home, tmp_path):
+    """The four shapes of the own directory, of a sibling that holds the script, of a sibling
+    directory without the script and of a sibling that does not exist at all: `check` reports
+    them, one `apply` removes all of them with one write and one backup holding the file as it was,
+    and the user's own entries stay."""
+    holds, own = _versions(tmp_path, "4.18.0", "4.20.0")
+    empty = holds.parent / "4.18.1"
+    empty.mkdir()  # the directory exists, the script does not
+    absent = holds.parent / "4.17.0"  # no such directory
+    retired = [r for root in (holds, own, empty, absent) for r in _retired_rules(root)]
+    users = ["Bash(sudo *)", "mcp__other__tool"]
+    settings.write_text(json.dumps({"permissions": {"allow": [*retired, *users]}}), encoding="utf-8")
+    before = settings.read_bytes()
+    assert _check_from(own, settings, odoo_ai_home).returncode == 1, "check must report the entries"
 
-      1. same plugin, removed version    -> PRUNED
-      2. different plugin, same script   -> UNTOUCHED
-      3. same plugin, different script   -> UNTOUCHED
-      4. user's own hand-written rules   -> UNTOUCHED
+    _apply_from(own, settings, odoo_ai_home)
+
+    allow = _allow(settings)
+    assert not set(retired) & set(allow), f"left behind: {sorted(set(retired) & set(allow))}"
+    assert all(u in allow for u in users)
+    assert [b.read_bytes() for b in _backups(settings)] == [before], "one write, one backup of the original"
+    assert _check_from(own, settings, odoo_ai_home).returncode == 0
+    after = settings.read_bytes()
+    _apply_from(own, settings, odoo_ai_home)
+    assert settings.read_bytes() == after and len(_backups(settings)) == 1, "a second apply writes nothing"
+
+
+def test_entries_an_earlier_release_writes_again_are_removed_again_in_one_write(
+        settings, odoo_ai_home, tmp_path):
+    """A session of an earlier release writes these entries at its own start, for every version
+    directory including this one's. The next start of this version removes them again, once
+    each time: one write, one backup holding the file as that release left it."""
+    *others, own = _versions(tmp_path, "4.18.0", "4.18.1", "4.20.0")
+    _apply_from(own, settings, odoo_ai_home)
+    made = len(_backups(settings))
+    for rounds in (1, 2):
+        data = json.loads(settings.read_text(encoding="utf-8"))
+        data["permissions"]["allow"] += [r for root in (*others, own) for r in _retired_rules(root)]
+        settings.write_text(json.dumps(data), encoding="utf-8")
+        left_by_the_release = settings.read_bytes()
+        _apply_from(own, settings, odoo_ai_home)
+        assert _bash(settings) == []
+        newest = _backups(settings)[-1]
+        assert len(_backups(settings)) == made + rounds and newest.read_bytes() == left_by_the_release
+
+
+def test_apply_keeps_every_entry_that_is_not_this_plugins_rule_for_this_script(
+        settings, odoo_ai_home, tmp_path):
+    """Anchoring guard. Only this plugin's rules for this script, in the four shapes, go:
+
+      1. another plugin's rule for an identically named script    -> stays
+      2. this plugin's rule for another script                    -> stays
+      3. a user's rule for this script of another shape (a prefix wildcard, another argument,
+         another subcommand, a wildcard or a non-version name in the version position, a
+         version-like name that is not MAJOR.MINOR.PATCH, a deeper or another parent directory)
+         -> stays
+      4. the user's hand-written rules                            -> stays
     """
     cache_root = tmp_path / "plugins" / "cache" / "viindoo-plugins"
-    removed = cache_root / "odoo-ai-agents" / "4.18.0"  # THIS plugin, directory without the script
-    removed.mkdir(parents=True)
-    (version_b,) = _versions(tmp_path, "4.20.2")
-    other_plugin = cache_root / "other-plugin" / "1.0"  # a DIFFERENT plugin (script absent too)
-    other_plugin.mkdir(parents=True)
+    (own,) = _versions(tmp_path, "4.20.2")
+    parent = own.parent
+    script = "scripts/lib/resolve_project_dir.sh"
+    keep = [
+        *_retired_rules(cache_root / "other-plugin" / "1.0.0"),
+        *_retired_rules(cache_root / "other-plugin" / "4.18.0"),
+        f"Bash(bash {parent / '4.18.0'}/scripts/lib/some_other_script.sh share *)",
+        f"Bash(bash {own}/{script} *)",
+        f"Bash(bash {own}/{script} share extra)",
+        f"Bash(bash {own}/{script} worktree *)",
+        f"Bash(bash {own}/{script})",
+        f"Bash(bash {parent}/*/{script} share *)",
+        f"Bash(bash {parent}/latest/{script} share *)",
+        f"Bash(bash {parent}/4.18/{script} share *)",
+        f"Bash(bash {parent}/4.18.0-rc1/{script} isolate)",
+        f"Bash(bash {parent}/4.18.0/nested/{script} share *)",
+        f"Bash(bash {tmp_path}/elsewhere/4.18.0/{script} share *)",
+        f"Bash(bash /usr/bin/true {own}/{script} share)",
+        "Bash(sudo *)", "Read(**)", "Bash(git commit:*)", "mcp__some-other-server__tool",
+    ]
+    retired = _retired_rules(parent / "4.18.0")
+    settings.write_text(json.dumps({"permissions": {"allow": [*retired, *keep]}}), encoding="utf-8")
 
-    same_plugin_removed_version = _bash_rules(removed)[0]
-    different_plugin_same_script = f"Bash(bash {other_plugin}/scripts/lib/resolve_project_dir.sh share *)"
-    same_plugin_different_script = f"Bash(bash {removed}/scripts/lib/some_other_script.sh share *)"
-    hand_written = ["Bash(sudo *)", "Read(**)", "Bash(git commit:*)", "mcp__some-other-server__tool"]
+    _apply_from(own, settings, odoo_ai_home)
 
-    seed = [same_plugin_removed_version, different_plugin_same_script, same_plugin_different_script,
-            *hand_written]
-    settings.write_text(json.dumps({"permissions": {"allow": list(seed)}}), encoding="utf-8")
-
-    _apply_from(version_b, settings, odoo_ai_home)
     allow = _allow(settings)
-
-    assert same_plugin_removed_version not in allow, (
-        f"a rule of this plugin's removed version directory must be pruned; still in {allow}"
-    )
-    assert different_plugin_same_script in allow, (
-        f"a DIFFERENT plugin's rule for an identically-named script must NEVER be pruned; "
-        f"missing from {allow}"
-    )
-    assert same_plugin_different_script in allow, (
-        f"a different script under the SAME plugin must not be pruned; missing from {allow}"
-    )
-    for u in hand_written:
-        assert u in allow, f"apply must never remove a user's hand-written rule: {u!r} missing from {allow}"
-    assert set(_bash_rules(version_b)) <= set(allow)
+    assert not set(retired) & set(allow)
+    missing = [k for k in keep if k not in allow]
+    assert not missing, f"entries that are not this plugin's rule were removed: {missing}"
+    assert not [a for a in allow if a not in keep and not a.startswith(("Read(//", "Edit(//", "mcp__"))]
 
 
-def test_dev_checkout_without_version_segment_writes_its_own_rules_and_prunes_nothing(
-        settings, odoo_ai_home, tmp_path):
+def test_a_dev_checkout_removes_only_the_entries_naming_its_own_directory(settings, odoo_ai_home, tmp_path):
     """A --plugin-dir dev checkout has no version segment in its path, so there is no way to tell
-    which directories are versions of the same plugin: it grants its own two rules, grants no
-    sibling's, and removes nothing. A marketplace rule of the same plugin stays."""
+    which directories are versions of the same plugin: it removes the entries naming its own
+    directory and none of the version directories beside it, existing or not."""
     (marketplace_version,) = _versions(tmp_path, "4.18.0")
-    dev_checkout = tmp_path / "worktrees" / "some-feature-branch" / "plugins" / "odoo-ai-agents"
-    dev_checkout.mkdir(parents=True)
+    dev_checkout = marketplace_version.parent / "dev-checkout"  # beside the version directories
+    _install_script(dev_checkout)
     gone = marketplace_version.parent / "4.17.0"
-    gone.mkdir()
-    marketplace_rules = _bash_rules(marketplace_version)
-    removed_rule = _bash_rules(gone)[0]
-    settings.write_text(json.dumps({"permissions": {"allow": [*marketplace_rules, removed_rule]}}),
-                        encoding="utf-8")
+    marketplace = [*_retired_rules(marketplace_version), *_retired_rules(gone)]
+    own = _retired_rules(dev_checkout)
+    settings.write_text(json.dumps({"permissions": {"allow": [*marketplace, *own]}}), encoding="utf-8")
 
     _apply_from(dev_checkout, settings, odoo_ai_home)
 
     allow = _allow(settings)
-    assert set(marketplace_rules) <= set(allow) and removed_rule in allow, (
-        f"a dev checkout must never prune a marketplace-cache rule; got {allow}")
-    assert set(_bash_rules(dev_checkout)) <= set(allow), "the dev checkout's own rules must be added"
-    assert len(_bash(settings)) == len(marketplace_rules) + 1 + 2, "no sibling directory is granted"
+    assert set(marketplace) <= set(allow), f"a dev checkout must never remove a marketplace entry; got {allow}"
+    assert not set(own) & set(allow), "the dev checkout's own entries must go"
 
+
+def test_an_older_versions_start_changes_nothing_a_newer_version_wrote(settings, odoo_ai_home, tmp_path):
+    """No flip-flop between two versions: after the newer version converged the file, the older
+    version's start finds nothing to add or remove, so it writes nothing and makes no backup."""
+    old, _, new = _versions(tmp_path, "4.18.0", "4.18.1", "4.20.0")
+    _apply_from(new, settings, odoo_ai_home)
+    settled = settings.read_bytes()
+    stamp = settings.stat().st_mtime_ns
+    backups = _backups(settings)
+    for root in (old, new):
+        assert _check_from(root, settings, odoo_ai_home).returncode == 0
+        _apply_from(root, settings, odoo_ai_home)
+    assert settings.read_bytes() == settled and settings.stat().st_mtime_ns == stamp
+    assert _backups(settings) == backups, "a start with nothing to change must not write"
+
+
+def test_opt_out_removes_nothing(settings, odoo_ai_home, tmp_path):
+    (own,) = _versions(tmp_path, "4.20.0")
+    settings.write_text(json.dumps({"permissions": {"allow": _retired_rules(own)}}), encoding="utf-8")
+    before = settings.read_bytes()
+    r = _run("apply", settings, odoo_ai_home,
+             env_extra={"CLAUDE_PLUGIN_ROOT": str(own), "ODOO_AI_NO_AUTO_PERMS": "1"})
+    assert r.returncode == 0 and settings.read_bytes() == before and _backups(settings) == []
 
 
 # ---------------------------------------------------------------------------
 # Subsumption - do not add a rule the user already has
 # ---------------------------------------------------------------------------
 #
-# On a machine whose permissions.allow[] already holds a blanket like Bash(*)/Read/Edit, the
+# On a machine whose permissions.allow[] already holds a blanket like Read/Edit, the
 # step's rules are redundant the moment they are written. `apply` checks every rule against
 # config_merge.py json-rule-covered before writing it, and `check` must agree with whatever
 # `apply` decided (a rule apply skips as covered must not make check report incompleteness, or
@@ -559,17 +578,16 @@ def plugin_root(tmp_path):
 
 def test_apply_skips_what_an_exact_duplicate_or_a_blanket_already_covers_and_writes_nothing(
         settings, odoo_ai_home, plugin_root):
-    """Bash(*) covers both Bash rules, a bare Read covers the Read rule, the Edit rule is an
-    exact duplicate and the local-server tool rules are exact duplicates: all covered, so apply performs
-    zero writes - no backup at all."""
+    """A bare Read covers the Read rule, the Edit rule is an exact duplicate and the local-server
+    tool rules are exact duplicates: all covered, so apply performs zero writes - no backup at all."""
     edit_rule = f"Edit(/{odoo_ai_home}/projects/**)"
-    seed = ["Bash(*)", "Read", edit_rule, *LOCAL_TOOL_RULES]
+    seed = ["Read", edit_rule, *LOCAL_TOOL_RULES]
     settings.write_text(json.dumps({"permissions": {"allow": seed}}), encoding="utf-8")
 
     allow, r_check = _apply_and_check(settings, odoo_ai_home, plugin_root)
     assert allow == seed, f"every rule is covered, nothing may be added; got {allow}"
     assert not list(settings.parent.glob(f"{settings.name}.bak.*")), (
-        "with all 4 rules already covered, apply must perform zero writes and thus create no backup"
+        "with every rule already covered, apply must perform zero writes and thus create no backup"
     )
     assert r_check.returncode == 0, f"check must agree everything is satisfied; stderr={r_check.stderr}"
 
@@ -585,11 +603,11 @@ def test_apply_skips_the_edit_rule_covered_by_a_bare_edit_blanket(settings, odoo
     assert r_check.returncode == 0, f"check must agree bare Edit covers the Edit rule; stderr={r_check.stderr}"
 
 
-def test_apply_skips_what_an_ancestor_glob_and_a_prefix_wildcard_cover_and_adds_the_rest(
+def test_apply_skips_what_an_ancestor_glob_covers_and_adds_the_rest(
         settings, odoo_ai_home, plugin_root):
     """An absolute Read(//<ancestor>/**) covers the Read rule (plain string containment, no
-    dependency on a session's working directory); a Bash(<prefix> *) trailing wildcard covers both
-    Bash rules; the Edit rule, covered by neither, is still added."""
+    dependency on a session's working directory); the Edit rule, covered by nothing, is still added.
+    A user's prefix wildcard for the resolve script is the user's: it stays."""
     ancestor_rule = f"Read(/{odoo_ai_home.parent}/**)"
     prefix_rule = f"Bash(bash {plugin_root}/scripts/lib/resolve_project_dir.sh *)"
     settings.write_text(json.dumps({"permissions": {"allow": [ancestor_rule, prefix_rule]}}),
@@ -599,50 +617,34 @@ def test_apply_skips_what_an_ancestor_glob_and_a_prefix_wildcard_cover_and_adds_
     assert f"Read(/{odoo_ai_home}/**)" not in allow, (
         f"the specific Read rule must be skipped - an ancestor directory rule covers it; got {allow}"
     )
-    for rule in _bash_rules(plugin_root):
-        assert rule not in allow, f"{rule} must be skipped - the prefix wildcard covers it; got {allow}"
     assert ancestor_rule in allow and prefix_rule in allow
     assert f"Edit(/{odoo_ai_home}/projects/**)" in allow, "the uncovered Edit rule must be added"
     assert r_check.returncode == 0, f"check must agree the existing rules cover theirs; stderr={r_check.stderr}"
 
 
-def test_a_relative_double_star_or_an_ambiguous_wildcard_is_not_coverage_so_the_rules_are_added(
+def test_a_relative_double_star_is_not_coverage_so_the_rules_are_added(
         settings, odoo_ai_home, plugin_root):
-    """Read(**) / Edit(**) (no `//` or `~/` anchor) and a Bash rule with a wildcard outside the
-    documented trailing position are outside the enumerated set: the conservative direction is to
-    still add the rule rather than guess."""
-    ambiguous_rule = "Bash(bash */scripts/lib/resolve_project_dir.sh share)"
-    seed = ["Read(**)", "Edit(**)", ambiguous_rule]
-    settings.write_text(json.dumps({"permissions": {"allow": seed}}), encoding="utf-8")
+    """Read(**) / Edit(**) (no `//` or `~/` anchor) are outside the enumerated set of coverage
+    forms: the conservative direction is to still add the rule rather than guess."""
+    settings.write_text(json.dumps({"permissions": {"allow": ["Read(**)", "Edit(**)"]}}), encoding="utf-8")
 
     allow, _ = _apply_and_check(settings, odoo_ai_home, plugin_root)
     assert f"Read(/{odoo_ai_home}/**)" in allow, f"bare relative Read(**) is not coverage; got {allow}"
     assert f"Edit(/{odoo_ai_home}/projects/**)" in allow, f"bare relative Edit(**) is not coverage; got {allow}"
-    assert _bash_rules(plugin_root)[0] in allow, (
-        f"an unrecognized wildcard shape is not coverage - the rule must still be added; got {allow}"
-    )
 
 
-def test_stale_rule_pruned_even_when_current_rule_skipped_as_covered(settings, odoo_ai_home, tmp_path):
-    """Pruning and subsumption interact: a stale prior-version Bash rule is still REMOVED when the
-    CURRENT version's own rule is skipped as covered by a blanket - it grants nothing a broader
-    existing permission does not already cover, and is exactly the accumulation this step fixes."""
+def test_the_bash_rules_are_removed_even_when_a_blanket_makes_every_other_rule_covered(
+        settings, odoo_ai_home, tmp_path):
+    """Removal and subsumption are independent: with every rule covered by a blanket (and nothing
+    to add), the entries for the resolve script still go, and the user's blanket stays."""
     version_a = tmp_path / "plugins" / "4.18.0"
     version_b = tmp_path / "plugins" / "4.20.2"
     version_a.mkdir(parents=True)
     version_b.mkdir(parents=True)
-    stale_rule = _bash_rules(version_a)[0]
-    data = {"permissions": {"allow": [stale_rule, "Bash(*)"]}}
-    settings.write_text(json.dumps(data), encoding="utf-8")
+    retired = [*_retired_rules(version_a), *_retired_rules(version_b)]
+    seed = [*retired, "Read", "Edit", *LOCAL_TOOL_RULES, "Bash(*)"]
+    settings.write_text(json.dumps({"permissions": {"allow": seed}}), encoding="utf-8")
 
     allow, r_check = _apply_and_check(settings, odoo_ai_home, version_b)
-    assert stale_rule not in allow, (
-        f"the stale prior-version rule must be pruned even though the current version's rule was "
-        f"skipped as covered by Bash(*); got {allow}"
-    )
-    assert _bash_rules(version_b)[0] not in allow, (
-        "the current version's rule must stay skipped (still covered by Bash(*)), not added "
-        "just because pruning ran"
-    )
-    assert "Bash(*)" in allow
+    assert allow == seed[len(retired):], f"only the entries for the resolve script go; got {allow}"
     assert r_check.returncode == 0, f"check must agree the state is fully converged; stderr={r_check.stderr}"
