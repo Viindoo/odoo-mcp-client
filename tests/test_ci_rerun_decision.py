@@ -1,12 +1,14 @@
-"""CI starts a `validate` run again when it is red only because GitHub stopped its jobs - no runner
-picked them up, or they exceeded their time limit - and makes an unpublished master commit visible.
+"""CI starts a `validate` or `tests-macos` run again when it is red only because GitHub stopped its
+jobs - no runner picked them up, or they exceeded their time limit - and makes an unpublished master
+commit visible.
 
 `scripts/ci_rerun_decision.py` decides from the jobs and annotations it is given; a job that ran and
 failed, or that someone cancelled while it ran, is never started again, and neither is a run a
 person or a newer push cancelled. A job no runner picked up is started again on every attempt the
 workflow allows; a job stopped at its time limit only once, on the first attempt.
 `.github/workflows/rerun-unassigned.yml` fetches that data, starts the jobs again within the
-attempt limit, and ends red for a master push that stays unpublished.
+attempt limit, and ends red for a master push that stays unpublished, which only a `validate` run
+decides.
 
 The three cases under `tests/fixtures/ci_runs/` are GitHub API objects of real runs, trimmed to the
 fields the rule reads: `timeout` (a master push run, one job stopped at its time limit),
@@ -28,6 +30,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "ci_rerun_decision.py"
 WORKFLOW = ROOT / ".github" / "workflows" / "rerun-unassigned.yml"
+# The workflows whose stopped jobs are started again: the release gate, and the suite on macOS.
+GATE, MACOS = (yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8"))["name"]
+               for name in ("validate.yml", "tests-macos.yml"))
 FIXTURES = ROOT / "tests" / "fixtures" / "ci_runs"
 RERUN, LEAVE, UNREADABLE = 0, 1, 2
 
@@ -349,11 +354,12 @@ def _steps():
     return {step.get("id") or step.get("name"): step for step in _workflow()["jobs"]["rerun"]["steps"]}
 
 
-def _when(condition, run=None, steps=None, cancelled=False):
-    """A step or job `if` evaluated for a finished `validate` run: the contexts it reads, the
+def _when(condition, run=None, steps=None, cancelled=False, workflow=GATE):
+    """A step or job `if` evaluated for a finished run of `workflow`: the contexts it reads, the
     functions `cancelled()` and `!`, `&&`, `||`, `==`, `!=`, `<`."""
     run = dict({"conclusion": "failure", "event": "push", "head_branch": "master", "run_attempt": 1}, **(run or {}))
-    contexts = {"github": SimpleNamespace(event=SimpleNamespace(workflow_run=SimpleNamespace(**run))),
+    contexts = {"github": SimpleNamespace(event=SimpleNamespace(workflow=SimpleNamespace(name=workflow),
+                                                                workflow_run=SimpleNamespace(**run))),
                 "steps": SimpleNamespace(**{k: SimpleNamespace(outcome=v.get("outcome"), outputs=SimpleNamespace(**v.get("outputs", {})))
                                             for k, v in (steps or {}).items()})}
     text = re.sub(r"\s+", " ", str(condition).replace("${{", "").replace("}}", "")).strip()
@@ -362,18 +368,19 @@ def _when(condition, run=None, steps=None, cancelled=False):
     return bool(eval(text, {"__builtins__": {}}, dict(contexts, job_cancelled=cancelled)))
 
 
-def test_the_workflow_looks_at_every_validate_run_that_did_not_succeed_and_nothing_else():
+def test_the_workflow_looks_at_every_watched_run_that_did_not_succeed_and_nothing_else():
     job = _workflow()["jobs"]["rerun"]
     for conclusion in ("failure", "cancelled", "timed_out", "startup_failure"):
         assert _when(job["if"], {"conclusion": conclusion}), conclusion
     assert not _when(job["if"], {"conclusion": "success"})
 
 
-def test_the_workflow_runs_after_validate_alone_and_never_checks_out_the_run_it_looks_at():
+def test_the_workflow_runs_after_validate_and_the_macos_suite_and_never_checks_out_the_run_it_looks_at():
     workflow = _workflow()
     triggers = workflow.get("on") or workflow[True]
     assert list(triggers) == ["workflow_run"]
-    assert triggers["workflow_run"]["workflows"] == ["validate"] and triggers["workflow_run"]["types"] == ["completed"]
+    assert sorted(triggers["workflow_run"]["workflows"]) == sorted([GATE, MACOS])
+    assert triggers["workflow_run"]["types"] == ["completed"]
     for step in workflow["jobs"]["rerun"]["steps"]:
         if str(step.get("uses", "")).startswith("actions/checkout"):
             assert not step.get("with"), "a checkout of another ref than the default branch"
@@ -392,16 +399,24 @@ def test_the_jobs_are_started_again_four_times_and_never_after_the_fifth_attempt
     assert _when(again["if"], {"run_attempt": attempt}, decided) is started
 
 
+@pytest.mark.parametrize("attempt,started", [(1, True), (4, True), (5, False)])
+def test_a_macos_suite_run_is_started_again_within_the_same_limit_as_validate(attempt, started):
+    decided = {"decide": {"outputs": {"rerun": "true"}}}
+    for conclusion in ("failure", "cancelled"):
+        assert _when(_workflow()["jobs"]["rerun"]["if"], {"conclusion": conclusion}, workflow=MACOS)
+    assert _when(_steps()["again"]["if"], {"run_attempt": attempt}, decided, workflow=MACOS) is started
+
+
 def test_the_jobs_are_not_started_again_when_the_rule_says_no():
     again = _steps()["again"]
     for output in ("false", ""):
         assert not _when(again["if"], {"run_attempt": 1}, {"decide": {"outputs": {"rerun": output}}})
 
 
-def _ends_red(event, branch, again_outcome, conclusion="failure", cancelled=False):
+def _ends_red(event, branch, again_outcome, conclusion="failure", cancelled=False, workflow=GATE):
     step = _steps()["Fail, naming the master commit that is not published"]
     return _when(step["if"], {"event": event, "head_branch": branch, "conclusion": conclusion},
-                 {"again": {"outcome": again_outcome}}, cancelled)
+                 {"again": {"outcome": again_outcome}}, cancelled, workflow)
 
 
 @pytest.mark.parametrize("conclusion", ["failure", "cancelled", "timed_out"])
@@ -419,6 +434,12 @@ def test_a_master_push_run_that_was_started_again_does_not_end_the_workflow_red(
 def test_a_run_that_is_not_a_push_to_master_never_ends_the_workflow_red(event, branch):
     for again_outcome in ("skipped", "failure", "success"):
         assert not _ends_red(event, branch, again_outcome)
+
+
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled", "timed_out"])
+@pytest.mark.parametrize("again_outcome", ["skipped", "failure"])
+def test_a_macos_suite_run_of_master_never_reports_an_unpublished_commit(conclusion, again_outcome):
+    assert not _ends_red("push", "master", again_outcome, conclusion, workflow=MACOS)
 
 
 def test_a_workflow_cancelled_from_outside_does_not_report_an_unpublished_commit():
