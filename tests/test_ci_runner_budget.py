@@ -260,18 +260,18 @@ def _step_index(job, needle):
 
 # --- rule 1: how many macOS runners a run asks for ------------------------------------------------
 
-@pytest.mark.parametrize("attempt", [1, 2, 3, 4, 5])
+@pytest.mark.parametrize("attempt", [1, 2, 3, 4, 5, 6, 7])
 def test_a_run_asks_for_at_most_two_macos_arm64_runners_at_the_same_time_on_every_attempt(attempt):
     assert _most_runners_at_once(_jobs(), _is_macos_arm64, attempt) <= MAX_MACOS_ARM64_RUNNERS
 
 
-@pytest.mark.parametrize("attempt", [1, 2, 3, 4, 5])
+@pytest.mark.parametrize("attempt", [1, 2, 3, 4, 5, 6, 7])
 def test_a_run_asks_for_at_most_two_macos_test_runners_at_the_same_time_on_every_attempt(attempt):
     tests_only = {"tests-macos": _jobs()["tests-macos"]}
     assert _most_runners_at_once(tests_only, lambda label: label.startswith("macos"), attempt) <= MAX_MACOS_TEST_RUNNERS
 
 
-@pytest.mark.parametrize("attempt", [1, 2, 3, 4, 5])
+@pytest.mark.parametrize("attempt", [1, 2, 3, 4, 5, 6, 7])
 def test_a_run_asks_for_at_most_one_macos_intel_runner_on_every_attempt(attempt):
     assert _most_runners_at_once(_jobs(), _is_macos_intel, attempt) <= MAX_MACOS_INTEL_RUNNERS
 
@@ -290,9 +290,9 @@ def test_the_measure_counts_a_matrix_the_cap_does_not_hold_back_and_jobs_not_ord
 
 
 def test_a_runs_on_expression_is_resolved_for_the_attempt_the_way_github_resolves_it():
-    ladder = {"runs-on": "${{ github.run_attempt == 2 && matrix.runners[1] || matrix.runners[0] }}"}
+    ladder = {"runs-on": "${{ github.run_attempt == 2 && matrix.runners[1] || github.run_attempt == 4 && matrix.runners[1] || matrix.runners[0] }}"}
     entry = {"runners": ["a", "b"]}
-    assert [_label(ladder, entry, n) for n in (1, 2, 3, 4, 9)] == ["a", "b", "a", "a", "a"]
+    assert [_label(ladder, entry, n) for n in (1, 2, 3, 4, 5, 9)] == ["a", "b", "a", "b", "a", "a"]
     keyed = {"runs-on": "${{ matrix.by[format('{0}', github.run_attempt)] || matrix.by['2'] }}"}
     assert [_label(keyed, {"by": {"1": "x", "2": "y"}}, n) for n in (1, 2, 3)] == ["x", "y", "y"]
     assert _label({"runs-on": "${{ matrix.os }}"}, {"os": "ubuntu-latest"}) == "ubuntu-latest"
@@ -486,6 +486,10 @@ def test_no_macos_test_entry_asks_for_an_intel_image_on_any_attempt():
     job = _tests_job("tests-macos")
     for entry in _entries(job):
         assert not any(_is_macos_intel(_label(job, entry, attempt)) for attempt in _attempts()), entry["part"]
+
+
+def test_a_run_is_started_again_automatically_four_times_so_it_has_five_attempts_in_all():
+    assert _automatic_attempts() == 5
 
 
 def test_every_attempt_a_re_run_can_reach_asks_one_of_the_two_images_of_the_entry_and_not_the_one_before():
