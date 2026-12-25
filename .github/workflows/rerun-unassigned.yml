@@ -1,37 +1,86 @@
-name: Re-run jobs no runner picked up
+name: Re-run jobs GitHub stopped
 
-# GitHub cancels a job its hosted runners did not pick up in time: the job never starts, so it
-# proves nothing about the change and the run ends red. When those are the only red jobs of a
-# `validate` run, start them again - four times at most, so a run has five attempts in all. A job
-# that ran and failed is left alone, and so is a run that a person or a newer push cancelled.
+# A `validate` job can be stopped by GitHub itself: cancelled before a runner took it, or stopped
+# at its time limit while it ran. The run then ends red (or cancelled, when a job stopped at its
+# limit is the only one that did not pass). When those are the only jobs that did not pass, the
+# jobs are started again:
+#   - a job no runner picked up, four times at most, so a run has five attempts in all;
+#   - a job stopped at its time limit, once, on the run's first attempt: a stalled download passes
+#     the second time, a job that hangs for a real reason does not. On a later attempt a timed-out
+#     job counts as a job that ran and ended red.
+# A job that ran and failed is left alone, and so is a run that a person or a newer push cancelled
+# (the rule: scripts/ci_rerun_decision.py, tests/test_ci_rerun_decision.py).
+#
+# A push to master that ends not green and is not started again ends this run red, with the commit
+# and the jobs in the way in its message: the commit is not published (pin-sha.yml), and the red
+# run shows in the Actions list and reaches the people GitHub notifies about a failed run. A pull
+# request run that is not started again ends without error.
 
 on:
   workflow_run:
     workflows: [validate]
     types: [completed]
 
+# actions: write starts the failed jobs again; checks: read reads the annotations that say why a
+# job was stopped; contents: read checks out the rule.
 permissions:
   actions: write
+  checks: read
   contents: read
 
 jobs:
   rerun:
-    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 5
+    if: github.event.workflow_run.conclusion != 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+      CONCLUSION: ${{ github.event.workflow_run.conclusion }}
     steps:
       # The default branch's copy of the rule: this workflow never checks out or runs the code of
       # the run it looks at.
       - uses: actions/checkout@v6
-      - name: Re-run when every red job is one no runner picked up
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
-          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+      - name: Decide whether every job that did not pass is one GitHub stopped
+        id: decide
         run: |
           gh api --paginate \
             "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
             --jq '.jobs[]' > jobs.jsonl
-          if python3 scripts/ci_rerun_decision.py < jobs.jsonl; then
-            gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs"
+          # A job is a check run with the same id; the rule reads the annotations of the jobs that
+          # were cancelled.
+          : > annotations.jsonl
+          for id in $(jq -r 'select(.conclusion == "cancelled" or .conclusion == "timed_out") | .id' jobs.jsonl); do
+            gh api --paginate "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations?per_page=100" \
+              --jq '{job_id: '"$id"', annotations: .}' >> annotations.jsonl
+          done
+          status=0
+          python3 scripts/ci_rerun_decision.py --run-conclusion "$CONCLUSION" --attempt "$ATTEMPT" \
+            --annotations annotations.jsonl < jobs.jsonl > decision.txt || status=$?
+          cat decision.txt
+          echo "rerun=$([ "$status" -eq 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: Start the jobs again
+        id: again
+        if: steps.decide.outputs.rerun == 'true' && github.event.workflow_run.run_attempt < 5
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs"
+      - name: Fail, naming the master commit that is not published
+        if: >-
+          !cancelled() &&
+          github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.head_branch == 'master' &&
+          steps.again.outcome != 'success'
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          RERUN: ${{ steps.decide.outputs.rerun }}
+        run: |
+          reason=$(cat decision.txt 2>/dev/null || true)
+          if [ "$RERUN" = true ]; then
+            # The rule said yes: only the limit of re-runs stands in the way.
+            reason="the limit of re-runs is reached; jobs GitHub stopped: ${reason#* - }"
+          else
+            reason="not started again: ${reason:-no decision could be made}"
           fi
+          reason=${reason//%/%25}
+          echo "::error title=Commit not published::Commit $SHA on master was NOT published: validate ended $CONCLUSION on attempt $ATTEMPT ($reason). Re-run the validate run by hand once the jobs in the way pass."
+          exit 1

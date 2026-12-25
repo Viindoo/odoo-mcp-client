@@ -72,9 +72,12 @@ every PR. Match these locally with `make validate` before pushing. Every PR also
 plugins of its own commit in Claude Code and fails when one does not load
 (`scripts/install_check.py`; the install settings are the live catalog's of `Viindoo/claude-plugins`,
 never a copy kept here), and prints what the marketplace pin would decide for it. A newer push to a pull request
-cancels the run of the push before it; a job no hosted runner picked up is started again by
-`.github/workflows/rerun-unassigned.yml`, four times at most (the rule: `scripts/ci_rerun_decision.py`),
-and a macOS test job alternates between the two arm64 macOS images from one attempt to the next.
+cancels the run of the push before it; a job GitHub stopped is started again by
+`.github/workflows/rerun-unassigned.yml` (the rule: `scripts/ci_rerun_decision.py`) - one no hosted
+runner picked up four times at most, one stopped at its time limit once, on the run's first attempt -
+and a macOS test job alternates between the two arm64 macOS images from one attempt to the next. A
+push to master whose run ends not green and is not started again ends that workflow's run red,
+naming the commit that was not published.
 `pin-sha.yml` publishes a master commit to the marketplace only after its `validate` run ended
 green, when plugin content changed since the commit pinned now, and never moves the pin backwards
 (`scripts/ci_pin_decision.py`); it then installs the published plugins and fails, with the

@@ -1,0 +1,20 @@
+{
+  "timeout": {
+    "run_attempt": 1,
+    "event": "push",
+    "head_branch": "master",
+    "conclusion": "cancelled"
+  },
+  "unassigned": {
+    "run_attempt": 1,
+    "event": "pull_request",
+    "head_branch": "acceptance-followups-8-23-2",
+    "conclusion": "failure"
+  },
+  "cancelled": {
+    "run_attempt": 1,
+    "event": "pull_request",
+    "head_branch": "feat/missing-rules",
+    "conclusion": "cancelled"
+  }
+}

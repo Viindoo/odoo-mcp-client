@@ -236,8 +236,10 @@ def _most_runners_at_once(jobs, is_wanted, attempt=1):
 def _automatic_attempts():
     """The last attempt of a run that the automatic re-run produces: it starts the run again while
     `run_attempt` is below this number."""
-    condition = yaml.safe_load(RERUN_WORKFLOW.read_text(encoding="utf-8"))["jobs"]["rerun"]["if"]
-    return int(re.search(r"run_attempt\s*<\s*(\d+)", condition).group(1))
+    steps = yaml.safe_load(RERUN_WORKFLOW.read_text(encoding="utf-8"))["jobs"]["rerun"]["steps"]
+    limits = {int(m.group(1)) for step in steps for m in [re.search(r"run_attempt\s*<\s*(\d+)", str(step.get("if", "")))] if m}
+    assert len(limits) == 1, "the attempt limit is stated once, in the step that starts the jobs again"
+    return limits.pop()
 
 
 def _attempts():
@@ -447,9 +449,12 @@ def _job_names():
     return names
 
 
-def _decide(jobs):
+def _decide(jobs, annotations_file=None):
     text = "\n".join(json.dumps(j) for j in jobs)
-    return subprocess.run([sys.executable, str(RERUN_SCRIPT)], input=text, capture_output=True, text=True)
+    args = [sys.executable, str(RERUN_SCRIPT), "--run-conclusion", "failure", "--attempt", "1"]
+    if annotations_file:
+        args += ["--annotations", str(annotations_file)]
+    return subprocess.run(args, input=text, capture_output=True, text=True)
 
 
 def _job(name, conclusion, started):
@@ -463,6 +468,19 @@ def test_each_job_of_the_workflow_that_no_runner_picked_up_is_started_again_alon
     assert len(set(names)) == len(names)
     for name in names:
         proc = _decide([_job(n, "success", True) for n in names if n != name] + [_job(name, "cancelled", False)])
+        assert proc.returncode == 0 and name in proc.stdout, name
+
+
+def test_each_job_of_the_workflow_that_exceeded_its_time_limit_is_started_again_alone(tmp_path):
+    names = _job_names()
+    for name in names:
+        slow = _job(name, "cancelled", True)
+        note = {"job_id": 77, "annotations": [{"annotation_level": "failure",
+                                               "message": "The job has exceeded the maximum execution time of 15m0s"}]}
+        slow["id"] = 77
+        notes = tmp_path / "annotations.jsonl"
+        notes.write_text(json.dumps(note) + "\n", encoding="utf-8")
+        proc = _decide([_job(n, "success", True) for n in names if n != name] + [slow], notes)
         assert proc.returncode == 0 and name in proc.stdout, name
 
 
