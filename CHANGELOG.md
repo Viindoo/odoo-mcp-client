@@ -6,6 +6,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [8.23.4] - 2026-12-25
+
+### Fixed
+
+- Setup: every write to a user's configuration file follows one rule - one backup of the file as
+  it was (in the shape the 30-day pruning removes), an atomic write under the file's lock, and a
+  symlinked file stays a link whose target receives the change. The skill-listing budget step
+  replaced a symlinked settings file with a regular file and kept backups nothing ever removed;
+  the `instances.toml` writers of the setup steps (new row, key update, reset) kept no backup,
+  overwrote the backup of the same second, or wrote without the lock.
+- CI: a `validate` job GitHub stopped at its time limit is started again once, on the run's first
+  attempt (a job no runner picked up keeps its four re-runs). The run that published 8.23.3 ended
+  cancelled because one job spent its 15 minutes on a slow package mirror, and the commit stayed
+  unpublished until that job was re-run by hand. A run a person or a newer push cancelled is left
+  alone.
+- CI: a push to master whose run ends not green and is not started again ends the after-validate
+  workflow run red, naming the commit that was not published and the jobs in the way.
+- git-toolkit 0.11.13 -> 0.11.14: the files of a large-change run live in a run directory outside
+  the repository (the recipe kept them inside it behind an ignore rule, against the rule that an
+  agent leaves no working file there), and the `git-surveyor` result block carries the whole
+  list when no findings file is named.
+
 ## [8.23.3] - 2026-12-25
 
 ### Fixed
