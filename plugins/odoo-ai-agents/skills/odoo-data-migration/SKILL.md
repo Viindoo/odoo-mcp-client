@@ -57,7 +57,7 @@ were already installable on the target series and that its PR changed; invoked f
 node it launches nothing and returns `BLOCKED(only the migration node bumps or writes
 migrations)`.
 
-**Precondition** (`${CLAUDE_PLUGIN_ROOT}/snippets/odoo-platform-design-principles.md` § 5): a
+**Precondition** (`${CLAUDE_PLUGIN_ROOT}/snippets/change-hygiene.md`): a
 module that was `installable` True before the change and stays True, with a change outside its
 tests, after the development loops and a proven fresh install. Each such module gets the bump; a
 script is written only for a module whose change makes existing data of the series wrong. No

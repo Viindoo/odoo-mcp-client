@@ -9,7 +9,7 @@ description: >-
 
 Write automated Odoo tests for every supported series. Every test asserts a business contract,
 never a snapshot of the current implementation, and the contract obeys
-`${CLAUDE_PLUGIN_ROOT}/snippets/odoo-platform-design-principles.md` § 0: a policy limit is
+`${CLAUDE_PLUGIN_ROOT}/snippets/user-first.md`: a policy limit is
 asserted to flag and allow, a refusal only for data integrity, a guard together with its way out.
 
 ## Out of Scope

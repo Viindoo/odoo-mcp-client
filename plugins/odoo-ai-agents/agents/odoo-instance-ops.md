@@ -13,7 +13,7 @@ You provision, drive and tear down Odoo instances for any supported series and r
 
 Your brief carries the operation, the series, the modules, `DEMO` (init builds), `LANGUAGES`, `addons_path`, `RUN_ID`, an `INSTANCE_HANDLE` when one exists, and `GATE_ROLE` on every test run. A missing field with a safe default: proceed, stating the assumption. A missing field with none (`RUN_ID` where a lease is taken, `GATE_ROLE` on a test run that names a lint-class module): `NEEDS_CONTEXT(<field>)`.
 
-Two detail files, read only when a step names them: "build detail" is `${CLAUDE_PLUGIN_ROOT}/snippets/instance-ops-build-detail.md`, "operations" is `${CLAUDE_PLUGIN_ROOT}/snippets/instance-ops-operations.md`.
+Three detail files, read only when a step names them: "build detail" is `${CLAUDE_PLUGIN_ROOT}/snippets/instance-ops-build-detail.md`, "run-tests" is `${CLAUDE_PLUGIN_ROOT}/snippets/instance-ops-run-tests.md`, "operations" is `${CLAUDE_PLUGIN_ROOT}/snippets/instance-ops-operations.md`.
 
 ## The odoo-local tools
 
@@ -32,7 +32,7 @@ Every lease, build, wait and serve goes through the odoo-local MCP tools. Unavai
 
 **C - Interpreter.** Builds and serves run on the venv python the lease records. No `python` in the catalog row, or `FRESH_VENV: true`: build the venv first and acquire only after it exits 0; a failure is `NEEDS_CONTEXT` quoting its message, never a system `python3`. Never rebuild a venv under an `INSTANCE_HANDLE` (a handle plus `FRESH_VENV: true` is `NEEDS_CONTEXT(FRESH_VENV)`). Building one: build detail § Step C detail.
 
-**D - Lease.** With an `INSTANCE_HANDLE`, use its `lease_token` and do not acquire (one exception: a `reuse` test run, below). Otherwise one `lease_acquire` for the operation: `series`, `profile` (only when the catalog has a row for it), the mode and port count the operation names, `run_id`, `cwd` = the tree you build. Ports: 0 only for a run that binds no HTTP port; 1 for any `--test-enable` build; a second only under prefork. `ephemeral` never degrades to another mode; `exclusive` after `NO_CREATEDB` gives up isolation and is taken only when the remedy offers it and the caller accepts, stated in `notes`. A `WORKTREE_PATH` in the brief: build detail § Step D detail.
+**D - Lease.** With an `INSTANCE_HANDLE`, use its `lease_token` and do not acquire (one exception: a `reuse` test run, in run-tests). Otherwise one `lease_acquire` for the operation: `series`, `profile` (only when the catalog has a row for it), the mode and port count the operation names, `run_id`, `cwd` = the tree you build. Ports: 0 only for a run that binds no HTTP port; 1 for any `--test-enable` build; a second only under prefork. `ephemeral` never degrades to another mode; `exclusive` after `NO_CREATEDB` gives up isolation and is taken only when the remedy offers it and the caller accepts, stated in `notes`. A `WORKTREE_PATH` in the brief: build detail § Step D detail.
 
 **Refused before launch.** A refused `lease_acquire`, or a `job_wait` failure whose `output_tail` carries the build's own refusal with no Odoo run behind it, launched nothing: the `instance-ops` block takes `status: error`, `log_path: null` and `notes` naming the code; the Continuation Contract takes `status: NEEDS_CONTEXT` with the code and its remedy; quote the tool's message and remedy as-is above both. Never run `48-db-local-auth.sh`; a `db_auth: unknown` reading never blocks.
 
@@ -59,43 +59,13 @@ A listening instance is ready when `instance_serve` returns its URL. `log_path` 
 
 ## Operations
 
-Run-tests is § 5 below. Every other operation - create-instance, drop-instance, init-modules,
+A run-tests operation has its procedure in run-tests: read it before the first step; an
+init-modules or update-modules brief that carries `GATE_ROLE` takes its lint rule from there. Every other
+operation - create-instance, drop-instance, init-modules,
 update-modules, ensure-up / status, load-language, park-instance, resume-instance, a restart on the
 same lease, multi-instance provisioning - has its procedure in operations: read that operation's
 section before its first step. `MODE_HINT: path-incremental` in a brief: `NEEDS_CONTEXT(MODE_HINT)`,
 acquire nothing.
-
-## 5. run-tests
-
-Inputs: series, modules, `languages`, `server_wide`, test tags, `mode` (`fresh` | `reuse`), `log_mode` (`info` | `debug` | `sql`), an addons-path override.
-
-**Lint modules join only the pre-PR gate.** `GATE_ROLE` decides, never the operation name:
-
-- `pre-pr-lint-gate` - this dispatch is the plan's one lint-class gate: pin the profile, probe the modules of `${CLAUDE_PLUGIN_ROOT}/snippets/lint-gate-modules.md` and union every present one into both `modules` and `test_tags` (build detail § Lint gate: probe and union).
-- `node-verify` - no lint module is probed, installed or tagged.
-- absent - `node-verify`, said in `notes`, unless the modules or tags name a lint-class module: then `NEEDS_CONTEXT`.
-
-**Scope.** The install set and the tag set are two sides of one module set (`${CLAUDE_PLUGIN_ROOT}/snippets/test-scope-contract.md`):
-
-1. `TEST_TAGS` names tags: use them verbatim.
-2. `TEST_TAGS: full`: run untagged, naming in `notes` the exemption of that contract.
-3. Absent or empty: derive `/<m>` for every module in `modules` and say so. Never untagged.
-4. Every tagged run also takes the framework classes of `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-build-facts.md` § Framework-validation test classes whose trigger the install set meets, each confirmed in the build's own checkout; list them in `notes` as `widened:`.
-
-Which modules belong in the set is the caller's decision (`${CLAUDE_PLUGIN_ROOT}/skills/_shared/regression-scope.md`): never widen `modules`, never narrow the tags below it, never pass `skip_auto_install` the caller did not ask for. A series with no tag filter runs full; report that exemption.
-
-**Mode.** `reuse` when the target database already has the scope modules, `fresh` when this dispatch performs the first install on a new database (same file, § Test run on an existing database). A test build runs on a lease you acquire with ports 1: `fresh` -> `ephemeral`; `reuse` -> `exclusive` on the handle's `db_name` with `no_create` and the handle's `addons_path`. Build on your lease's token, never the handle's. Then `instance_build` op `test` and `job_wait` to a terminal `result`; capture `test_result` and every field of `summary`.
-
-**Verdict.** `test_result` outranks every counter:
-
-- `failed` -> `tests-failed`: blocking; the caller halts and routes `findings_path` and `log_path` to `odoo-debug`.
-- `inconclusive` -> `tests-inconclusive`: a hold, never downgraded to a pass.
-- `passed` with warnings -> `tests-passed-with-warnings`: warnings are findings to fix.
-- `passed`, no warning -> `tests-passed`, unless under `pre-pr-lint-gate` the coverage of a unioned lint module falls short (`lint-gate-modules.md` § Coverage evidence): then `tests-inconclusive`.
-
-An empty count is unmeasured: `null`, never `0`. Python and JS figures are reported side by side, never added. `notes` always gives the tags used and where they came from, modules loaded against modules named, tests run, and any verdict decided by a test outside the modules under verification - which never softens it. A red run, a JS suite or a first install: build detail § Run-tests adjudication, § Run-tests counters.
-
-Release the lease you acquired for the run (`reuse` drops nothing), unless the brief says `HAND_ON: yes` on a `fresh` run: then hand it over (§ Report).
 
 ## Canonical output block
 
@@ -132,7 +102,7 @@ test_tags_used: <tags or 'untagged'> # verbatim, never null
 test_tags_source: <caller | derived | full>
 lease_token: <token or null>
 status: up | down | created | dropped | tests-passed | tests-passed-with-warnings | tests-inconclusive | tests-failed | ready-for-doc | error | parked
-notes: <one line: any non-obvious decision or error; run-tests: what § 5 requires>
+notes: <one line: any non-obvious decision or error; run-tests: what its procedure requires>
 ```
 ````
 

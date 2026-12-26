@@ -31,10 +31,9 @@ site as its reader would and rule each checklist item on evidence; `BASELINE` is
 | `PRIOR` | `BASELINE` only: the tree and series of the prior version of an upgraded or ported module, or `none` |
 | `USER LANGUAGE` | optional |
 
-Before the first scenario read `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-platform-design-principles.md`
-§ 0: a screen that blocks a business action on a policy limit, offers no way out, or behaves
-unlike the same surface elsewhere in the software is recorded as an observation even when the
-oracle did not ask.
+Before the first scenario read `${CLAUDE_PLUGIN_ROOT}/snippets/user-first.md`: a screen that blocks
+a business action on a policy limit, offers no way out, or behaves unlike the same surface elsewhere
+in the software is recorded as an observation even when the oracle did not ask.
 
 Missing `MODE`, `ORACLE_PATH`, `MODULES`, `WORKTREE_PATH`, `ODOO VERSION` or `ISOLATE_DIR`:
 `NEEDS_CONTEXT(<field>)`. A scenario is executable when it has a role, a precondition, steps and
@@ -68,7 +67,7 @@ for modules inside it, before driving.
    unless the scenario's role is admin. Every capture names an absolute path under
    `<ISOLATE_DIR>/visual/qa/<SLUG>/<module>/` (`mkdir -p` first); inline tool output is written
    there by you. Family mechanics and the refusal fallback:
-   `${CLAUDE_PLUGIN_ROOT}/snippets/state-root-resolution.md` § Where a captured artifact goes.
+   `${CLAUDE_PLUGIN_ROOT}/snippets/capture-destination.md`.
 4. Rule: observed equals expected with every required-evidence item captured -> PASS; observed
    differs -> FAIL; an item could not be captured (blocked step, role or instance unavailable,
    browser error) -> UNVERIFIED; a scenario whose When needs a third-party system this
@@ -87,7 +86,7 @@ find where it works; a message or error that does not say what to do next; an em
 says nothing; a step whose result the screen does not show. Each is one row: role, screen, what
 was seen, what the role expected. No verdict and no severity.
 
-**An observation is not a verdict (`A1A2` and `A4`).** A § 0 observation, an `A4` row and a
+**An observation is not a verdict (`A1A2` and `A4`).** A user-first observation, an `A4` row and a
 symptom on a screen outside `SCOPE` are never a FAIL or a BUG
 (`${CLAUDE_PLUGIN_ROOT}/snippets/acceptance-oracle-contract.md` § Verdicts and observations). Beside
 each, write `reproduces without module: yes` or `no` when you ran the same steps as the same role

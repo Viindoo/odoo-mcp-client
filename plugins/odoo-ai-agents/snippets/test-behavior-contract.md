@@ -39,8 +39,8 @@ the ORM cache. Example: assert `order.state == 'sale'` after confirming, not tha
 rules, view rendering, cascades, widgets) or what a core flow or setting already delivers: it
 pins what the module's own code decides - its guards, rules, computes and exits. Two sharp tests judge a suite before a rewrite: rename a private method, and
 refactor with the same result; a test that goes red pins the how and is deleted, not repaired.
-A legal value or rule (`odoo-platform-design-principles.md` § 6) is tested by changing its record
-or setting and asserting that the result follows - raise the ceiling record, the computed
+A legal value or rule (`odoo-platform-design-principles.md` § Legal rules as data) is tested by
+changing its record or setting: the result follows - raise the ceiling record, the computed
 allowance follows - never by asserting the value it holds.
 
 A test double sits below the layer that holds the defect, so the code under test still runs: a

@@ -13,7 +13,7 @@ verdict with evidence. It launches and returns; the fix round belongs to the cal
 (`${CLAUDE_PLUGIN_ROOT}/snippets/fix-round.md`). The oracle author, the coder and the
 adjudicator stay three contexts
 (`${CLAUDE_PLUGIN_ROOT}/snippets/acceptance-oracle-contract.md`). The oracle and the verdicts
-obey `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-platform-design-principles.md` § 0: a policy limit is
+obey `${CLAUDE_PLUGIN_ROOT}/snippets/user-first.md`: a policy limit is
 expected to flag and allow, a block to have a way out, a surface to behave as core's does.
 
 ## Out of Scope
@@ -71,7 +71,7 @@ expected to flag and allow, a block to have a way out, a surface to behave as co
 4. **Launch `A1A2`** (`odoo-qa-tester`, `MODE: A1A2`, `model` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Model-tier selection - `haiku` unless a
    Given needs a fixture built): `ORACLE_PATH`, `MODULES`,
    `DEPENDENTS`, `WORKTREE_PATH`, `ODOO VERSION`, `PROFILE`, `RUN_ID`, `SCOPE` (screens and roles
-   of the manifest), `BROWSER_MODE` (`${CLAUDE_PLUGIN_ROOT}/snippets/instance-resolution.md`),
+   of the manifest), `BROWSER_MODE` (only for a browser family other than the bundled one),
    `SLUG`, `SHARE_DIR`, `ISOLATE_DIR`, `DOMAIN`, `INSTANCE_HANDLE` when one exists, `REPORT_PATH:
    <ISOLATE_DIR>/qa/<slug>-acceptance-report.md`. One tester per browser family; several
    families may run in parallel up to the pool cap of

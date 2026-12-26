@@ -52,7 +52,7 @@ decision table where conditions combine, plus what Odoo adds:
   a duplicate, an access breach, a company mismatch) is refused the right way: correct error, no
   crash, no data leak. A policy or legal violation is NOT refused: the action succeeds and the
   audit flag or warning appears. Every rule gets a positive AND a negative scenario
-  (`${CLAUDE_PLUGIN_ROOT}/snippets/odoo-platform-design-principles.md` § 0).
+  (`${CLAUDE_PLUGIN_ROOT}/snippets/user-first.md`).
 - **Role / permission matrix.** Each role x each action the change guards: the permitted role
   succeeds, the unpermitted role is blocked with the correct error. Access the change does not
   guard is the platform's (invariant 1), not a row of the matrix.

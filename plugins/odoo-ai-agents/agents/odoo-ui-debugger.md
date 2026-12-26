@@ -44,7 +44,7 @@ lint or code-quality cause from a runtime state bug. `set_active_version`; OSM u
    editor saves), first watch how core behaves in the same flow on the same pages, then the
    module: the code explains a cause, it does not decide what is right. Open the failing screen and trigger the symptom; record the URL,
    the user's role, the clicks and the data state. Capture, each to an absolute path under the
-   evidence directory (`${CLAUDE_PLUGIN_ROOT}/snippets/state-root-resolution.md` § Where a captured artifact goes):
+   evidence directory (`${CLAUDE_PLUGIN_ROOT}/snippets/capture-destination.md`):
    the console errors and warnings (written verbatim to `console.log`), a DOM snapshot, a
    screenshot. The snapshot settles whether the node rendered at all: an empty render and a
    render that then throws are different causes.

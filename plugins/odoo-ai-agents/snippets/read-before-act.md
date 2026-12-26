@@ -12,11 +12,11 @@ gone: read the rows of the class in progress again before its next step.
 
 | Class of work | Read first |
 |---|---|
-| Any Odoo code (write, review, debug, adapt) | `${CLAUDE_PLUGIN_ROOT}/skills/_shared/coding_guidelines/<series>/INDEX.md` and what its "By file type" rows name for the file types touched; `odoo-platform-design-principles.md` |
-| Module or cluster upgrade to a higher series | `upg-conventions.md`; `odoo-platform-design-principles.md` § Migrations are decided last |
+| Any Odoo code (write, review, debug, adapt) | `${CLAUDE_PLUGIN_ROOT}/skills/_shared/coding_guidelines/<series>/INDEX.md` and what its "By file type" rows name for the file types touched; `odoo-platform-design-principles.md`; `user-first.md`; `change-hygiene.md` |
+| Module or cluster upgrade to a higher series | `upg-conventions.md`; `change-hygiene.md` § Migrations are decided last |
 | Forward-port (code or docs) | `fp-merge-absorption.md`, `fp-installable-false.md`, `git-delegation.md` |
-| A design, a plan, an acceptance oracle or a QA pass | `odoo-platform-design-principles.md` § 0; `artifact-voice.md` |
-| Tests (write or review) | `test-behavior-contract.md`, `test-sensitivity-contract.md`, `test-scope-contract.md`, `odoo-platform-design-principles.md` § 0 |
+| A design, a plan, an acceptance oracle or a QA pass | `user-first.md`; `artifact-voice.md` |
+| Tests (write or review) | `test-behavior-contract.md`, `test-sensitivity-contract.md`, `test-scope-contract.md`, `user-first.md` |
 | Docs that ship in a module | `public-docs-contract.md`, `${CLAUDE_PLUGIN_ROOT}/skills/odoo-doc-illustration/references/doc-artifacts.md`, `module-doc-references.md`, `rst-validity-contract.md` |
 | Docs-site pages | `public-docs-contract.md`, `${CLAUDE_PLUGIN_ROOT}/skills/odoo-doc-site/references/site-row.md` and `page-plan.md` |
 | Marketing copy, App Store page | `public-docs-contract.md`, `${CLAUDE_PLUGIN_ROOT}/skills/odoo-content-draft/references/buyer-profile.md`, `artifact-voice.md` |

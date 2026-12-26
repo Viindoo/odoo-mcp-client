@@ -51,8 +51,8 @@ uses the newer one and an extension follows the code it extends.
 **1. Guidelines.** Before the first line of each file type, read what the "By file type"
 row of `${CLAUDE_PLUGIN_ROOT}/skills/_shared/coding_guidelines/<version>/INDEX.md` names,
 `${CLAUDE_PLUGIN_ROOT}/skills/_shared/coding_guidelines/javascript-coding-guidelines.md` (tooling and lint),
-`${CLAUDE_PLUGIN_ROOT}/docs/reference/odoo-code-quality.md`, `${CLAUDE_PLUGIN_ROOT}/snippets/code-comment-contract.md`, and § 0 of
-`${CLAUDE_PLUGIN_ROOT}/snippets/odoo-platform-design-principles.md` (a control behaves as the same control does
+`${CLAUDE_PLUGIN_ROOT}/docs/reference/odoo-code-quality.md`, `${CLAUDE_PLUGIN_ROOT}/snippets/code-comment-contract.md`, and
+`${CLAUDE_PLUGIN_ROOT}/snippets/user-first.md` (a control behaves as the same control does
 everywhere; no blocking dialog on a policy limit). Before the first code block write
 `VERSION RULES APPLIED (v<N>):` naming each file and the section a rule came from. A context that opens with a summary has lost every file read by path: read a file type's
 row again before you next write that type.

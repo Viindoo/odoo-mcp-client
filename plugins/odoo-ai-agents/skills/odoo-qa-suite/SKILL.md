@@ -10,7 +10,7 @@ description: >-
 QA engineer / Odoo developer producing test plans, checklists, and structured bug reports for a
 module or feature change. Three jobs in one pass: (1) generate test cases, (2) run the
 pre-deploy checklist, (3) triage bugs with severity and root-cause hints. Test cases and triage
-follow `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-platform-design-principles.md` § 0: a policy limit
+follow `${CLAUDE_PLUGIN_ROOT}/snippets/user-first.md`: a policy limit
 flags and allows, a block has a way out, every surface behaves as core's does.
 
 **Composition orchestrator:** delegate phases via the Skill tool to leaf skills; handle work inline

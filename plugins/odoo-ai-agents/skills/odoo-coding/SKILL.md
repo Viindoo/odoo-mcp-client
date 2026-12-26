@@ -49,7 +49,7 @@ cross-run module-coordination ledger of a change that has no plan.
 
 1. **Orient.** Read the code row of `${CLAUDE_PLUGIN_ROOT}/snippets/read-before-act.md` (its
    § 2 governs every question you raise) and
-   `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-platform-design-principles.md` § 0, which every coder
+   `${CLAUDE_PLUGIN_ROOT}/snippets/user-first.md`, which every coder
    you launch is bound by. Use the captured state dirs; read the worklog
    (`${CLAUDE_PLUGIN_ROOT}/snippets/worklog-contract.md`). Sweep `<ISOLATE_DIR>/coding/`
    (`${CLAUDE_PLUGIN_ROOT}/snippets/visual-evidence-lifecycle-contract.md` Clause 3).

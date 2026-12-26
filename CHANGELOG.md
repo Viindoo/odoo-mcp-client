@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   events as `validate` and its jobs are started again by the same rule when GitHub stops them; a
   red `tests-macos` run is read on the pull request, before the merge. The two-image alternation
   between attempts is removed: GitHub left the same share of jobs without a runner on each image.
+- Instruction files: an agent loads less on each run. The code reviewer reads the coding
+  guidelines in its mechanical pass only. The design principles are three files by reader:
+  `user-first.md` (the bar every actor applies), `change-hygiene.md` (versions, migration scripts,
+  retirement) and the design principles proper, so an agent or skill that needs the first no longer
+  loads the rest. Where a screenshot or a recording goes is `capture-destination.md`, out of the
+  state-root contract. `odoo-instance` keeps its inline path in a reference of its own and reads
+  the full parameter table only for a parameter its own list leaves open; the run-tests procedure
+  of `odoo-instance-ops` is a file read for that operation. `odoo-instance-ops` and `odoo-planner`
+  are inside the size limit of an agent body, and the planner no longer reads other agents' files.
 
 ### Fixed
 
@@ -24,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   unpublished until the job was re-run by hand. A refusal that stands (`404`, access denied, a body
   that is not a catalog) is still reported after one request, and a catalog with an entry that is
   not an object is reported as unreadable instead of as plugins that do not load.
+- Instruction files: `odoo-acceptance` no longer points at a file that does not define
+  `BROWSER_MODE`; `odoo-impact-recon` names where its two thresholds are, reads the source when the
+  index is unreachable and returns its grounding line; the inline path of `odoo-instance` holds the
+  one copy of the `instance-ops` block the skill needs, equal to the agent's.
 
 ## [8.24.0] - 2026-12-25
 

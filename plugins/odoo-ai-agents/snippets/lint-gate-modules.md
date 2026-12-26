@@ -1,7 +1,7 @@
 # Backend lint-class gate - module selection
 
 Which modules make up the backend code-quality gate and how a run of them is read. Whether the
-gate runs on a dispatch is owned by `GATE_ROLE` (`odoo-instance-ops` § Lint modules).
+gate runs on a dispatch is owned by `GATE_ROLE` (`instance-ops-run-tests.md`).
 
 ## Candidate set
 

@@ -1,6 +1,6 @@
 # Writing the module migration script (read by `odoo-coder` in `MODE: migration`)
 
-Rules: `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-platform-design-principles.md` § 5. Script rules and
+Rules: `${CLAUDE_PLUGIN_ROOT}/snippets/change-hygiene.md`. Script rules and
 code templates: `script-rules.md`; output and verification checklist: `output-templates.md`.
 
 ## What to cover
@@ -14,7 +14,7 @@ module. One script per stage covers them all.
 ## The version, read and computed, never chosen
 
 Read the module's `version` at the PR base and in the worktree. Unchanged -> the new version is
-the smallest step of § 5 (`1.0.3` -> `1.0.4`, `0.3` -> `0.3.1`). Already bumped in this PR by the
+the smallest step of `change-hygiene.md` (`1.0.3` -> `1.0.4`, `0.3` -> `0.3.1`). Already bumped in this PR by the
 smallest step -> reuse it and extend its existing `migrations/<series>.<version>/` folder instead
 of adding a second one. Bumped any other way -> `BLOCKED` naming the module and both versions.
 Write the descriptor's `version` in the same pass (the module's one bump), in the short form the

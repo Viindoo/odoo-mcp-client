@@ -61,7 +61,7 @@ every module's adapt work, closed once. In this order:
     descriptor (the filename per series: `odoo-era-boundaries.md` row 6). `M` = the target module's
     version BEFORE this forward-port, `S` = its version at the source tip, both read on the module
     part after the series prefix and compared numerically, a missing component read as 0; `M + 1`
-    is the smallest step of `odoo-platform-design-principles.md` § 5 (`0.1.2` -> `0.1.3`, `0.1` ->
+    is the smallest step of `change-hygiene.md` (`0.1.2` -> `0.1.3`, `0.1` ->
     `0.1.1`). For a module that exists on the target, whether or not the merge conflicted on
     that field:
     - installable on both series (`installable_false=no` on its `merge-log.md` row; an absent

@@ -53,7 +53,7 @@ suffix. This is the staging name only: the final name is decided at placement (s
 rename the file to it in the same `mv`.
 
 Pass that path with the per-family parameter and handle a refusal as
-`${CLAUDE_PLUGIN_ROOT}/snippets/state-root-resolution.md` § Where a captured artifact goes states.
+`${CLAUDE_PLUGIN_ROOT}/snippets/capture-destination.md` states.
 `<run_id>` is the brief's `RUN_ID` (the
 worklog run-or-slug - reuse it, never mint a new id); `<module>` is the module being documented.
 **NEVER stage into a bare `doc-staging/<...>` with no `<run_id>/<module>` prefix.** `mkdir -p` the

@@ -56,8 +56,7 @@ or test run must satisfy. Teardown is a separate half: `INSTANCE-LIFECYCLE-TEARD
     appends their tag to `--test-tags`, and must confirm from the log that each tagged module really
     installed and loaded its tests. WHICH modules, and the stale-index rule that makes a bare probe
     insufficient: `snippets/lint-gate-modules.md`. Owned by `odoo-instance-ops` (SSOT:
-    `agents/odoo-instance-ops.md` § Lint modules - installed ONLY for the designated pre-PR lint
-    gate (HARD RULE)); test-invocation detail in `ODOO-TESTING.md` § Install the lint modules (not
+    `snippets/instance-ops-run-tests.md` § Lint gate: probe and union); test-invocation detail in `ODOO-TESTING.md` § Install the lint modules (not
     just tag them).
 13. **`persist` + `run_id` on any build that must stay running.** A build that must remain a live,
     listening process (never `--stop-after-init`) declares a listening `persist:` value - an
