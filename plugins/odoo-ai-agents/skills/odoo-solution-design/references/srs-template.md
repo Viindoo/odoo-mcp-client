@@ -41,7 +41,7 @@ Odoo version: <v>   Profile: <p>   Effort: Standard | Config | Extension | Exten
 ## Demo data                   (the business situations a demo must show)
 ## Legal rules as data         (only when a law or regulation sets a value or rule the change
                                 touches: per element, the four questions of
-                                odoo-platform-design-principles.md § 6)
+                                odoo-platform-design-principles.md § Legal rules as data)
 ## Acceptance criteria         (per role or flow, never per module: an id, Given / When / Then
                                 and the expected VALUE)
 ## Open questions              (an outcome no basis supports, as a closed question)

@@ -60,7 +60,7 @@ Run untagged only under one of these, and NAME which one in the report:
   to resolve the class names: `${CLAUDE_PLUGIN_ROOT}/docs/reference/ODOO-TESTING.md`.
 - **Lint modules** (`${CLAUDE_PLUGIN_ROOT}/snippets/lint-gate-modules.md`) are selected by tag but
   run only if INSTALLED, so a build that tags them unions them into `-i`/`-u` from the SAME probe -
-  gated on `GATE_ROLE: pre-pr-lint-gate`, owned by `odoo-instance-ops` § Lint modules.
+  gated on `GATE_ROLE: pre-pr-lint-gate`, owned by `instance-ops-run-tests.md`.
 - **JS unit tests:** tag every suite class the series guideline
   `${CLAUDE_PLUGIN_ROOT}/skills/_shared/coding_guidelines/<version>/tests.md` names, desktop and mobile.
 

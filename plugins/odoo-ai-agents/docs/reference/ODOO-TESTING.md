@@ -149,8 +149,8 @@ each lint module must be INSTALLED, not merely tagged:
 3. The install set and the tag set MUST come from the SAME probe. Never tag a module that was not
    also installed - its tests will not load, and the run will report a false-clean pass.
 
-The operational HARD RULE unioning these into the install set lives in `agents/odoo-instance-ops.md`
-"Lint modules - installed ONLY for the designated pre-PR lint gate (HARD RULE)" - this section is the test-invocation
+The operational HARD RULE unioning these into the install set lives in `snippets/instance-ops-run-tests.md`
+(§ Lint gate: probe and union) - this section is the test-invocation
 method; that section is the build-time enforcement point.
 
 > `test_lint` (Odoo CE) is distinct from the third-party `pylint-odoo` package

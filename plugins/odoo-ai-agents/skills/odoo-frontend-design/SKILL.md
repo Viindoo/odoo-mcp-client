@@ -12,9 +12,8 @@ Serves a designer or coder who has a screen to decide. Carries judgement, not ac
 agent, invokes no skill, writes no production code.
 
 The binding rules are `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-ui-contract.md`; this skill is how to
-decide within them. Its bar is `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-platform-design-principles.md`
-§ 0: a screen a user with low IT skills reads at once, behaving as the same screen does in every
-core app.
+decide within them. Its bar is `${CLAUDE_PLUGIN_ROOT}/snippets/user-first.md`: a screen a user with
+low IT skills reads at once, behaving as the same screen does in every core app.
 
 ## Out of Scope
 

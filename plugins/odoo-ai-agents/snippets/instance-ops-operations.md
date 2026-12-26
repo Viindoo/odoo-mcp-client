@@ -3,8 +3,9 @@
 Procedure of the `odoo-instance-ops` agent for operations 1-4 and 6-9, a restart, doc-context
 provisioning and multi-instance provisioning. The agent file binds every operation here: "Steps
 A-D" are its § Before any operation, and every build is waited on per its § Waiting on a build.
-Steps C and D, warnings and run-tests in detail:
-`${CLAUDE_PLUGIN_ROOT}/snippets/instance-ops-build-detail.md`.
+Steps C and D and warnings in detail:
+`${CLAUDE_PLUGIN_ROOT}/snippets/instance-ops-build-detail.md`; run-tests:
+`${CLAUDE_PLUGIN_ROOT}/snippets/instance-ops-run-tests.md`.
 
 ### 1. create-instance
 

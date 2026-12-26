@@ -45,7 +45,7 @@ OSM unreachable: `${CLAUDE_PLUGIN_ROOT}/snippets/disk-fallback-protocol.md`.
 4. **Trace both ways** (`${CLAUDE_PLUGIN_ROOT}/snippets/bidirectional-impact.md`): upstream through the `depends`
    closure to where the assumption first breaks; downstream to what the fix would touch. A record
    that vanishes, or a value wrong for one company, is often a missing company scope
-   (`${CLAUDE_PLUGIN_ROOT}/snippets/odoo-platform-design-principles.md` § 1).
+   (`${CLAUDE_PLUGIN_ROOT}/snippets/odoo-platform-design-principles.md` § Multi-company and branches).
 5. **Bisect** between "data still correct" and "data already wrong", changing one variable per
    iteration.
 6. **Confirm by toggle.** State exactly how turning the cause on and off makes the symptom appear

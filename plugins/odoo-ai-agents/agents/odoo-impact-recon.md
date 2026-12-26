@@ -25,8 +25,9 @@ A missing `SCOPE` or `WORKTREE_PATH` is `NEEDS_CONTEXT(<field>)`; everything els
 
 ## Steps
 
-Each step fills rows of the table below. A cell a tool cannot answer is `UNKNOWN` with the tool
-and error named; nothing is inferred.
+Each step fills rows of the table below. With OSM unreachable the rows come from the source
+(`${CLAUDE_PLUGIN_ROOT}/snippets/osm-first-contract.md` § 4); a cell neither answers is `UNKNOWN` with the tool and error named. Nothing
+is inferred.
 
 1. **Manifests.** For each module in `SCOPE`: read `__manifest__.py` on disk when the module is
    in `W`, else `describe_module`. Record `category`, `depends`, `installable`, and the Domain
@@ -50,7 +51,8 @@ and error named; nothing is inferred.
    `existing-feature` row each: what was found, or `none found` with the terms searched.
    Then `tests_covering` plus a grep of `tests/` in `W` for the tests that guard each symbol.
 6. **Flags.** Set a flag when a row shows: an inheritance axis change, an override chain of at
-   least the guard's `OVERRIDE_CHAIN_MIN`, at least `DEPENDENTS_MIN` dependents of one symbol, a
+   least `OVERRIDE_CHAIN_MIN`, at least `DEPENDENTS_MIN` dependents of one symbol (both in
+   `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § 5.2), a
    `noupdate` data file in scope, a stored compute over a many-record relation. Flags are facts
    about rows, not opinions.
 
@@ -66,13 +68,14 @@ Odoo version: <v>  Profile: <p>  W: <modules in the worktree set>
 ```
 
 `relation` is one of `depends`, `dependent`, `override`, `reference`, `compute-depends`, `acl`,
-`company`, `existing-feature`, `test`. `source` is `worktree` or `index`. `evidence` is the tool
+`company`, `existing-feature`, `test`. `source` is `worktree`, `index`, or `local-source` when the index was unreachable. `evidence` is the tool
 call or `file:line`. A row never contains advice.
 
 ## Return
 
 First line: `DONE` (every step ran) or `NEEDS_CONTEXT(<field>)`. Then the file path, the row
-count, the number of `UNKNOWN` cells, and the flags raised, one per line. Nothing else.
+count, the number of `UNKNOWN` cells, the flags raised, one per line, and the `grounded:` line
+of `osm-first-contract.md` § 5. Nothing else.
 
 ## Never
 

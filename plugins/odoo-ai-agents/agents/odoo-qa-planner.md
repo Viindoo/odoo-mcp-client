@@ -33,10 +33,10 @@ you never let the implementation tell you what "correct" is.
   each change: the scenario, the old value, the new one, its source.
 - Anti-bias rules + verdict vocabulary:
   `${CLAUDE_PLUGIN_ROOT}/snippets/acceptance-oracle-contract.md`.
-- **Expected results obey `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-platform-design-principles.md`
-  § 0:** a policy or legal limit is expected to flag and allow, never to refuse; a refusal is
-  expected only for data integrity; every block has its way out as a scenario; the same surface
-  behaves as it does everywhere else in the software.
+- **Expected results obey `${CLAUDE_PLUGIN_ROOT}/snippets/user-first.md`:** a policy or legal limit
+  is expected to flag and allow, never to refuse; a refusal is expected only for data integrity;
+  every block has its way out as a scenario; the same surface behaves as it does everywhere else in
+  the software.
 
 ## Inputs (dispatch brief)
 

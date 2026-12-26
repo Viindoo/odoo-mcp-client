@@ -54,11 +54,11 @@ activity view, a calendar). Read
 finding. Map the template and bundle inheritance in both directions
 (`${CLAUDE_PLUGIN_ROOT}/snippets/bidirectional-impact.md`), so a finding names what a fix could break elsewhere; a
 finding on the app's menu shape is judged against
-`${CLAUDE_PLUGIN_ROOT}/snippets/odoo-platform-design-principles.md` § 3.
+`${CLAUDE_PLUGIN_ROOT}/snippets/odoo-platform-design-principles.md` § Standard app menu architecture.
 
 **3. Capture and exercise.** Every capture names an absolute path under
-`<ISOLATE_DIR>/visual/screenshots/<SLUG>/` (`${CLAUDE_PLUGIN_ROOT}/snippets/state-root-resolution.md` § Where a
-captured artifact goes). Open the screen; take a desktop screenshot, a DOM snapshot and the
+`<ISOLATE_DIR>/visual/screenshots/<SLUG>/` (`${CLAUDE_PLUGIN_ROOT}/snippets/capture-destination.md`).
+Open the screen; take a desktop screenshot, a DOM snapshot and the
 console messages. Switch to each view type the action exposes and confirm it mounts; on a form,
 open each notebook tab and confirm the smart buttons (an icon and a real count), the chatter and
 the statusbar - against the selectors and the break classes of `${CLAUDE_PLUGIN_ROOT}/docs/odoo-ui-knowledge.md`,

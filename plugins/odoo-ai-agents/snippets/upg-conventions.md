@@ -45,7 +45,7 @@ business behaviour and is modernised as if newly developed there - newest mechan
 frontend framework, manifest, tests), no compatibility layer for an older series, no deprecated
 API, a module absorbed by core deleted. It writes no migration script, bumps no `version` of an
 upgraded module (Convention 1; a module already installable on the target series that the PR also
-changes takes the one bump of `odoo-platform-design-principles.md` § 5), deletes the `migrations/`
+changes takes the one bump of `change-hygiene.md`), deletes the `migrations/`
 directory of every upgraded module, never touches,
 restores or updates an existing database, keeps no old field or xmlid name for data
 compatibility and never asks about existing data. A database upgrade between series needs a

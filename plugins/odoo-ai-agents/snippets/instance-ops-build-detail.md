@@ -1,7 +1,7 @@
-# instance-ops build detail - every build and every test run
+# instance-ops build detail
 
-Detail of the `odoo-instance-ops` agent's steps C and D, of its warning rule and of its run-tests
-operation. Each section adds to the agent section it names; the agent file binds first.
+Detail of the `odoo-instance-ops` agent's steps C and D and of its warning rule. Each section adds
+to the agent section it names; the agent file binds first.
 
 ## Step C detail
 
@@ -37,63 +37,3 @@ Which languages the database has loaded is what the result's `languages_loaded` 
 `languages_failed` say. A log line about a module's translations (Odoo logs that a module has no
 translation for a language whenever its catalog holds only code terms) is neither a warning to act
 on nor a concern to report.
-
-## Lint gate: probe and union
-
-Only under `GATE_ROLE: pre-pr-lint-gate`. Resolve and pin the profile before any probe - never
-call `check_module_exists` without a profile:
-
-1. **Resolve.** The brief's `PROFILE`. Absent: the series' vanilla profile -
-   `list_available_profiles()`, keep those reporting `<series>`,
-   `profile_inspect(method='summary', name='<candidate>', odoo_version='<series>')` on each to
-   find the one with an empty ancestor chain. Exactly one: pin it. Zero or several:
-   `NEEDS_CONTEXT`, `blocked_reason: which profile to build against is unresolved for <series>`.
-2. **Pin.** `set_active_profile(profile_name='<resolved profile>')` once, and pass
-   `profile_name='<resolved profile>'` on every `check_module_exists` call.
-
-Then resolve which modules the gate is made of and probe them as
-`${CLAUDE_PLUGIN_ROOT}/snippets/lint-gate-modules.md` specifies (it owns the candidate set, the
-scoping and server-wide companion rules, and the stale-index rule that makes a bare probe
-insufficient). For every module it resolves as present:
-
-1. Union it into the build's `modules` list.
-2. Append its tag to `test_tags` (one `/<module>` per resolved module).
-3. Pass its own scoping options, set to the PR's modules, as the build's `conf_options` - option
-   names read from that module's source, never assumed. A module whose source names none runs
-   unscoped: say so in `notes`.
-
-The install set and the tag set derive from the same probe - never tag a module you did not
-install. The lint modules widen both sides together and never license an untagged run
-(`${CLAUDE_PLUGIN_ROOT}/snippets/test-scope-contract.md`; `--test-tags` selection:
-`${CLAUDE_PLUGIN_ROOT}/docs/reference/ODOO-TESTING.md`).
-
-## Run-tests adjudication
-
-**"Fresh" is a claim until the log shows it.** A fresh install's base-load line carries seconds
-and thousands of queries, its "Loading module" count equals the module count, and the
-loaded-modules marker appears once per pid; a base load in zero queries is a reused database or a
-second process. Before a build, no other process may be on that database; after a detached launch,
-confirm one pid and never relaunch because the launcher looks idle. A red with many install-layer
-errors at once is suspected as two processes on one database before it is debugged.
-
-**Scope.** Read the scope from `findings_path`: a failing or erroring test whose module is not in
-the build's `modules` is out of scope. Whenever one exists, `notes` states that the verdict was
-decided partly (or, when no in-scope test failed, entirely) by tests outside the modules under
-verification, naming those modules. The verdict never softens: an out-of-scope failure is still
-`tests-failed` and blocking. The one exception is a lint-class finding about code outside the PR's
-modules, decided by `${CLAUDE_PLUGIN_ROOT}/snippets/lint-gate-modules.md` § Scope the gate to the
-PR's modules.
-
-**Lint coverage** (`pre-pr-lint-gate` only, before any branch above counts as a pass):
-`${CLAUDE_PLUGIN_ROOT}/snippets/lint-gate-modules.md` § Coverage evidence decides it; a shortfall
-makes `status` `tests-inconclusive` whatever the counters say.
-
-## Run-tests counters
-
-JS suite classes to tag: `${CLAUDE_PLUGIN_ROOT}/skills/_shared/coding_guidelines/<version>/tests.md`
-§ JavaScript unit tests. With `JS_SCOPE=unscoped`, `JS_FAILED_TESTS` is unavailable - say so.
-`JS_RESULT` (`passed`, `failed`, `absent`) is always present: `absent` means the tags selected no
-browser unit suite and is never a pass - no JS pass is inferred from a missing failure line. Tours
-are Python tests, counted in `TESTS_RUN`, which is the database total Odoo prints, not the
-per-module stats figure (that one also counts class setup and teardown). `TEST_WARNING` and
-`TEST_SKIPPED` are always numeric.
