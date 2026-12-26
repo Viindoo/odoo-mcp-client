@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [8.24.1] - 2026-12-26
+
 ### Changed
 
 - CI: the macOS run of the test suite is a workflow of its own, `tests-macos`, and `validate`
