@@ -49,10 +49,10 @@ def write(repo, rel, text):
     return path
 
 
-@pytest.fixture
-def repo(tmp_path):
-    """A docs repo on branch 17.0 whose history ends at tag `base`; work is added after that."""
-    root = tmp_path / "docs"
+@pytest.fixture(scope="module")
+def base_repo(tmp_path_factory):
+    """The repository of `repo`, built once and copied for each test."""
+    root = tmp_path_factory.mktemp("base") / "docs"
     root.mkdir()
     git(root, "init", "-q", "-b", "17.0")
     write(root, "conf.py", CONF)
@@ -62,6 +62,12 @@ def repo(tmp_path):
     git(root, "commit", "-q", "-m", "docs: base")
     git(root, "tag", "base")
     return root
+
+
+@pytest.fixture
+def repo(tmp_path, base_repo):
+    """A docs repo on branch 17.0 whose history ends at tag `base`; work is added after that."""
+    return Path(shutil.copytree(base_repo, tmp_path / "docs"))
 
 
 def policy(**kw):
@@ -374,7 +380,8 @@ def test_a_network_error_while_checking_a_link_is_unverified_not_a_failure(repo)
     pol = policy(marketplace_url="http://127.0.0.1:1/apps/{series}/{module}")
     report = gate(repo, pol, check_links_flag=True)
     assert report["findings"] == [] and report["ok"] is True
-    assert report["unverified"][0]["reason"].startswith("network error")
+    assert [(u["rule"], u["line"], u["match"]) for u in report["unverified"]] == [
+        ("MARKETPLACE_LINK", 4, "http://127.0.0.1:1/apps/17.0/x")]
 
 
 # ----------------------------------------------------------------------------- reader-visible option text, URL tokens

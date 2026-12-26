@@ -11,7 +11,6 @@ heredoc inside the privileged step. A boundary that can only be tested by editin
 a live cluster does not get tested.
 """
 
-import importlib.util
 import os
 import re
 import shutil
@@ -21,17 +20,15 @@ from pathlib import Path
 
 import pytest
 
+from conftest import load_module
+
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "odoo-ai-agents"
 HBA_EDIT = PLUGIN / "scripts" / "lib" / "pg_hba_edit.py"
 
 
 def _import_hba_edit():
-    spec = importlib.util.spec_from_file_location("pg_hba_edit_under_test", HBA_EDIT)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["pg_hba_edit_under_test"] = mod
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("pg_hba_edit_under_test", HBA_EDIT, register=True)
 
 
 MOD = _import_hba_edit()

@@ -249,20 +249,6 @@ def test_the_gate_is_status_blind(tmp_path, ledger, status):
         assert "NO `status`" in reason
 
 
-def test_a_handback_that_forwards_instance_handle_in_its_fence_passes(tmp_path, ledger):
-    """Exit 3: the report names a catcher for the live instance - it may go out."""
-    tok = ledger.acquire("run-R")
-    _passed(_run_gate(tmp_path, [*_mcp_acquire(tok)], _report("NEEDS_NEXT", handle_tok=tok),
-                      ledger=ledger))
-
-
-def test_an_instance_handle_mentioned_outside_the_fence_forwards_nothing(tmp_path, ledger):
-    tok = ledger.acquire("run-R")
-    prose = f"INSTANCE_HANDLE: lease_token {tok} - the caller can have it."
-    _denied(_run_gate(tmp_path, [*_mcp_acquire(tok)], _report("DONE", prose=prose),
-                      ledger=ledger))
-
-
 def _mark_parked(ledger, tok):
     """The park keys a real `park` leaves on the row (its server pid is gone, parked_at set) - a
     ledger-only lease has no server process for the allocator's own `park` to stop."""
@@ -321,27 +307,6 @@ def test_the_gate_is_wired_to_subagenthandback_only():
 # --------------------------------------------------------------------------- #
 # 2. The SubagentStop teardown gate reads the report the caller received
 # --------------------------------------------------------------------------- #
-def test_the_teardown_gate_reads_the_status_inside_a_delivered_handback(tmp_path, ledger):
-    """The pre-fix gate read text blocks only: a report whose fence carried `status: DONE`, handed
-    back through the tool, was reported as having NO status. The block must quote the real status
-    and, since a second handback is refused, never send the agent to hand back again."""
-    tok = ledger.acquire("run-R")
-    lines = [_reminder(), _brief("provision"), *_mcp_acquire(tok), _thinking(),
-             *_handback(_report("DONE")), _attachment(), _thinking(),
-             _text("Handback delivered successfully.")]
-    _, out = _run_stop(tmp_path, TEARDOWN, lines, ledger=ledger)
-    assert out and out.get("decision") == "block"
-    assert "status: DONE" in out["reason"] and "NO `status`" not in out["reason"]
-
-
-def test_a_handback_that_forwarded_instance_handle_satisfies_the_teardown_gate(tmp_path, ledger):
-    tok = ledger.acquire("run-R")
-    lines = [*_mcp_acquire(tok), *_handback(_report("NEEDS_NEXT", handle_tok=tok)),
-             _text("Handed back.")]
-    _, out = _run_stop(tmp_path, TEARDOWN, lines, ledger=ledger)
-    assert out is None or out.get("decision") != "block"
-
-
 @pytest.mark.parametrize("shape", ODD_RECORDS)
 def test_a_record_with_non_object_fields_never_hides_the_delivered_report_from_the_teardown_gate(
         tmp_path, ledger, shape):
@@ -368,16 +333,6 @@ def test_a_tool_result_of_any_shape_never_hides_the_delivered_report_from_the_te
              *_handback(_report("NEEDS_NEXT", handle_tok=tok)), _text("Handed back.")]
     _, out = _run_stop(tmp_path, TEARDOWN, lines, ledger=ledger)
     assert out is None or out.get("decision") != "block"
-
-
-def test_a_lease_obtained_after_the_handback_is_blocked_with_release_or_park(tmp_path, ledger):
-    """The report is already out and a second handback is refused, so its fence is final: the
-    block must say so and point at release or park, not at handing back again."""
-    tok = ledger.acquire("run-R")
-    lines = [*_handback(_report("DONE")), *_mcp_acquire(tok), _text("Acquired after reporting.")]
-    _, out = _run_stop(tmp_path, TEARDOWN, lines, ledger=ledger, last_message="Acquired after.")
-    assert out and out.get("decision") == "block"
-    assert "status: DONE" in out["reason"], "the fence read is the delivered report's"
 
 
 @pytest.mark.parametrize("outcome", ["denied", "refused"])
@@ -411,17 +366,24 @@ def _use_and_result(name, inp):
 
 
 @pytest.mark.parametrize("when", ["lease-before-handback", "lease-after-handback"])
-def test_after_a_delivered_handback_the_block_offers_only_release_or_park(tmp_path, ledger, when):
-    """Once the report was delivered it is final: the block names the two calls that can still
-    clear the lease, release and park, each with the lease's own token and run id."""
+def test_a_live_lease_after_a_delivered_report_is_blocked_with_its_status_and_release_or_park(
+        tmp_path, ledger, when):
+    """The gate reads the status in the report the caller received, not only text blocks. That report
+    is final - a second handback is refused - so the block names the two calls that can still clear
+    the lease, release and park, each with the lease's own token and run id."""
     tok = ledger.acquire("run-R")
+    last_message = None
     if when == "lease-before-handback":
-        lines = [*_mcp_acquire(tok), *_handback(_report("DONE")), _text("Handed back.")]
+        lines = [_reminder(), _brief("provision"), *_mcp_acquire(tok), _thinking(),
+                 *_handback(_report("DONE")), _attachment(), _thinking(),
+                 _text("Handback delivered successfully.")]
     else:
-        lines = [*_handback(_report("DONE")), *_mcp_acquire(tok), _text("Acquired after.")]
-    _, out = _run_stop(tmp_path, TEARDOWN, lines, ledger=ledger)
+        lines = [*_handback(_report("DONE")), *_mcp_acquire(tok), _text("Acquired after reporting.")]
+        last_message = "Acquired after."
+    _, out = _run_stop(tmp_path, TEARDOWN, lines, ledger=ledger, last_message=last_message)
     assert out and out.get("decision") == "block"
     reason = out["reason"]
+    assert "status: DONE" in reason and "NO `status`" not in reason
     assert f'lease_release {{lease_token: "{tok}", run_id: "run-R"}}' in reason
     assert f'lease_park {{lease_token: "{tok}", run_id: "run-R"}}' in reason
 
@@ -486,9 +448,11 @@ _INSTANCE_OPS = ("```instance-ops\nop: create-instance\nseries: 17.0\ndb_name: o
                  "run_id: run-R\nlease_token: {tok}\nstatus: created\nnotes: lease kept for the "
                  "caller\n```")
 
-# What odoo-instance-ops reports looked like when its lease was handed to the caller as written
-# text (the shape that cost the agent a second round): the keys are ones the contract names.
+# The ways a report gives its caller the handle: `next.inputs` of the closed continuation fence, or
+# the written text of odoo-instance-ops; the keys are ones the contract names.
 HANDED_OVER = {
+    "handle in next.inputs of the closed continuation fence": lambda t: (
+        _report("NEEDS_NEXT", handle_tok=t)),
     "handle block in a prose Continuation section, no fence": lambda t: (
         f"Built.\n\n{_INSTANCE_OPS.format(tok=t)}\n\nContinuation Contract\n- status: DONE\n"
         f"- next: the caller releases the lease\n\n{_handle_fields(t)}\n\nSession note: anchored."),
@@ -520,6 +484,8 @@ NOT_HANDED_OVER = {
     "token after a blank line below the label": lambda t: (
         f"Built.\nINSTANCE_HANDLE (forward verbatim):\ndb_name: x\n\nlease_token: {t}\n"
         f"run_id: run-R\n\n{_cont('DONE')}"),
+    "handle in a sentence without its run_id": lambda t: _report(
+        "DONE", prose=f"INSTANCE_HANDLE: lease_token {t} - the caller can have it."),
     "token in the sentence before the label": lambda t: (
         f"Built. Lease {t} (run_id run-R) is live.\nINSTANCE_HANDLE is in my summary above.\n"
         f"{_cont('DONE')}"),
@@ -532,13 +498,12 @@ NOT_HANDED_OVER = {
 
 
 @pytest.mark.parametrize("shape", HANDED_OVER)
-def test_a_handle_written_out_in_the_report_is_delivered_by_both_gates(tmp_path, ledger, shape):
-    """THE DEFECT: odoo-instance-ops reports its kept lease as a written handle (the instance_handle
-    fields with lease_token and run_id under INSTANCE_HANDLE), often in a prose `Continuation`
-    section rather than a fenced block; the gate read only `next.inputs` of a closed fence, refused
-    about one launch in five and made the agent resend the same report. The caller holds the handle
-    in the text it receives, so it is delivered - by the PreToolUse gate on the first call and by the
-    SubagentStop gate after it, which never disagree."""
+def test_a_handle_in_the_report_is_delivered_by_both_gates(tmp_path, ledger, shape):
+    """The report names a catcher for the live instance, in `next.inputs` of its closed fence or as
+    a written handle (the instance_handle fields with lease_token and run_id under INSTANCE_HANDLE),
+    which may sit in a prose `Continuation` section instead of a fenced block. The caller holds the
+    handle in the text it receives, so it is delivered: the PreToolUse gate passes the report and
+    the SubagentStop gate after it agrees."""
     tok = ledger.acquire("run-R")
     message = HANDED_OVER[shape](tok)
     _passed(_run_gate(tmp_path, [*_mcp_acquire(tok)], message, ledger=ledger))

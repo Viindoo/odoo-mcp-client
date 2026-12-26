@@ -74,12 +74,9 @@ _PG_CLIENT_BINS = (
 )
 
 
-# `_client_free_path` used to build its own per-test symlink farm here. The farm
-# is a pure function of (ambient PATH, drop-set) - a session-level constant - so
-# it now comes from the shared, session-scoped `path_farm` fixture in
-# conftest.py (one farm per distinct drop-set for the whole run, not one per
-# test). The builder functions below are plain functions, not fixture
-# consumers, so they receive the farm through `_bind_path_farm`'s bridge.
+# A farm is a pure function of (ambient PATH, drop-set), so it comes from the session-scoped
+# `path_farm` fixture in conftest.py. The builder functions below are plain functions, not
+# fixture consumers, so they receive it through `_bind_path_farm`'s bridge.
 _PATH_FARM: dict = {}
 
 
@@ -309,53 +306,39 @@ def test_step45_records_python_once_odoo_bin_runs_and_installs_every_requirement
     assert logged.index(str(req1)) < logged.index(str(req2)), "files install in the order given"
 
 
-@requires_bash
-def test_step45_empty_venv_does_not_record_python(tmp_path):
-    """When venv python cannot run `<py> <odoo-bin> --version`, step 45 fails and records nothing."""
-    core = _make_core_dir(tmp_path)
-    toml = _make_instances_toml(tmp_path, addons_path=str(core / "addons"))
-    venv_dir = _make_fake_venv(tmp_path, odoo_runnable=False)
-    bind, _pip_log = _make_step45_stub_bin(tmp_path, venv_dir)
-
-    res = _run_step45(tmp_path, bind, toml, venv_dir, series="17.0")
-
-    assert res.returncode != 0, (
-        f"Expected non-zero exit when odoo-bin --version fails.\n{res.stdout}{res.stderr}"
-    )
-    content = toml.read_text(encoding="utf-8")
-    assert 'python = ""' in content, (
-        f"python field must remain blank when odoo-bin --version fails.\nTOML:\n{content}"
-    )
-
+# ---------------------------------------------------------------------------
+# Without --profile, create-venv never clobbers a profiled block
+# ---------------------------------------------------------------------------
 
 @requires_bash
-def test_step45_fails_loud_when_core_repo_missing(tmp_path):
-    """When addons_path has no dir with odoo-bin, step 45 must exit non-zero
-    and must NOT record python."""
-    # addons_path points to a dir that exists but has NO odoo-bin.
-    fake_addons = tmp_path / "addons-no-bin"
-    fake_addons.mkdir(parents=True, exist_ok=True)
-    toml = _make_instances_toml(tmp_path, addons_path=str(fake_addons))
-
-    venv_dir = _make_fake_venv(tmp_path, odoo_runnable=True)
+@pytest.mark.parametrize("cause", ["venv-cannot-run-odoo-bin", "no-odoo-bin-in-addons-path",
+                                   "profile-repo-missing"])
+def test_step45_a_refused_create_venv_records_nothing(tmp_path, cause):
+    """The python field is recorded only for a venv that runs odoo-bin from a complete set of
+    repos: a venv that cannot run it, an addons_path with no launcher, and a profile naming a
+    repo directory that is not there (the core repo alone is not enough) each fail create-venv
+    and leave the catalog unchanged."""
+    core_addons = str(_make_core_dir(tmp_path) / "addons")
+    addons_path, profile_args = core_addons, []
+    if cause == "no-odoo-bin-in-addons-path":
+        no_launcher = tmp_path / "addons-no-bin"
+        no_launcher.mkdir()
+        addons_path = str(no_launcher)
+    elif cause == "profile-repo-missing":
+        addons_path = f"{core_addons}:{tmp_path / 'missing-addon-repo' / 'addons'}"
+        profile_args = ["--profile", "full_17"]
+    toml = _make_instances_toml(tmp_path, addons_path=addons_path)
+    if profile_args:
+        toml.write_text(toml.read_text(encoding="utf-8") + 'profile = "full_17"\n', encoding="utf-8")
+    original = toml.read_text(encoding="utf-8")
+    venv_dir = _make_fake_venv(tmp_path, odoo_runnable=cause != "venv-cannot-run-odoo-bin")
     bind, _pip_log = _make_step45_stub_bin(tmp_path, venv_dir)
 
-    res = _run_step45(tmp_path, bind, toml, venv_dir, series="17.0")
-    out = res.stdout + res.stderr
+    res = _run_step45(tmp_path, bind, toml, venv_dir, extra_args=profile_args)
 
-    assert res.returncode != 0, (
-        f"Expected non-zero when core repo/odoo-bin is missing.\n"
-        f"stdout: {res.stdout}\nstderr: {res.stderr}"
-    )
-    content = toml.read_text(encoding="utf-8")
-    assert 'python = ""' in content, (
-        f"python field must remain blank when core repo is missing.\nTOML:\n{content}"
-    )
+    assert res.returncode != 0, f"create-venv must fail.\n{res.stdout}{res.stderr}"
+    assert toml.read_text(encoding="utf-8") == original, "the catalog must be unchanged"
 
-
-# ---------------------------------------------------------------------------
-# M1: no-profile create-venv must NOT clobber a profiled block
-# ---------------------------------------------------------------------------
 
 @requires_bash
 def test_step45_no_profile_refuses_before_building_and_leaves_a_profiled_block_alone(tmp_path):
@@ -541,6 +524,15 @@ def test_step45_per_profile_venv_lands_at_the_profile_path_and_only_its_block_re
 # step 50 tests
 # ---------------------------------------------------------------------------
 
+def _curl_up_after_launch(bind: Path, counter: Path, record: str = "") -> None:
+    """A curl stub that answers 000 to the first probe (so the spin-up launches) and 200 after."""
+    _write_stub(bind / "curl", record + textwrap.dedent(f"""\
+        n="$(cat "{counter}" 2>/dev/null || echo 0)"
+        echo $((n + 1)) > "{counter}"
+        if [[ "$n" -ge 1 ]]; then echo "200"; else echo "000"; fi
+    """))
+
+
 def _make_step50_toml(
     tmp_path: Path, *, series: str = "17.0", py_path: str, profile: str | None = None,
 ) -> Path:
@@ -668,7 +660,8 @@ def test_step50_a_failing_version_gate_stops_the_spinup_at_the_launcher_found_in
         "the gate must be asked about the launcher found under the SECOND addons_path entry"
     )
     assert res.returncode != 0, f"a failing gate must stop the spin-up\n{out}"
-    assert "Polling" not in out, f"the readiness poll was entered despite the failed gate\n{out}"
+    assert "LOG_PATH=" not in res.stdout and "SERVE_STATE=" not in res.stdout, (
+        f"nothing may be launched or waited for after a failed gate\n{out}")
 
 
 # ---------------------------------------------------------------------------
@@ -729,12 +722,7 @@ def _make_step50_spinup_env(
     elif curl_mode == "down":
         _write_stub(bind / "curl", record + 'echo "000"\n')
     else:  # up_after_launch: 000 on the first probe, 200 once the server "launched"
-        cnt = tmp_path / "curl.count"
-        _write_stub(bind / "curl", record + textwrap.dedent(f"""\
-            n="$(cat "{cnt}" 2>/dev/null || echo 0)"
-            echo $((n + 1)) > "{cnt}"
-            if [[ "$n" -ge 1 ]]; then echo "200"; else echo "000"; fi
-        """))
+        _curl_up_after_launch(bind, tmp_path / "curl.count", record)
     _write_stub(bind / "pg_isready", "exit 0\n")  # reachable -> skip the real-PG preflight
 
     toml = _make_step50_toml(tmp_path, series="17.0", py_path=str(fake_py), profile=profile)
@@ -950,7 +938,7 @@ def test_step50_attaches_to_existing_shared_lease_without_relaunch(tmp_path):
     res = _run_step50(env)
     out = res.stdout + res.stderr
     assert res.returncode == 0, out
-    assert "already up" in out, f"step 50 must take the already-up path\n{out}"
+    assert "SERVE_STATE=attached" in res.stdout.splitlines(), f"step 50 must attach\n{out}"
     assert not launch_log.exists(), f"step 50 must NOT launch a second odoo-bin\n{out}"
     shared = [lz for lz in _leases_at(home) if lz.get("mode") == "shared"]
     assert len(shared) == 1, "attach must not duplicate the shared lease row"
@@ -958,7 +946,7 @@ def test_step50_attaches_to_existing_shared_lease_without_relaunch(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Root-cause fix: the readiness signal is a BOUNDED HTTP-port poll of
+# The readiness signal is a BOUNDED HTTP-port poll of
 # /web/database/selector (primary, docs/reference/INSTANCE-LIFECYCLE-BUILD-CONTRACT.md item
 # 14), fallback /web/login - never a log tail, never an unbounded wait.
 # ---------------------------------------------------------------------------
@@ -998,7 +986,7 @@ def test_step50_degrades_to_plain_spinup_without_allocator(tmp_path):
     res = _run_step50(env)
     out = res.stdout + res.stderr
     assert res.returncode == 0, out
-    assert "is up:" in out, f"the server must still spin up and print its URL\n{out}"
+    assert "SERVE_STATE=launched" in res.stdout.splitlines(), f"the server must still spin up\n{out}"
     assert _wait_exists(launch_log), "the server must still launch when the allocator is disabled"
     assert _leases_at(home) == [], "with the allocator disabled, NO lease is written"
     # The degraded path leaves a short backgrounded `sleep` (no lease records its
@@ -1006,14 +994,14 @@ def test_step50_degrades_to_plain_spinup_without_allocator(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# P5.5-P5.9: persist: exclusive-running spin-up (--exclusive + allocator
-# overrides) and the owner-stamped shared lease.
+# Exclusive-running spin-up (--exclusive + allocator overrides) and the
+# owner-stamped shared lease.
 # ---------------------------------------------------------------------------
 @requires_bash
 def test_step50_exclusive_without_overrides_is_blocked_not_8069_fallback(tmp_path):
     """--exclusive with NO --db-name/--http-port must BLOCK (non-zero, no launch)
-    rather than silently converge on the declared/8069 port (P5.9: the
-    exclusive-running path must bypass the 8069 fallback, never use it)."""
+    rather than silently converge on the declared/8069 port (the
+    exclusive-running path bypasses the 8069 fallback, never uses it)."""
     env, home, launch_log = _make_step50_spinup_env(tmp_path, curl_mode="up_after_launch")
     res = _run_step50_args(env, "--exclusive")
     out = res.stdout + res.stderr
@@ -1141,7 +1129,7 @@ def test_step50_refuses_run_id_and_teaches_where_ownership_is_recorded(tmp_path)
     immediate failure into a silent no-op and leave the caller believing it
     stamped an owner - and it must NAME the call that does record ownership,
     because a bare "Unknown arg" leaves the caller guessing at a flag that looks
-    exactly right. A wholly unknown flag must still get the generic message, so
+    exactly right. A wholly unknown flag is refused by name without that pointer, so
     this teaches about one real confusion rather than blanket-explaining typos.
     """
     env, _home, launch_log = _make_step50_spinup_env(tmp_path, curl_mode="up")
@@ -1161,7 +1149,7 @@ def test_step50_refuses_run_id_and_teaches_where_ownership_is_recorded(tmp_path)
 
     generic = _run_step50_args(env, "--not-a-real-flag")
     gout = generic.stdout + generic.stderr
-    assert generic.returncode == 2 and "Unknown arg: --not-a-real-flag" in gout, (
+    assert generic.returncode == 2 and "--not-a-real-flag" in gout, (
         f"an unrelated unknown flag must keep the generic refusal\n{gout}"
     )
     assert "allocator.py acquire --run-id" not in gout, (
@@ -1325,14 +1313,6 @@ def test_step50_a_half_specified_gevent_pair_is_blocked(tmp_path, half):
     assert _leases_at(home) == [], "a blocked spin-up must write no lease"
 
 
-# ---------------------------------------------------------------------------
-# WI-4 (a): persistent log path under ~/.odoo-ai/logs/ + parseable LOG_PATH=
-# ---------------------------------------------------------------------------
-
-# ---------------------------------------------------------------------------
-# WI-4 (b): port config key - xmlrpc_port for v8/9/10, http_port for v11+
-# ---------------------------------------------------------------------------
-
 def _make_step50_toml_for_series(tmp_path: Path, series: str, checkout: str | None = None) -> tuple:
     """Return (toml_path, fake_py_path, env) for a source-mode step-50 scenario
     where preflights pass and odoo-bin is a stub that logs launch args. The
@@ -1382,7 +1362,6 @@ def _make_step50_toml_for_series(tmp_path: Path, series: str, checkout: str | No
     return toml, fake_py, env
 
 
-
 @pytest.fixture(scope="module")
 def series_runs(tmp_path_factory):
     """One `apply` per checkout shape, each paid once: label -> (conf text, the
@@ -1397,14 +1376,8 @@ def series_runs(tmp_path_factory):
     ):
         series_tmp = tmp_path_factory.mktemp("series_" + label.replace(".", "_"))
         _, _, env = _make_step50_toml_for_series(series_tmp, series, checkout=checkout)
-        # up_after_launch: first probe 000 (trigger launch), second+ 200 (success).
         bind = series_tmp / f"bin-{series.replace('.', '_')}"
-        cnt = series_tmp / "curl.count"
-        _write_stub(bind / "curl", textwrap.dedent(f"""\
-            n="$(cat "{cnt}" 2>/dev/null || echo 0)"
-            echo $((n + 1)) > "{cnt}"
-            if [[ "$n" -ge 1 ]]; then echo "200"; else echo "000"; fi
-        """))
+        _curl_up_after_launch(bind, series_tmp / "curl.count")
         res = subprocess.run(
             ["bash", str(STEP50), "apply", "--version", series],
             capture_output=True, text=True, env=env, timeout=30,
@@ -1466,12 +1439,7 @@ def dev_server_runs(tmp_path_factory):
         series_tmp = tmp_path_factory.mktemp("dev_" + label.replace(".", "_"))
         _, _, env = _make_step50_toml_for_series(series_tmp, series, checkout=checkout)
         bind = series_tmp / f"bin-{series.replace('.', '_')}"
-        cnt = series_tmp / "curl.count"
-        _write_stub(bind / "curl", textwrap.dedent(f"""\
-            n="$(cat "{cnt}" 2>/dev/null || echo 0)"
-            echo $((n + 1)) > "{cnt}"
-            if [[ "$n" -ge 1 ]]; then echo "200"; else echo "000"; fi
-        """))
+        _curl_up_after_launch(bind, series_tmp / "curl.count")
         res = subprocess.run(
             ["bash", str(STEP50), "apply", "--version", series, *_dev_server_args()],
             capture_output=True, text=True, env=env, timeout=30,
@@ -1563,81 +1531,7 @@ def test_step50_an_attach_reports_whether_the_running_server_is_a_developer_serv
 
 
 # ---------------------------------------------------------------------------
-# F1: step 45 must verify ALL profile repos are present (not just core)
-# ---------------------------------------------------------------------------
-
-@requires_bash
-def test_step45_verifies_all_profile_repos_present(tmp_path):
-    """A profile's addons_path has 2 repos: core (with odoo-bin) + one addon repo.
-    If the addon repo dir does NOT exist, step 45 create-venv must fail-loud
-    with a message naming the missing repo, and must NOT record python.
-
-    Business rule (B1): verifies all the profile's repos are present before
-    build - 'core only' check is insufficient.
-
-    RED on current code (which only checks that odoo-bin exists in addons_path,
-    does not separately verify each repo dir in the path is present).
-    """
-    # Core repo (with odoo-bin) - exists
-    core = _make_core_dir(tmp_path)
-    core_addons = str(core / "addons")
-
-    # Addon repo dir - does NOT exist
-    missing_repo = str(tmp_path / "missing-addon-repo" / "addons")
-
-    addons_path = f"{core_addons}:{missing_repo}"
-
-    toml = tmp_path / "instances.toml"
-    toml.write_text(
-        textwrap.dedent(f"""\
-            [[instance]]
-            series = "17.0"
-            profile = "full_17"
-            python = ""
-            http_port = 8069
-            db_name = "odoo_17_full"
-            db_host = "localhost"
-            db_user = "odoo"
-            run_mode = "source"
-            addons_path = "{addons_path}"
-        """),
-        encoding="utf-8",
-    )
-    original_content = toml.read_text(encoding="utf-8")
-
-    venv_dir = _make_fake_venv(tmp_path, odoo_runnable=True)
-    bind, _pip_log = _make_step45_stub_bin(tmp_path, venv_dir)
-
-    env = dict(os.environ)
-    env["PATH"] = _step45_path(bind)
-    env["ODOO_AI_INSTANCES"] = str(toml)
-    env["ODOO_AI_HOME"] = str(tmp_path / "odoo-ai-home")
-
-    res = subprocess.run(
-        ["bash", str(STEP45), "create-venv", "--series", "17.0",
-         "--profile", "full_17", "--tool", "uv", "--path", str(venv_dir)],
-        capture_output=True, text=True, env=env,
-    )
-    out = res.stdout + res.stderr
-
-    # Must fail because a repo dir is missing
-    assert res.returncode != 0, (
-        f"Expected non-zero exit when a profile repo dir is missing.\n"
-        f"stdout: {res.stdout}\nstderr: {res.stderr}"
-    )
-    # python must NOT be recorded
-    content = toml.read_text(encoding="utf-8")
-    assert 'python = ""' in content, (
-        f"python field must remain blank when a profile repo is missing.\nTOML:\n{content}"
-    )
-    # TOML unchanged
-    assert content == original_content, (
-        f"TOML must be unchanged when repo-presence check fails.\nTOML:\n{content}"
-    )
-
-
-# ---------------------------------------------------------------------------
-# F3: step 50 shared lease must pass --profile to allocator acquire
+# step 50 shared lease passes --profile to allocator acquire
 # ---------------------------------------------------------------------------
 
 @requires_bash
@@ -1678,7 +1572,7 @@ def test_step50_shared_lease_passes_profile_to_allocator(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Problem 5: step 05 venv HARD gate for declared source-mode instances.
+# step 05 venv HARD gate for declared source-mode instances.
 #   python="" (or a broken venv) -> `check` FAILS with a remediation line.
 #   ODOO_AI_ALLOW_NO_VENV=1 downgrades the FAILED to a loud WARN (check passes).
 # ---------------------------------------------------------------------------
@@ -1769,9 +1663,8 @@ def test_step05_venv_gate_passes_with_runnable_venv(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# P1 (Problem 1 hardening): the A2 long-running listener conf must carry
-# limit_memory_hard/limit_memory_soft/limit_time_real (previously ZERO limit
-# keys) and must NOT carry limit_time_cpu while workers=0 (a dead key there -
+# The long-running listener conf carries
+# limit_memory_hard/limit_memory_soft/limit_time_real and does NOT carry limit_time_cpu while workers=0 (a dead key there -
 # it lives only in the prefork Worker.check_limits() path, which needs
 # workers>0; this plugin never passes --workers). Unlike 55-instance-ops.sh's
 # --stop-after-init build path, this IS a real listening ThreadedServer, so
@@ -1788,7 +1681,7 @@ def _generated_conf_text(out: str) -> str:
 
 @requires_bash
 def test_step50_conf_limit_memory_hard_is_env_overridable(tmp_path):
-    """The A2 conf keys must be driven by the SAME resource_limits.sh env
+    """The listener conf keys are driven by the SAME resource_limits.sh env
     overrides as the build path (SSOT: one resolver, not two independent
     formulas) - ODOO_AI_LIMIT_MEMORY_HARD wins verbatim."""
     env, home, launch_log = _make_step50_spinup_env(tmp_path, curl_mode="up_after_launch")
@@ -1836,9 +1729,10 @@ def _make_step50_toml_with_pg_surface(
 
 
 def _docker_pg_scenario(
-    tmp_path: Path, *, docker_body: str, curl_body: str, probe_timeout: int = 5,
+    tmp_path: Path, *, docker_body: str, probe_timeout: int = 5,
 ):
-    """A source-mode step-50 scenario whose Postgres is declared as `docker`.
+    """A source-mode step-50 scenario whose Postgres is declared as `docker` and whose server
+    answers once launched.
 
     Returns (env, out_paths). `docker_body` is the stub daemon's behavior, so one
     fixture covers a healthy daemon, a hanging one, or a refusing one.
@@ -1861,7 +1755,7 @@ def _docker_pg_scenario(
 
     bind = tmp_path / "bin50-docker"
     bind.mkdir(exist_ok=True)
-    _write_stub(bind / "curl", curl_body)
+    _curl_up_after_launch(bind, tmp_path / "curl.count")
     _write_stub(bind / "docker", f'echo "docker $*" >> "{docker_log}"\n' + docker_body)
     # A REAL `timeout` must be reachable - the arm on which handing a shell
     # function to that coreutils binary fails. Linked in explicitly rather than
@@ -1898,21 +1792,10 @@ def test_step50_docker_pg_preflight_probes_inside_the_container_and_launches(tmp
     a perfectly healthy cluster: the instance never launches, on exactly the host
     class the docker arm exists for.
     """
-    # 000 on the first probe (so the 'already up' short-circuit is not taken and
-    # the preflight actually runs), 200 afterwards.
-    cnt = tmp_path / "curl.count"
-    env, launch_log, docker_log = _docker_pg_scenario(
-        tmp_path, docker_body="exit 0\n", curl_body=textwrap.dedent(f"""\
-            n="$(cat "{cnt}" 2>/dev/null || echo 0)"
-            echo $((n + 1)) > "{cnt}"
-            if [[ "$n" -ge 1 ]]; then echo "200"; else echo "000"; fi
-        """))
+    env, launch_log, docker_log = _docker_pg_scenario(tmp_path, docker_body="exit 0\n")
     res = _run_step50_args(env)
     out = res.stdout + res.stderr
 
-    assert "PREFLIGHT FAILED: PostgreSQL is not reachable" not in out, (
-        f"a healthy containerised cluster must not be reported unreachable\n{out}"
-    )
     assert res.returncode == 0, f"the spin-up must succeed\n{out}"
     assert _wait_exists(launch_log), f"the healthy cluster must not block the launch\n{out}"
     assert docker_log.exists(), f"the probe never invoked docker at all\n{out}"
@@ -1938,8 +1821,8 @@ def _tomllib_load(path: Path) -> dict:
 
 def _unanswered_probe_scenario(tmp_path: Path, rung: str):
     """A source-mode step-50 scenario in which ONE rung of the Postgres preflight
-    ladder never answers, every other rung answers fine, and curl never says the
-    server is up. Returns (env, launch_log, asked, local_client_calls):
+    ladder never answers, every other rung answers fine, and the server answers once
+    launched. Returns (env, launch_log, asked, local_client_calls):
     `asked` is a file the hanging rung writes before it hangs (proof the rung under
     test really ran), `local_client_calls` a file a healthy local pg_isready writes
     when consulted.
@@ -1950,8 +1833,7 @@ def _unanswered_probe_scenario(tmp_path: Path, rung: str):
     hanging pg_isready), `docker` (a hanging container client)."""
     if rung == "docker":
         env, launch_log, docker_log = _docker_pg_scenario(
-            tmp_path, docker_body="while :; do :; done\n", curl_body='echo "000"\n',
-            probe_timeout=1)
+            tmp_path, docker_body="while :; do :; done\n", probe_timeout=1)
         return env, launch_log, docker_log, tmp_path / "never-written"
 
     launch_log = tmp_path / "odoo-launch.log"
@@ -1972,7 +1854,7 @@ def _unanswered_probe_scenario(tmp_path: Path, rung: str):
     _launcher(odoo_bin, "exit 0\n")
     bind = tmp_path / "bin50-probe"
     bind.mkdir(exist_ok=True)
-    _write_stub(bind / "curl", 'echo "000"\n')  # never ready -> the poll times out
+    _curl_up_after_launch(bind, tmp_path / "curl.count")
     env = dict(os.environ)
     if rung == "native":
         # The stub SHADOWS whatever client the image ships, so the rung under test is
@@ -2006,8 +1888,8 @@ def _unanswered_probe_scenario(tmp_path: Path, rung: str):
 def test_step50_a_probe_that_does_not_answer_is_never_a_reachability_verdict(tmp_path, rung):
     """A bound that elapsed means "the probe did not answer", on EVERY rung of the
     ladder (native client, container client, the instance's own interpreter): it
-    says nothing about the cluster, so it must never become `PostgreSQL is not
-    reachable` and must not block the launch. A declared `tcp-only` also never
+    says nothing about the cluster, so it must never become a refusal and must not block the
+    launch. A declared `tcp-only` also never
     consults a local client - an installed pg_isready belongs to some OTHER cluster
     and would answer confidently about a database this instance never uses.
     """
@@ -2016,9 +1898,7 @@ def test_step50_a_probe_that_does_not_answer_is_never_a_reachability_verdict(tmp
     out = res.stdout + res.stderr
 
     assert asked.exists(), f"[{rung}] test setup: the rung under test was never asked\n{out}"
-    assert "PREFLIGHT FAILED: PostgreSQL is not reachable" not in out, (
-        f"[{rung}] a bound that elapsed says NOTHING about the cluster\n{out}"
-    )
+    assert res.returncode == 0, f"[{rung}] a bound that elapsed says NOTHING about the cluster\n{out}"
     assert _wait_exists(launch_log), f"[{rung}] an unanswered probe must not block the launch\n{out}"
     assert not local_client_calls.exists(), (
         f"[{rung}] a tcp-only declaration must never reach a local client\n"
@@ -2065,18 +1945,11 @@ def test_step45_upsert_keeps_the_catalog_parseable_for_any_recorded_value(tmp_pa
 
 
 # ---------------------------------------------------------------------------
-# step 55 (instance ops): the ACTIVE-WAIT terminal predicate.
-#
-# These live in this file because it is this change's owned home for setup-step
-# behavior; the rule they protect belongs to 55-instance-ops.sh.
+# step 55 (instance ops): what a `test` run leaves for a later `wait-log`.
 #
 # `wait-log` runs in a different process - often a different agent turn - from the
-# build it is waiting on, so the only thing it can read is the log. The terminal
-# predicate DIFFERS by verb: "Modules loaded." IS completion for an
-# install/update build, but on a test run Odoo logs it BEFORE the post-install
-# suite starts (verified against a local checkout: modules/loading.py logs it
-# ahead of the post_install test step). Certifying a test run there stops the wait
-# while the suite has not begun.
+# build it is waiting on, so the only thing it can read is the log. How it classifies
+# one is pinned by the table in test_instance_ops_script.py.
 # ---------------------------------------------------------------------------
 STEP55 = (
     ROOT / "plugins" / "odoo-ai-agents" / "scripts" / "setup-steps" / "55-instance-ops.sh"
@@ -2133,14 +2006,6 @@ def _run55_test_verb(tmp_path: Path, *, odoo_output: str, exit_code: int = 0):
     return res, Path(log), env
 
 
-def _write_stamped_log(tmp_path: Path, name: str, *, verb: str, series: str, body: str) -> Path:
-    """A log shaped exactly as 55-instance-ops.sh opens one: the run-verb stamp
-    first, then odoo's own output."""
-    log = tmp_path / name
-    log.write_text(f"ODOO_AI_RUN_VERB={verb} SERIES={series}\n{body}\n", encoding="utf-8")
-    return log
-
-
 @pytest.fixture(scope="module")
 def step55_test_run(tmp_path_factory):
     """ONE `test` verb run against a fake odoo-bin that prints a clean modern run,
@@ -2177,61 +2042,6 @@ def test_step55_test_verb_log_is_self_describing_and_carries_its_verdict(step55_
     waited = step55_test_run.waited
     assert "TEST_RESULT=passed" in waited.stdout, waited.stdout
     assert "BUILD_RESULT=success" in waited.stdout, waited.stdout
-
-
-@requires_bash
-def test_step55_wait_log_does_not_certify_a_test_run_at_modules_loaded(tmp_path):
-    """"Modules loaded." is NOT completion for a test run.
-
-    Odoo logs it before the post-install suite starts, so certifying there tells
-    the agent to stop waiting while the tests have not begun - and the dispatch
-    then reports `tests-inconclusive` for a run that would have passed or failed
-    cleanly.
-    """
-    log = _write_stamped_log(tmp_path, "test-run.log", verb="test", series="17.0",
-                             body=f"{_PROGRESS_LINE}\n{_LOADED_MARKER}")
-    env = _step55_env(tmp_path)
-    res = _run55("wait-log", "--log", str(log), "--timeout", "0", env=env)
-    assert "BUILD_RESULT=success" not in res.stdout, (
-        f"a test run with no ran-marker must not be certified complete\nstdout:\n{res.stdout}"
-    )
-    assert "BUILD_RESULT=timeout" in res.stdout, (
-        f"the wait must report that no terminal marker was seen yet\nstdout:\n{res.stdout}"
-    )
-
-
-@requires_bash
-@pytest.mark.parametrize("series,summary", [
-    ("17.0", _MODERN_SUMMARY),
-    ("12.0", "2026-01-01 00:00:00,000 1 INFO testdb odoo.tests: Ran 5 tests in 1.234s"),
-])
-def test_step55_wait_log_certifies_a_test_run_on_its_own_ran_marker(tmp_path, series, summary):
-    """A test run's terminal predicate is the era-correct "the suite ran" marker -
-    the regexes this script already holds, era-gated exactly as the verdict parser
-    gates them (v8-v13 runner trailer, v14+ per-database summary)."""
-    # Deliberately WITHOUT "Modules loaded.": the ran-marker must be what
-    # certifies, so the assertion cannot be satisfied by the install predicate.
-    log = _write_stamped_log(tmp_path, "test-ran.log", verb="test", series=series,
-                             body=f"{_PROGRESS_LINE}\n{summary}")
-    env = _step55_env(tmp_path)
-    res = _run55("wait-log", "--log", str(log), "--timeout", "0", env=env)
-    assert res.returncode == 0, f"[{series}] {res.stdout}\n{res.stderr}"
-    assert "BUILD_RESULT=success" in res.stdout, (
-        f"[{series}] a completed suite must be certified complete\nstdout:\n{res.stdout}"
-    )
-
-
-@requires_bash
-def test_step55_wait_log_still_certifies_an_install_build_at_modules_loaded(tmp_path):
-    """For an install/update build "Modules loaded." IS completion - the verdict
-    _install_confirmed reaches on the same log. Splitting the test predicate must
-    not move this one."""
-    log = _write_stamped_log(tmp_path, "init-run.log", verb="init", series="17.0",
-                             body=f"{_PROGRESS_LINE}\n{_LOADED_MARKER}")
-    env = _step55_env(tmp_path)
-    res = _run55("wait-log", "--log", str(log), "--timeout", "0", env=env)
-    assert res.returncode == 0, res.stdout + res.stderr
-    assert "BUILD_RESULT=success" in res.stdout, res.stdout
 
 
 # ---------------------------------------------------------------------------

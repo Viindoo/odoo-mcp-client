@@ -76,17 +76,10 @@ def tool_facts():
     return _kv(_tool("verify-tools").stdout)
 
 
-def test_fit_holds_the_last_frame_to_the_narration_and_concat_passes_the_profile(fitted_narration, tmp_path):
-    fitted, facts = fitted_narration
+def test_fit_holds_the_last_frame_to_the_narration(fitted_narration):
+    _fitted, facts = fitted_narration
     assert float(facts["DURATION_S"]) == pytest.approx(3.8, abs=0.05)  # 0.5 lead-in + 3 s + 0.3 fade
     assert float(facts["HOLD_S"]) == pytest.approx(1.8, abs=0.05)
-    (tmp_path / "list.txt").write_text("%s\n%s\n" % (fitted, fitted), encoding="utf-8")
-    final = tmp_path / "final.mp4"
-    cat = _tool("concat", "--list", str(tmp_path / "list.txt"), "--out", str(final))
-    assert cat.returncode == 0, cat.stderr
-    ver = _tool("verify", "--video", str(final))
-    assert ver.returncode == 0, ver.stdout + ver.stderr
-    assert "FAIL" not in ver.stdout and "LOUDNESS=OK" in ver.stdout and "CONTAINER_FASTSTART=OK" in ver.stdout
 
 
 def test_verify_fails_a_file_that_breaks_the_profile(media, tmp_path):
@@ -126,7 +119,7 @@ def test_the_title_card_renders_with_whichever_text_filter_this_ffmpeg_has(tmp_p
                            "--seconds", "1"], capture_output=True, text=True)
     tools = tool_facts
     if tools["TITLE_CARD"] == "none":
-        assert proc.returncode == 1 and "neither" in proc.stderr
+        assert proc.returncode == 1 and not out.exists()
         return
     assert proc.returncode == 0, proc.stderr
     assert _kv(proc.stdout)["RENDERED_WITH"] == tools["TITLE_CARD"] and out.stat().st_size > 1000
@@ -157,7 +150,7 @@ def test_two_takes_at_different_levels_come_out_at_one_loudness(media, fitted_na
 @pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
 def test_pacing_compresses_logged_dead_time_zooms_on_the_focus_and_caps_the_held_frame(tmp_path):
     clip = tmp_path / "clip.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=1280x720:rate=25:duration=6",
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25:duration=6",
                     "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "6", "-pix_fmt", "yuv420p", str(clip)],
                    check=True, capture_output=True)
     events = tmp_path / "ev.json"
@@ -171,18 +164,18 @@ def test_pacing_compresses_logged_dead_time_zooms_on_the_focus_and_caps_the_held
     # 2 s typing at 3x saves 1.33 s, a 1.5 s wait keeps 1 s: about 1.8 s saved of 6
     assert 1.6 <= float(kv["SAVED_S"]) <= 2.1 and kv["SPANS"] == "2"
     zoomed = tmp_path / "zoomed.mp4"
-    proc = subprocess.run([sys.executable, str(TOOL), "zoom", "--clip", str(clip), "--focus", "600,300,300,150", "--from", "1",
+    proc = subprocess.run([sys.executable, str(TOOL), "zoom", "--clip", str(clip), "--focus", "300,150,150,75", "--from", "1",
                            "--to", "3", "--out", str(zoomed)], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
     size = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,duration",
                            "-of", "csv=p=0", str(zoomed)], capture_output=True, text=True).stdout.strip().split(",")
-    assert size[0] == "1280" and size[1] == "720" and abs(float(size[2]) - 6.0) < 0.2
+    assert size[0] == "640" and size[1] == "360" and abs(float(size[2]) - 6.0) < 0.2
     long_narr = tmp_path / "long.wav"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=12", "-ac", "1", "-ar", "48000",
                     "-sample_fmt", "s16", str(long_narr)], check=True, capture_output=True)
     proc = subprocess.run([sys.executable, str(TOOL), "fit", "--clip", str(clip), "--narration", str(long_narr), "--out",
                            str(tmp_path / "f.mp4"), "--max-silence", "10", "--max-hold", "3"], capture_output=True, text=True)
-    assert proc.returncode == 5 and "HOLD=over" in proc.stdout and "freeze" in proc.stderr
+    assert proc.returncode == 5 and "HOLD=over" in proc.stdout and not (tmp_path / "f.mp4").exists()
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
@@ -327,6 +320,25 @@ def silent(tmp_path_factory):
     return get
 
 
+@pytest.fixture(scope="module")
+def footage(tmp_path_factory):
+    """`footage(seconds)`: a silent clip of that length in a small frame, for the rules that read only
+    a clip's length or its picture stream. One file per length, built on first use and shared."""
+    if not HAS_FFMPEG:
+        pytest.skip("ffmpeg/ffprobe not on PATH")
+    made = {}
+
+    def get(seconds):
+        if seconds not in made:
+            path = tmp_path_factory.mktemp("footage") / ("footage-%s.mp4" % seconds)
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                            "testsrc=size=160x90:rate=25:duration=%s" % seconds, "-t", str(seconds),
+                            "-pix_fmt", "yuv420p", str(path)], check=True, capture_output=True)
+            made[seconds] = path
+        return made[seconds]
+    return get
+
+
 def _audio_stream(path):
     out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries",
                           "stream=codec_name,sample_rate,channels", "-of", "json", str(path)],
@@ -364,7 +376,7 @@ def test_a_silent_clip_goes_through_fit_and_concat_with_a_title_card_and_verifie
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
 def test_concat_of_a_clip_with_no_audio_stream_reports_silent_loudness_instead_of_failing(tmp_path, silent):
-    clip = silent()
+    clip = silent(1)
     (tmp_path / "list.txt").write_text("%s\n" % clip, encoding="utf-8")
     final = tmp_path / "final.mp4"
     cat = _tool("concat", "--list", str(tmp_path / "list.txt"), "--out", str(final))
@@ -374,11 +386,11 @@ def test_concat_of_a_clip_with_no_audio_stream_reports_silent_loudness_instead_o
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
-def test_sidecar_places_scenes_at_the_real_offsets_and_writes_captions_only_with_a_narration_dir(tmp_path, silent):
+def test_sidecar_places_scenes_at_the_real_offsets_and_writes_captions_only_with_a_narration_dir(tmp_path, footage):
     card = tmp_path / "title-card.mp4"  # the writer tells a title card by its name
-    card.symlink_to(silent(1))
-    one = silent(3)
-    two = silent(2)
+    card.symlink_to(footage(1))
+    one = footage(3)
+    two = footage(2)
     (tmp_path / "list.txt").write_text("%s\n\n%s\n%s\n" % (card, one, two), encoding="utf-8")
     sb = {"title": "Demo", "languages": ["vi_VN"], "lead_in_s": 0.5,
           "publish": {"vi_VN": {"title": "Trợ lý AI", "description": "Mô tả."}},
@@ -441,10 +453,10 @@ def test_chapter_times_from_one_hour_on_read_h_mm_ss(video_module):
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
-def test_the_description_file_holds_the_text_then_the_chapters_then_the_links_and_no_header_lines(tmp_path, silent):
+def test_the_description_file_holds_the_text_then_the_chapters_then_the_links_and_no_header_lines(tmp_path, footage):
     card = tmp_path / "title-card.mp4"
-    card.symlink_to(silent(1))
-    clips = [silent(12), silent(4), silent(11), silent(12), silent(3)]
+    card.symlink_to(footage(1))
+    clips = [footage(12), footage(4), footage(11), footage(12), footage(3)]
     (tmp_path / "list.txt").write_text("\n".join(str(c) for c in [card] + clips) + "\n", encoding="utf-8")
     sb = {"title": "Demo", "languages": ["en_US"],
           "publish": {"en_US": {"title": "The Video", "description": "What it shows."}},
@@ -458,7 +470,6 @@ def test_the_description_file_holds_the_text_then_the_chapters_then_the_links_an
     facts = _kv(proc.stdout)
     txt = (tmp_path / "out" / "en_US.txt").read_text(encoding="utf-8")
     assert txt.split("\n\n") == ["What it shows.", "0:00 A\n0:13 B\n0:28 D", "\n".join(links) + "\n"]
-    assert "TITLE" not in txt and "CHAPTERS" not in txt
     assert facts["TITLE"] == "The Video" and facts["CHAPTERS"] == "3"
     assert float(facts["THUMBNAIL_AT_S"]) == pytest.approx(4.0, abs=0.05)   # the first scene starts at 1 s
     # no chapters: the links follow the text directly
@@ -486,11 +497,11 @@ def _cues(srt):
     return out
 
 
-def _sidecar_cues(tmp_path, silent, narration, spoken=4.0, wav_graph=None, lang="en_US", words=None):
+def _sidecar_cues(tmp_path, footage, narration, spoken=4.0, wav_graph=None, lang="en_US", words=None):
     """The cues and the KEY=VALUE facts `sidecar` gives one scene whose narration clip is a steady tone
     of `spoken` seconds, or what the lavfi graph `wav_graph` builds. `words` ([(word, start, end)]) are
     left beside the clip the way the media server's speech_transcribe leaves them."""
-    clip = silent(12)
+    clip = footage(12)
     tmp_path.mkdir(parents=True, exist_ok=True)
     (tmp_path / "list.txt").write_text("%s\n" % clip, encoding="utf-8")
     sb = {"title": "Demo", "languages": [lang], "lead_in_s": 0.5,
@@ -522,9 +533,9 @@ def _keep_words(wav, lang, words):
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
-def test_a_two_line_narration_without_a_gap_splits_the_spoken_span_by_characters_and_names_the_scene(tmp_path, silent):
+def test_a_two_line_narration_without_a_gap_splits_the_spoken_span_by_characters_and_names_the_scene(tmp_path, footage):
     first, second = "Short line.", "A much longer second line of narration."
-    cues, facts = _sidecar_cues(tmp_path, silent, first + "\n" + second, spoken=4.0)
+    cues, facts = _sidecar_cues(tmp_path, footage, first + "\n" + second, spoken=4.0)
     assert facts["CAPTION_FALLBACK"] == "s1"    # no silence to find: the proportional split, and it says so
     assert [c[2] for c in cues] == [first, second]
     (s1, e1, _), (s2, e2, _) = cues
@@ -536,15 +547,15 @@ def test_a_two_line_narration_without_a_gap_splits_the_spoken_span_by_characters
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
-def test_a_one_line_narration_still_yields_one_cue_over_the_spoken_span(tmp_path, silent):
-    cues, facts = _sidecar_cues(tmp_path, silent, "Only one line here.", spoken=3.0)
+def test_a_one_line_narration_still_yields_one_cue_over_the_spoken_span(tmp_path, footage):
+    cues, facts = _sidecar_cues(tmp_path, footage, "Only one line here.", spoken=3.0)
     assert len(cues) == 1 and "CAPTION_FALLBACK" not in facts
     assert cues[0][0] == pytest.approx(0.5, abs=0.01) and cues[0][1] == pytest.approx(3.3, abs=0.05)
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
-def test_a_very_short_line_keeps_half_a_second_and_cues_still_do_not_overlap(tmp_path, silent):
-    cues, _ = _sidecar_cues(tmp_path, silent, "Hi.\nThis second line takes nearly all of the spoken time.", spoken=2.0)
+def test_a_very_short_line_keeps_half_a_second_and_cues_still_do_not_overlap(tmp_path, footage):
+    cues, _ = _sidecar_cues(tmp_path, footage, "Hi.\nThis second line takes nearly all of the spoken time.", spoken=2.0)
     assert len(cues) == 2
     assert cues[0][1] - cues[0][0] >= 0.5 - 0.01
     assert cues[1][0] >= cues[0][1] - 0.001
@@ -561,9 +572,9 @@ SENTENCE_STARTS = (0.0, 1.8, 3.8)
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
-def test_caption_cues_start_where_the_narration_clip_starts_each_sentence(tmp_path, silent):
+def test_caption_cues_start_where_the_narration_clip_starts_each_sentence(tmp_path, footage):
     lines = "First sentence here.\nA second and a longer sentence.\nThird one."
-    cues, facts = _sidecar_cues(tmp_path, silent, lines, wav_graph=SENTENCES_GRAPH)
+    cues, facts = _sidecar_cues(tmp_path, footage, lines, wav_graph=SENTENCES_GRAPH)
     assert "CAPTION_FALLBACK" not in facts
     assert [c[2] for c in cues] == lines.splitlines()
     for (start, _end, _text), known in zip(cues, SENTENCE_STARTS):
@@ -572,9 +583,9 @@ def test_caption_cues_start_where_the_narration_clip_starts_each_sentence(tmp_pa
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
-def test_when_the_gaps_do_not_match_the_line_count_the_scene_keeps_the_proportional_split_and_is_named(tmp_path, silent):
+def test_when_the_gaps_do_not_match_the_line_count_the_scene_keeps_the_proportional_split_and_is_named(tmp_path, footage):
     # two lines of text over a clip with three sentences
-    cues, facts = _sidecar_cues(tmp_path, silent, "Short line.\nA much longer second line of narration.",
+    cues, facts = _sidecar_cues(tmp_path, footage, "Short line.\nA much longer second line of narration.",
                                 wav_graph=SENTENCES_GRAPH)
     assert facts["CAPTION_FALLBACK"] == "s1"
     share = len("Short line.") / (len("Short line.") + len("A much longer second line of narration."))
@@ -595,24 +606,24 @@ COMMA_WORDS = [("Open", 0.0, 0.3), ("the", 0.35, 0.5), ("list,", 0.5, 0.8), ("th
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
-def test_word_timings_place_the_cues_where_a_voice_that_pauses_at_commas_starts_each_sentence(tmp_path, silent):
+def test_word_timings_place_the_cues_where_a_voice_that_pauses_at_commas_starts_each_sentence(tmp_path, footage):
     lines = "Open the list, then press save.\nClose it, done."
-    cues, facts = _sidecar_cues(tmp_path, silent, lines, wav_graph=COMMA_GRAPH, words=COMMA_WORDS)
+    cues, facts = _sidecar_cues(tmp_path, footage, lines, wav_graph=COMMA_GRAPH, words=COMMA_WORDS)
     assert "CAPTION_FALLBACK" not in facts
     assert [c[2] for c in cues] == lines.splitlines()
     assert cues[0][0] == pytest.approx(0.5, abs=0.01)
     assert cues[1][0] == pytest.approx(0.5 + SECOND_SENTENCE_AT, abs=0.05)
     assert cues[1][0] >= cues[0][1] - 0.001
     # the same clip without word timings has four spoken stretches for two lines: the proportional split
-    plain, plain_facts = _sidecar_cues(tmp_path / "plain", silent, lines, wav_graph=COMMA_GRAPH)
+    plain, plain_facts = _sidecar_cues(tmp_path / "plain", footage, lines, wav_graph=COMMA_GRAPH)
     assert plain_facts["CAPTION_FALLBACK"] == "s1"
     assert abs(plain[1][0] - cues[1][0]) > 0.3
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
-def test_cues_from_word_timings_are_the_same_on_every_run(tmp_path, silent):
+def test_cues_from_word_timings_are_the_same_on_every_run(tmp_path, footage):
     lines = "Open the list, then press save.\nClose it, done."
-    first, _ = _sidecar_cues(tmp_path, silent, lines, wav_graph=COMMA_GRAPH, words=COMMA_WORDS)
+    first, _ = _sidecar_cues(tmp_path, footage, lines, wav_graph=COMMA_GRAPH, words=COMMA_WORDS)
     srt = tmp_path / "out" / "en_US.srt"
     before = srt.read_bytes()
     again = _tool("sidecar", "--storyboard", str(tmp_path / "sb.json"), "--lang", "en_US",
@@ -623,20 +634,20 @@ def test_cues_from_word_timings_are_the_same_on_every_run(tmp_path, silent):
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
-def test_word_timings_place_the_cues_of_a_language_written_without_spaces(tmp_path, silent):
+def test_word_timings_place_the_cues_of_a_language_written_without_spaces(tmp_path, footage):
     # the engine's words are not the line's whitespace tokens: the lines are found by their share of the letters
     words = [("ボタン", 0.0, 0.5), ("を", 0.55, 0.8), ("押す", 1.1, 1.9), ("保存", 2.4, 3.0), ("する", 3.7, 4.5)]
-    cues, facts = _sidecar_cues(tmp_path, silent, "ボタンを押す。\n保存する。", wav_graph=COMMA_GRAPH, lang="ja_JP",
+    cues, facts = _sidecar_cues(tmp_path, footage, "ボタンを押す。\n保存する。", wav_graph=COMMA_GRAPH, lang="ja_JP",
                                 words=words)
     assert "CAPTION_FALLBACK" not in facts
     assert cues[1][0] == pytest.approx(0.5 + SECOND_SENTENCE_AT, abs=0.05)
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
-def test_word_timings_made_from_another_clip_or_for_another_language_are_ignored(tmp_path, silent):
+def test_word_timings_made_from_another_clip_or_for_another_language_are_ignored(tmp_path, footage):
     lines = "Open the list, then press save.\nClose it, done."
     work = tmp_path / "work"
-    _cues_ok, facts = _sidecar_cues(work, silent, lines, wav_graph=COMMA_GRAPH, words=COMMA_WORDS)
+    _cues_ok, facts = _sidecar_cues(work, footage, lines, wav_graph=COMMA_GRAPH, words=COMMA_WORDS)
     assert "CAPTION_FALLBACK" not in facts
 
     def again(out):
@@ -658,17 +669,18 @@ def test_word_timings_made_from_another_clip_or_for_another_language_are_ignored
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
-def test_concat_and_sidecar_refuse_a_list_line_that_is_not_an_existing_file_with_one_message(tmp_path, silent):
-    clip = silent(1)
+def test_concat_and_sidecar_refuse_a_list_line_that_is_not_an_existing_file_with_one_message(tmp_path, footage):
+    clip = footage(1)
     bad = "file '%s'" % clip   # ffmpeg's own syntax is not the list format
     (tmp_path / "list.txt").write_text("%s\n" % bad, encoding="utf-8")
     (tmp_path / "sb.json").write_text(json.dumps({"scenes": []}), encoding="utf-8")
     cat = _tool("concat", "--list", str(tmp_path / "list.txt"), "--out", str(tmp_path / "o.mp4"))
     side = _tool("sidecar", "--storyboard", str(tmp_path / "sb.json"), "--lang", "en_US",
                  "--list", str(tmp_path / "list.txt"), "--out-dir", str(tmp_path / "out"))
-    expected = "ERROR=list: %s: not a file" % bad
-    assert cat.returncode == 1 and expected in cat.stdout
-    assert side.returncode == 1 and expected in side.stdout
+    assert cat.returncode == 1 and side.returncode == 1
+    error = _kv(cat.stdout)["ERROR"]
+    assert error.startswith("list: %s:" % bad), cat.stdout   # names the list and the line refused
+    assert _kv(side.stdout)["ERROR"] == error
     assert not (tmp_path / "o.mp4").exists()
 
 
@@ -677,7 +689,8 @@ def test_thumbnail_of_a_missing_video_names_the_missing_file_not_the_size_cap(tm
     missing = tmp_path / "nope.mp4"
     proc = _tool("thumbnail", "--video", str(missing), "--out", str(tmp_path / "t.jpg"))
     assert proc.returncode == 1
-    assert "ERROR=%s: not a file" % missing in proc.stdout and "2 MB" not in proc.stderr
+    assert _kv(proc.stdout)["ERROR"].startswith("%s:" % missing), proc.stdout
+    assert proc.stderr == "", "no other complaint - the size cap speaks on stderr"
 
 
 # --------------------------------------------------------------------------- audio timeline and frame size
@@ -785,7 +798,7 @@ def test_verify_fails_an_audio_stream_with_holes_in_its_packet_timeline(long_fit
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(plain.parent / "clip.mp4"), "-i", str(plain.parent / "narr.wav"),
                     "-filter_complex",
                     "[1:a]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,adelay=500|500,apad=whole_dur=6.5[a]",
-                    "-map", "0:v", "-map", "[a]", "-t", "6.5", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                    "-map", "0:v", "-map", "[a]", "-t", "6.5", "-c:v", "copy", "-c:a", "aac",
                     "-ar", "48000", "-ac", "2", str(bad)], check=True, capture_output=True)
     assert max(abs(x - AAC_FRAME_S) for x in _audio_steps(bad)) > 0.05   # the file really has the hole
     ver = _tool("verify", "--video", str(bad))
@@ -802,28 +815,45 @@ def _luma_bytes(path, crop, at=0.5):
     return list(raw)
 
 
-@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
-@pytest.mark.parametrize("size,padded", [("1280x800", True), ("2560x1440", False), ("640x360", False)])
-def test_a_take_of_any_frame_size_is_fitted_to_the_profile_size_and_the_deliverable_verifies(
-        media, tmp_path, size, padded):
+TAKE_SIZES = [("1280x800", True), ("2560x1440", False), ("640x360", False)]   # (frame size, pillarboxed)
+
+
+@pytest.fixture(scope="module")
+def sized_takes(media, tmp_path_factory):
+    """`fit` of a white take of each frame size to the narration, run once: {size: fitted scene}."""
     _clip, narr = media
-    take = tmp_path / "take.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=white:size=%s:rate=25:duration=2" % size,
-                    "-t", "2", "-pix_fmt", "yuv420p", str(take)], check=True, capture_output=True)
-    fitted = tmp_path / "fitted.mp4"
-    proc = _tool("fit", "--clip", str(take), "--narration", str(narr), "--out", str(fitted), "--max-silence", "10")
-    assert proc.returncode == 0, proc.stderr
+    d = tmp_path_factory.mktemp("sizes")
+    fitted = {}
+    for size, _padded in TAKE_SIZES:
+        take, fitted[size] = d / ("take-%s.mp4" % size), d / ("fitted-%s.mp4" % size)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                        "color=c=white:size=%s:rate=25:duration=2" % size, "-t", "2", "-pix_fmt", "yuv420p", str(take)],
+                       check=True, capture_output=True)
+        proc = _tool("fit", "--clip", str(take), "--narration", str(narr), "--out", str(fitted[size]),
+                     "--max-silence", "10")
+        assert proc.returncode == 0, proc.stderr
+    return fitted
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
+@pytest.mark.parametrize("size,padded", TAKE_SIZES)
+def test_a_take_of_any_frame_size_is_fitted_to_the_profile_size(sized_takes, size, padded):
+    fitted = sized_takes[size]
     assert _probe_lines(fitted, "stream=width,height", "v:0") == ["1920", "1080"]
     edge = _luma_bytes(fitted, "16:200:0:400")   # the left edge: black bars when the aspect differs, picture otherwise
     assert (max(edge) <= 20) == padded
-    other = tmp_path / "other.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(fitted), "-c", "copy", str(other)], check=True, capture_output=True)
-    (tmp_path / "list.txt").write_text("%s\n%s\n" % (fitted, other), encoding="utf-8")
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
+def test_a_deliverable_joined_from_takes_of_any_frame_size_passes_the_profile(fitted_narration, sized_takes, tmp_path):
+    clips = [fitted_narration[0]] + [sized_takes[size] for size, _padded in TAKE_SIZES]
+    (tmp_path / "list.txt").write_text("".join("%s\n" % c for c in clips), encoding="utf-8")
     final = tmp_path / "final.mp4"
     cat = _tool("concat", "--list", str(tmp_path / "list.txt"), "--out", str(final))
     assert cat.returncode == 0, cat.stderr
     ver = _tool("verify", "--video", str(final))
-    assert ver.returncode == 0, ver.stdout
+    assert ver.returncode == 0, ver.stdout + ver.stderr
+    assert "FAIL" not in ver.stdout and "LOUDNESS=OK" in ver.stdout and "CONTAINER_FASTSTART=OK" in ver.stdout
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
@@ -976,12 +1006,10 @@ def test_tempo_speeds_the_narration_by_the_factor_keeps_the_pitch_and_prints_the
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg/ffprobe not on PATH")
-def test_clips_whose_audio_is_a_little_shorter_or_longer_than_their_picture_join_without_a_step(tmp_path):
+def test_clips_whose_audio_is_a_little_shorter_or_longer_than_their_picture_join_without_a_step(tmp_path, footage):
     """Each join of AAC clips whose audio and video lengths differ by a fraction of a frame is where a
     packet step appears when the clips are joined as files."""
-    video = tmp_path / "v.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=1920x1080:rate=25:duration=2",
-                    "-pix_fmt", "yuv420p", str(video)], check=True, capture_output=True)
+    video = footage(2)
     clips = []
     for seconds in ("1.97", "2.03"):
         audio, muxed = tmp_path / ("a%s.m4a" % seconds), tmp_path / ("m%s.mp4" % seconds)

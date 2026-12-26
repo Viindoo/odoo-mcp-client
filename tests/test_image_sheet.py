@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import run_image_script
+
 try:
     from PIL import Image
 except ImportError:                      # pragma: no cover - depends on the host
@@ -50,13 +52,7 @@ _PEAK_WRAPPER = (
 
 
 def run(*args, block_pillow=False):
-    if block_pillow:
-        code = ("import sys, runpy; sys.modules['PIL'] = None; sys.argv = ['image_sheet.py'] + %r; "
-                "runpy.run_path(%r, run_name='__main__')" % ([str(a) for a in args], str(SCRIPT)))
-        cmd = [sys.executable, "-c", code]
-    else:
-        cmd = [sys.executable, str(SCRIPT)] + [str(a) for a in args]
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    return run_image_script(SCRIPT, args, block_pillow=block_pillow)
 
 
 def run_measured(*args):

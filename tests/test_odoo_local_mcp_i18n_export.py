@@ -48,7 +48,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import subprocess
 import sys
 import textwrap
 from pathlib import Path
@@ -59,8 +58,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import odoo_tree_fixtures as trees  # noqa: E402
 from odoo_local_mcp_harness import McpClient  # noqa: E402
-from test_odoo_local_mcp_instance import (RUN, SERIES, _build, _declare_series, _err, _lease,  # noqa: E402,F401
-                                          _ok, _stub, _wait, client, world)
+from test_odoo_local_mcp_instance import (RUN, SERIES, _build, _declare_series, _done, _err,  # noqa: E402,F401
+                                          _job_ended, _lease, _ok, _record_build, _stub, _wait,
+                                          client, world)
 from test_odoo_local_mcp_build_facts import _declare_server_wide  # noqa: E402
 
 LONG_MSGID = "A " + "very " * 40 + "long source string"
@@ -141,13 +141,6 @@ def _export(c, world, token, **over):
     return c.call("instance_i18n_export", args)
 
 
-def _record_build(world, token, *args):
-    """What a finished build leaves on the lease (allocator record-build, the verb job_wait uses)."""
-    alloc = Path(__file__).resolve().parent.parent / "plugins" / "odoo-ai-agents" / "scripts" / "lib" / "allocator.py"
-    subprocess.run([sys.executable, str(alloc), "record-build", token, *args], env=world["env"](),
-                   check=True, capture_output=True, timeout=60)
-
-
 def _ready_lease(c, world, series=SERIES, languages=("vi_VN", "fr_BE"), demo="on", **over):
     """A lease whose database a finished build filled with demo and the given languages. The build
     is recorded the way job_wait records it rather than run: what the export judges is the
@@ -198,7 +191,7 @@ def test_the_pot_then_each_po_is_exported_from_the_one_database_with_the_checkou
         lease = _ready_lease(c, i18n, series=series)
         job = _ok(_export(c, i18n, lease["token"]))
         assert job["destinations"] == [{"module": "my_mod", "directory": str(i18n["module"] / "i18n")}]
-        done = _wait(c, job["job_id"])
+        done = _done(c, job)
     assert done["result"] == "success", done
     i18n_dir = i18n["module"] / "i18n"
     assert done["exports"] == [
@@ -250,7 +243,7 @@ def test_each_po_is_written_under_the_name_the_module_already_uses(i18n):
         lease = _ready_lease(c, i18n)
         for ships, written in (((), "vi.po"), (("vi.po",), "vi.po"), (("vi_VN.po",), "vi_VN.po")):
             i18n_dir = _fresh_i18n_dir(i18n, *ships)
-            done = _wait(c, _ok(_export(c, i18n, lease["token"], languages=["vi_VN"]))["job_id"])
+            done = _done(c, _ok(_export(c, i18n, lease["token"], languages=["vi_VN"])))
             assert done["result"] == "success", (ships, done)
             assert [e["path"] for e in done["exports"]] == [str(i18n_dir / "my_mod.pot"),
                                                            str(i18n_dir / written)], ships
@@ -259,7 +252,7 @@ def test_each_po_is_written_under_the_name_the_module_already_uses(i18n):
             assert not (i18n_dir / other).exists(), ("no second file for the language is created", ships)
 
         i18n_dir = _fresh_i18n_dir(i18n, "vi.po", "vi_VN.po")
-        done = _wait(c, _ok(_export(c, i18n, lease["token"]))["job_id"])
+        done = _done(c, _ok(_export(c, i18n, lease["token"])))
         assert done["result"] == "failure"
         assert done["exports"] == [] and _export_calls(i18n) == [], "not even the template"
         line = next(ln for ln in done["output_tail"] if "I18N_PO_FILE_AMBIGUOUS" in ln)
@@ -287,7 +280,7 @@ def test_destinations_modules_and_the_operators_config_file(i18n, tmp_path):
         lease = _ready_lease(c, i18n)
         job = _ok(_export(c, i18n, lease["token"], languages=["vi_VN"], output_dir=str(out)))
         assert job["destinations"] == [{"module": "my_mod", "directory": str(out / "my_mod")}]
-        done = _wait(c, job["job_id"])
+        done = _done(c, job)
         assert done["result"] == "success", done
         assert [e["path"] for e in done["exports"]] == [str(out / "my_mod" / "my_mod.pot"),
                                                        str(out / "my_mod" / "vi.po")]
@@ -296,17 +289,17 @@ def test_destinations_modules_and_the_operators_config_file(i18n, tmp_path):
         exports = _export_calls(i18n)
         i18n_dir = _fresh_i18n_dir(i18n, "vi_VN.po")
         shutil.rmtree(out)
-        done = _wait(c, _ok(_export(c, i18n, lease["token"], languages=["vi_VN"], output_dir=str(out)))["job_id"])
+        done = _done(c, _ok(_export(c, i18n, lease["token"], languages=["vi_VN"], output_dir=str(out))))
         assert done["result"] == "success", done
         assert done["exports"][-1]["path"] == str(out / "my_mod" / "vi_VN.po")
         assert (i18n_dir / "vi_VN.po").read_text() == "committed vi_VN.po\n"
 
-        done = _wait(c, _ok(_export(c, i18n, lease["token"], modules=["my_mod", "other_mod"],
-                                    languages=["vi_VN"]))["job_id"])
+        done = _done(c, _ok(_export(c, i18n, lease["token"], modules=["my_mod", "other_mod"],
+                                    languages=["vi_VN"])))
         assert [(e["module"], e["kind"]) for e in done["exports"]] == [
             ("my_mod", "pot"), ("my_mod", "po"), ("other_mod", "pot"), ("other_mod", "po")]
 
-        done = _wait(c, _ok(_export(c, i18n, lease["token"], languages=[]))["job_id"])
+        done = _done(c, _ok(_export(c, i18n, lease["token"], languages=[])))
         assert done["result"] == "success" and [e["kind"] for e in done["exports"]] == ["pot"]
 
         # Every export read the tool's own config file, never the operator's.
@@ -377,7 +370,7 @@ def test_an_export_is_refused_before_anything_starts_unless_the_database_is_fit(
 
         # A forwarded database is judged by the build its provider ran: a fit database exports.
         consumer = _lease(c, i18n, mode="exclusive", db_name=lease["db_name"])
-        done = _wait(c, _ok(_export(c, i18n, consumer["token"]))["job_id"])
+        done = _done(c, _ok(_export(c, i18n, consumer["token"])))
         assert done["result"] == "success", done
         assert all(_flag(argv, "--i18n-export") for argv in _export_calls(i18n))
 
@@ -387,7 +380,7 @@ def test_an_export_is_refused_before_anything_starts_unless_the_database_is_fit(
                                     if "--i18n-export" not in ln), encoding="utf-8")
         before = len(_export_calls(i18n))
         err = _err(_export(c, i18n, lease["token"]))
-        assert err["code"] == "ODOO_SOURCE_FACT_UNKNOWN" and "i18n" in err["message"], err
+        assert err["code"] == "ODOO_SOURCE_FACT_UNKNOWN" and "--i18n-export" in err["diagnostics"]["fact"], err
         assert len(_export_calls(i18n)) == before
 
 
@@ -410,7 +403,7 @@ def test_what_the_database_does_not_hold_fails_the_job_before_any_file_is_writte
         lease = _ready_lease(c, i18n)
         for state, code in states:
             i18n["state"].write_text(state, encoding="utf-8")
-            done = _wait(c, _ok(_export(c, i18n, lease["token"]))["job_id"])
+            done = _done(c, _ok(_export(c, i18n, lease["token"])))
             assert done["result"] == "failure", code
             assert done["exports"] == [] and _export_calls(i18n) == [], code
             assert any(code in line and ("my_mod" in line or code != "I18N_EXPORT_NEEDS_DEMO")
@@ -424,7 +417,7 @@ def test_a_failing_export_stops_the_run_and_a_file_is_replaced_only_by_a_finishe
         lease = _ready_lease(c, i18n)
         i18n["fail_on"].write_text("vi_VN", encoding="utf-8")
         i18n_dir = _fresh_i18n_dir(i18n, "vi.po")
-        done = _wait(c, _ok(_export(c, i18n, lease["token"]))["job_id"])
+        done = _done(c, _ok(_export(c, i18n, lease["token"])))
         assert done["result"] == "failure"
         assert [e["kind"] for e in done["exports"]] == ["pot"], "the template was written before the failure"
         assert sorted(p.name for p in i18n_dir.iterdir()) == ["my_mod.pot", "vi.po"], "no partial file"
@@ -461,7 +454,7 @@ def test_the_export_hands_the_script_the_declared_odoo_root(i18n, tmp_path):
     with McpClient(i18n["env"](ODOO_AI_OPS_SCRIPT=str(stand_in)), i18n["work"]) as c:
         c.initialize()
         lease = _ready_lease(c, i18n)
-        _wait(c, _ok(_export(c, i18n, lease["token"]))["job_id"])
+        _job_ended(_ok(_export(c, i18n, lease["token"])))
     argv = json.loads(record.read_text())["argv"]
     assert argv[0] == "i18n-export"
     assert dict(zip(argv[1::2], argv[2::2])).get("--odoo-root") == str(core), argv
@@ -490,7 +483,7 @@ def test_an_export_runs_on_the_core_default_plus_the_declared_server_wide_module
         c.initialize()
         lease = _ready_lease(c, i18n, series=series)
         job = _ok(_export(c, i18n, lease["token"], languages=["vi_VN"]))
-        done = _wait(c, job["job_id"])
+        done = _done(c, job)
         assert done["result"] == "success", done
         assert ",".join(job["server_wide_modules"]) == ",".join(done["server_wide_modules"]) == expected
         assert job["server_wide_adjustment"] is None
@@ -504,14 +497,14 @@ def test_an_export_runs_on_the_core_default_plus_the_declared_server_wide_module
         # Excluding a declared module leaves it out for the call; a core default module cannot be.
         i18n["calls"].write_text("", encoding="utf-8")
         job = _ok(_export(c, i18n, lease["token"], languages=[], server_wide={"exclude": ["viin_brand"]}))
-        done = _wait(c, job["job_id"])
+        done = _done(c, job)
         assert done["result"] == "success", done
         assert _loads(i18n) == ["base,web,to_base"]
         assert done["server_wide_adjustment"] == {"exclude": ["viin_brand"], "include": []}
         before = len(_export_calls(i18n))
         err = _err(_export(c, i18n, lease["token"], server_wide={"exclude": ["web"]}))
         assert err["code"] == "INVALID_ARGUMENTS", err
-        assert "arguments.server_wide.exclude" in err["message"] and "core" in err["message"], err
+        assert "arguments.server_wide.exclude" in err["message"] and err["diagnostics"]["reason"] == "core", err
         assert len(_export_calls(i18n)) == before
 
 
@@ -587,7 +580,7 @@ def test_a_database_holding_only_the_module_and_its_closure_exports_as_before(i1
     with McpClient(i18n["env"](), i18n["work"]) as c:
         c.initialize()
         lease = _ready_lease(c, i18n)
-        done = _wait(c, _ok(_export(c, i18n, lease["token"]))["job_id"])
+        done = _done(c, _ok(_export(c, i18n, lease["token"])))
     assert done["result"] == "success", done
     assert len(_export_calls(i18n)) == 3
     assert "--installed 1" in i18n["db_calls"].read_text(), "the database is asked what it holds"
@@ -611,14 +604,16 @@ def test_a_bridge_depending_on_the_exported_module_is_refused_even_when_odoo_ins
 
 def test_a_module_unrelated_by_dependencies_is_foreign_too(pure):
     """A module that adds fields to the exported module's models need not depend on it or be
-    depended on by it (a mixin extended elsewhere), so the dependency graph cannot clear it."""
+    depended on by it (a mixin extended elsewhere), so the dependency graph cannot clear it. A
+    module that only looks like a server-wide one (nothing is declared) is no exception."""
     _module(pure, "calendar_like")
-    _database(pure, ["base", "dep_b", "dep_a", "my_mod", "calendar_like"])
+    _module(pure, "to_base", depends=["base"])
+    _database(pure, ["base", "to_base", "dep_b", "dep_a", "my_mod", "calendar_like"])
     with _client(pure) as c:
         c.initialize()
         lease = _ready_lease(c, pure)
         diagnostics = _refused_foreign(c, pure, lease["token"])
-    assert _foreign(diagnostics) == {"my_mod": ["calendar_like"]}
+    assert _foreign(diagnostics) == {"my_mod": ["calendar_like", "to_base"]}
 
 
 def test_the_foreign_modules_named_in_a_refusal_are_a_bounded_sorted_list(pure):
@@ -642,19 +637,9 @@ def test_the_server_wide_modules_of_the_deployment_and_their_closure_are_accepte
     with _client(pure) as c:
         c.initialize()
         lease = _ready_lease(c, pure)
-        done = _wait(c, _ok(_export(c, pure, lease["token"]))["job_id"])
+        done = _done(c, _ok(_export(c, pure, lease["token"])))
     assert done["result"] == "success", done
     assert pure["ops_record"].exists()
-
-
-def test_a_module_that_is_not_declared_server_wide_does_not_pass_as_one(pure):
-    _module(pure, "to_base", depends=["base"])
-    _database(pure, ["base", "to_base", "dep_b", "dep_a", "my_mod"])
-    with _client(pure) as c:
-        c.initialize()
-        lease = _ready_lease(c, pure)
-        diagnostics = _refused_foreign(c, pure, lease["token"])
-    assert _foreign(diagnostics) == {"my_mod": ["to_base"]}
 
 
 def test_where_a_series_cannot_skip_auto_install_the_modules_odoo_installs_itself_are_accepted(
@@ -670,7 +655,7 @@ def test_where_a_series_cannot_skip_auto_install_the_modules_odoo_installs_itsel
     with McpClient(i18n["env"](), i18n["work"]) as c:
         c.initialize()
         lease = _ready_lease(c, i18n)
-        done = _wait(c, _ok(_export(c, i18n, lease["token"], languages=[]))["job_id"])
+        done = _done(c, _ok(_export(c, i18n, lease["token"], languages=[])))
         assert done["result"] == "success", done
         _database(i18n, ["base", "dep_a", "my_mod", "auto_bridge", "hand_bridge"])
         err = _err(_export(c, i18n, lease["token"]))
@@ -688,8 +673,8 @@ def test_a_dependent_module_exports_from_its_own_database_and_its_dependency_doe
     with _client(pure) as c:
         c.initialize()
         lease = _ready_lease(c, pure)
-        done = _wait(c, _ok(_export(c, pure, lease["token"], modules=["second_mod"],
-                                    languages=[]))["job_id"])
+        done = _done(c, _ok(_export(c, pure, lease["token"], modules=["second_mod"],
+                                    languages=[])))
         assert done["result"] == "success", done
         pure["ops_record"].unlink()
         for modules in (["my_mod"], ["my_mod", "second_mod"], ["second_mod", "my_mod"]):
@@ -721,14 +706,14 @@ def test_a_verdict_that_cannot_be_reached_lets_the_export_proceed(pure):
         lease = _ready_lease(c, pure)
         # The database cannot be read: there is no installed set at all.
         assert not pure["db_facts"].exists()
-        done = _wait(c, _ok(_export(c, pure, lease["token"], languages=[]))["job_id"])
+        done = _done(c, _ok(_export(c, pure, lease["token"], languages=[])))
         assert done["result"] == "success", done
         # The database answers, without an installed set.
         _database(pure, [], with_installed=False)
-        done = _wait(c, _ok(_export(c, pure, lease["token"], languages=[]))["job_id"])
+        done = _done(c, _ok(_export(c, pure, lease["token"], languages=[])))
         assert done["result"] == "success", done
         # A closure module the database holds has no manifest to read: what it needs is unknown.
         shutil.rmtree(pure["addons"] / "dep_a")
         _database(pure, ["base", "dep_b", "dep_a", "my_mod", "calendar_like"])
-        done = _wait(c, _ok(_export(c, pure, lease["token"], languages=[]))["job_id"])
+        done = _done(c, _ok(_export(c, pure, lease["token"], languages=[])))
         assert done["result"] == "success", done

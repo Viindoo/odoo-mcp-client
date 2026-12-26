@@ -32,7 +32,6 @@ helpers of `test_apply_serves_the_leased_tree`, rather than standing up a second
 from __future__ import annotations
 
 import contextlib
-import importlib.util
 import io
 import json
 import os
@@ -56,7 +55,7 @@ if str(LIB) not in sys.path:
 
 import instances_io  # noqa: E402
 
-from test_conf_lifecycle import Sandbox  # noqa: E402
+from test_conf_lifecycle import Sandbox, sandbox  # noqa: E402,F401
 from test_apply_serves_the_leased_tree import (  # noqa: E402
     _acquire,
     _apply_exclusive,
@@ -65,15 +64,14 @@ from test_apply_serves_the_leased_tree import (  # noqa: E402
     _facts,
 )
 
+from conftest import load_module  # noqa: E402
+
 requires_bash = pytest.mark.skipif(which("bash") is None, reason="bash not available")
 
 
 def _allocator():
     """The allocator loaded as a module, so the two reading sites can be called directly."""
-    spec = importlib.util.spec_from_file_location("allocator_catalog_shapes", ALLOCATOR)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("allocator_catalog_shapes", ALLOCATOR)
 
 
 ALLOC = _allocator()
@@ -211,15 +209,6 @@ def _declare_string_form_addons_path(sandbox: Sandbox, *dirs: Path) -> str:
     assert replaced != text, "the sandbox catalog no longer declares a scalar addons_path"
     sandbox.toml.write_text(replaced, encoding="utf-8")
     return joined
-
-
-@pytest.fixture
-def sandbox(tmp_path):
-    sb = Sandbox(tmp_path)
-    try:
-        yield sb
-    finally:
-        sb.reap()
 
 
 @pytest.fixture

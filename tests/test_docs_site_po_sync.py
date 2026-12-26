@@ -7,7 +7,6 @@ those tests skip.
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import subprocess
@@ -17,15 +16,16 @@ from pathlib import Path
 
 import pytest
 
+from conftest import load_module
+
+from test_docs_site_build_compare import _git  # noqa: E402,F401
+
 REPO = Path(__file__).resolve().parent.parent
 MODULE = REPO / "plugins/odoo-ai-agents/scripts/lib/docs_site/po_sync.py"
 
 
 def _load():
-    spec = importlib.util.spec_from_file_location("po_sync_under_test", MODULE)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("po_sync_under_test", MODULE)
 
 
 po_sync = _load()
@@ -190,11 +190,6 @@ def test_a_missing_babel_exits_3_with_a_one_line_remedy():
 
 
 # --------------------------------------------------------------------------- CLI behaviour
-def _git(cwd, *args):
-    subprocess.run(["git", "-c", "user.email=t@example.test", "-c", "user.name=t", "-C", str(cwd)]
-                   + list(args), check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-
-
 @pytest.fixture
 def docs(tmp_path):
     repo = tmp_path / "docs"

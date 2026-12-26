@@ -198,6 +198,15 @@ def _advisory(out) -> str:
     return ctx
 
 
+def _blocks(out) -> bool:
+    return out is not None and out.get("decision") == "block"
+
+
+def _counts(text, **tools) -> bool:
+    """`text` states each tool's number of calls."""
+    return all(re.search(rf"\b{n} {tool}\b", text) for tool, n in tools.items())
+
+
 def _run(tmp_path, lines, stop_hook_active=False, event="SubagentStop", leases=None,
          session_lines=None, home=None, with_agent_path=True, extra_env=None, payload_extra=None,
          timing=None):
@@ -369,32 +378,18 @@ def test_every_keyed_page_on_about_blank_or_closed_passes_clean(tmp_path):
     assert out is None, out
 
 
-def test_two_new_pages_one_close_is_advisory_never_block(tmp_path):
-    """2 new_page vs 1 close_page -> ADVISORY nudge naming the counts, never a block."""
-    lines = [
-        _line(content=[_tu("mcp__chrome-devtools__new_page")]),
-        _line(content=[_tu("mcp__chrome-devtools__new_page")]),
-        _line(content=[_tu("mcp__chrome-devtools__close_page")]),
-        _line(content=[_cont("DONE")]),
-    ]
+@pytest.mark.parametrize("opened", [
+    ("mcp__chrome-devtools__new_page", "mcp__chrome-devtools__new_page",
+     "mcp__chrome-devtools__close_page"),
+    ("mcp__chrome-devtools-headed__new_page", "mcp__plugin_odoo-ai-agents_chrome-devtools__new_page",
+     "mcp__plugin_odoo-ai-agents_chrome-devtools__close_page"),
+], ids=["one-prefix", "headed-and-plugin-prefixes"])
+def test_two_new_pages_one_close_is_advisory_never_block(tmp_path, opened):
+    """2 new_page vs 1 close_page -> ADVISORY nudge naming the counts, never a block. The calls
+    are keyed on the trailing __name across every prefix namespace."""
+    lines = [*(_line(content=[_tu(name)]) for name in opened), _line(content=[_cont("DONE")])]
     _, out = _run(tmp_path, lines)
-    assert "2 new_page vs 1 close_page" in _advisory(out), (
-        "the advisory must name the concrete unmatched counts"
-    )
-
-
-def test_suffix_matching_across_headed_and_plugin_prefixes(tmp_path):
-    """new_page/close_page are keyed on the trailing __name across ALL prefix namespaces."""
-    lines = [
-        _line(content=[_tu("mcp__chrome-devtools-headed__new_page")]),
-        _line(content=[_tu("mcp__plugin_odoo-ai-agents_chrome-devtools__new_page")]),
-        _line(content=[_tu("mcp__plugin_odoo-ai-agents_chrome-devtools__close_page")]),
-        _line(content=[_cont("DONE")]),
-    ]
-    _, out = _run(tmp_path, lines)
-    assert "2 new_page vs 1 close_page" in _advisory(out), (
-        "headed + plugin_* prefixed names must count the same as the bare prefix (suffix match)"
-    )
+    assert _counts(_advisory(out), new_page=2, close_page=1), out
 
 
 def test_record_and_gif_is_self_contained_no_finding(tmp_path):
@@ -416,16 +411,17 @@ def test_pagecast_record_without_stop_is_advisory(tmp_path):
     assert "record_page" in _advisory(out) and "stop_recording" in _advisory(out)
 
 
-def test_playwright_drive_with_close_is_no_finding(tmp_path):
-    """One browser_close closes everything driven -> no leak."""
+@pytest.mark.parametrize("close", ["browser_close", "browser_tabs"])
+def test_a_driven_playwright_page_with_a_close_call_is_no_finding(tmp_path, close):
+    """One browser_close closes everything driven; a per-tab browser_tabs close counts too."""
     lines = [
         _line(content=[_tu("mcp__playwright__browser_navigate")]),
         _line(content=[_tu("mcp__playwright__browser_click")]),
-        _line(content=[_tu("mcp__playwright__browser_close")]),
+        _line(content=[_tu(f"mcp__playwright__{close}")]),
         _line(content=[_cont("DONE")]),
     ]
     _, out = _run(tmp_path, lines)
-    assert out is None, "playwright drive + one browser_close must pass clean"
+    assert out is None, f"{close} must satisfy the close signal - no false playwright nudge"
 
 
 def test_playwright_drive_without_close_is_advisory(tmp_path):
@@ -451,18 +447,6 @@ def test_playwright_video_pair_unbalanced_is_advisory(tmp_path):
     )
 
 
-def test_browser_tabs_is_credited_as_a_close_signal(tmp_path):
-    """A per-tab browser_tabs {action: close} is a legit close - it must not raise a false nudge."""
-    lines = [
-        _line(content=[_tu("mcp__playwright__browser_navigate")]),
-        _line(content=[_tu("mcp__playwright__browser_click")]),
-        _line(content=[_tu("mcp__playwright__browser_tabs")]),  # per-tab close (action not in NORM)
-        _line(content=[_cont("DONE")]),
-    ]
-    _, out = _run(tmp_path, lines)
-    assert out is None, "browser_tabs must satisfy the close signal - no false playwright nudge"
-
-
 def test_browser_advisory_fires_on_stop_event_too(tmp_path):
     """Browser findings are advisory on BOTH SubagentStop and Stop - on Stop for the user only."""
     lines = [
@@ -484,32 +468,17 @@ def test_a_subagent_browser_advisory_says_what_its_caller_receives(tmp_path):
     page = _line(content=[_tu("mcp__chrome-devtools__new_page")])
     _, out = _run(tmp_path, [page, _line(content=[_cont("DONE")])])
     assert out["hookSpecificOutput"]["hookEventName"] == "SubagentStop", out
-    assert "repeating your complete report" in _advisory(out), out
+    assert "continuation" in _advisory(out), "the report to repeat carries its continuation block"
     use, tid = _tool_use_line("SubagentHandback", {"message": "DONE"})
     _, out = _run(tmp_path, [page, use, _tool_result_line(tid, "Delivered to your caller.")])
     msg = _advisory(out)
-    assert "already delivered through SubagentHandback" in msg, msg
-    assert "repeating your complete report" not in msg, msg
+    assert "SubagentHandback" in msg and "continuation" not in msg, msg
 
 
 # --------------------------------------------------------------------------- #
 # Instance check - BLOCKING, ledger-grounded, SubagentStop only. Fires at EVERY turn end except a
 # BLOCKED / NEEDS_CONTEXT stop-report or a forwarded INSTANCE_HANDLE - never keyed on `DONE`.
 # --------------------------------------------------------------------------- #
-def test_live_owned_lease_at_done_without_handle_is_blocked(tmp_path):
-    """The one hard block: a live non-shared lease THIS subagent acquired + DONE + no handoff."""
-    lines = [*_acquired("run-abc", "ab" * 16), _line(content=[_cont("DONE")])]
-    _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-abc", token="ab" * 16)])
-    assert out is not None and out.get("decision") == "block", (
-        "a live owned instance lease at a DONE claim is a provable leak -> must block"
-    )
-    reason = out.get("reason", "")
-    assert "ab" * 16 in reason, "the block reason must name the exact lease token"
-    assert "release" in reason and "--run-id run-abc" in reason, (
-        "the reason must give the deterministic release command so the agent can self-correct"
-    )
-
-
 # --------------------------------------------------------------------------- #
 # A stop that WAITS for a teammate is not the end of the dispatch (R0 move 3)
 # --------------------------------------------------------------------------- #
@@ -550,26 +519,26 @@ def test_a_coordinator_waiting_for_its_own_running_teammate_keeps_its_node_lease
     is woken when the teammate finishes - its node lease is still in use. Ordering a release at
     that stop destroys the instance the coordinator is about to build on."""
     _, out = _waiting_stop(tmp_path, env=_INTERACTIVE, tasks=[_teammate_task()])
-    assert out is None or out.get("decision") != "block", out
+    assert not _blocks(out), out
 
 
 def test_on_an_unattended_surface_a_waiting_stop_is_still_the_end_of_the_dispatch(tmp_path):
     """Unattended, nothing wakes a stopped subagent: the stop IS the end, the lease must be given
     back or handed off."""
     _, out = _waiting_stop(tmp_path, env=_UNATTENDED, tasks=[_teammate_task()])
-    assert out is not None and out.get("decision") == "block", out
+    assert _blocks(out), out
 
 
 def test_a_teammate_that_already_finished_is_nothing_to_wait_for(tmp_path):
     _, out = _waiting_stop(tmp_path, env=_INTERACTIVE, tasks=[])
-    assert out is not None and out.get("decision") == "block", out
+    assert _blocks(out), out
 
 
 def test_a_running_agent_this_subagent_did_not_launch_is_not_its_wait(tmp_path):
     """`background_tasks` is session-wide: a sibling's or the root's running agent proves nothing
     about this subagent waiting, so the lease is still gated."""
     _, out = _waiting_stop(tmp_path, env=_INTERACTIVE, tasks=[_teammate_task()], launched=False)
-    assert out is not None and out.get("decision") == "block", out
+    assert _blocks(out), out
 
 
 def test_a_delivered_handback_is_final_even_with_a_teammate_running(tmp_path):
@@ -578,10 +547,12 @@ def test_a_delivered_handback_is_final_even_with_a_teammate_running(tmp_path):
     use, tid = _tool_use_line("SubagentHandback", {"message": "DONE"})
     _, out = _waiting_stop(tmp_path, env=_INTERACTIVE, tasks=[_teammate_task()],
                            extra_lines=[use, _tool_result_line(tid, "Delivered to your caller.")])
-    assert out is not None and out.get("decision") == "block", out
+    assert _blocks(out), out
 
 
-REPEAT_REPORT = "repeating your complete report, its continuation block included"
+def _added_paragraphs(reason) -> str:
+    """What a block reason adds after its own text: the browser finding and the closing note."""
+    return "\n\n".join(reason.split("\n\n")[1:])
 
 
 def test_the_instance_block_tells_the_subagent_to_repeat_its_whole_report(tmp_path):
@@ -589,8 +560,8 @@ def test_the_instance_block_tells_the_subagent_to_repeat_its_whole_report(tmp_pa
     ends on in place of the report - so the reason says to repeat the complete report."""
     lines = [*_acquired("run-abc", "ab" * 16), _line(content=[_cont("DONE")])]
     _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-abc", token="ab" * 16)])
-    assert out is not None and out.get("decision") == "block", out
-    assert REPEAT_REPORT in out["reason"], out["reason"]
+    assert _blocks(out), out
+    assert "continuation" in _added_paragraphs(out["reason"]), out["reason"]
 
 
 def test_an_instance_block_after_a_handback_does_not_ask_for_a_new_report(tmp_path):
@@ -599,8 +570,8 @@ def test_an_instance_block_after_a_handback_does_not_ask_for_a_new_report(tmp_pa
     use, tid = _tool_use_line("SubagentHandback", {"message": "DONE"})
     lines = [*_acquired("run-abc", "ab" * 16), use, _tool_result_line(tid, "Delivered.")]
     _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-abc", token="ab" * 16)])
-    assert out is not None and out.get("decision") == "block", out
-    assert REPEAT_REPORT not in out["reason"], out["reason"]
+    assert _blocks(out), out
+    assert "continuation" not in _added_paragraphs(out["reason"]), out["reason"]
 
 
 def test_a_coordinator_waiting_for_its_teammate_is_told_to_keep_waiting(tmp_path):
@@ -608,15 +579,21 @@ def test_a_coordinator_waiting_for_its_teammate_is_told_to_keep_waiting(tmp_path
     report yet: a browser note at that stop tells it to keep waiting and put the outcome in its
     report - never to repeat a report it has not written (which would end its dispatch early)."""
     page = _line(content=[_tu("mcp__chrome-devtools__new_page")])
+    _, out = _run(tmp_path, [page], event="Stop")
+    finding = out["systemMessage"]
     _, out = _waiting_stop(tmp_path, env=_INTERACTIVE, tasks=[_teammate_task()],
                            extra_lines=[page])
     msg = _advisory(out)
-    assert "keep waiting" in msg and REPEAT_REPORT not in msg, msg
+    # "keep waiting" is the instruction itself: the hook exposes no field for it.
+    assert msg.startswith(finding) and "keep waiting" in msg[len(finding):], msg
+    assert "continuation" not in msg and "SubagentHandback" not in msg, (
+        "it asks for no report to repeat and says nothing was delivered")
     # The same stop on the unattended surface is not a wait (nothing wakes the subagent there).
     _, out = _waiting_stop(tmp_path, env=_UNATTENDED, tasks=[_teammate_task()],
                            extra_lines=[page])
-    assert out is not None and out.get("decision") == "block", out
+    assert _blocks(out), out
     assert "keep waiting" not in out["reason"], out["reason"]
+    assert "continuation" in out["reason"].split("\n\n")[-1], out["reason"]
 
 
 def test_acquire_with_addons_override_still_correlates_its_token(tmp_path):
@@ -634,7 +611,7 @@ def test_acquire_with_addons_override_still_correlates_its_token(tmp_path):
         _line(content=[_cont("DONE")]),
     ]
     _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-abc", token="cd" * 16)])
-    assert out is not None and out.get("decision") == "block", (
+    assert _blocks(out), (
         "a live owned lease at a DONE claim must still block even when the "
         "acquire command carried --addons-path-override - the flag must not "
         "hide the call from the correlation grep"
@@ -653,7 +630,7 @@ def test_all_matching_leases_are_listed_in_the_block_reason(tmp_path):
         _lease(run_id="run-abc", token="bb" * 16),
     ]
     _, out = _run(tmp_path, lines, leases=leases)
-    assert out is not None and out.get("decision") == "block"
+    assert _blocks(out)
     reason = out["reason"]
     assert "aa" * 16 in reason and "bb" * 16 in reason, (
         "every live owned lease must be named in the reason, each with its release command"
@@ -669,18 +646,10 @@ def test_block_reason_also_carries_browser_advisory(tmp_path):
         _line(content=[_cont("DONE")]),
     ]
     _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-abc")])
-    assert out is not None and out.get("decision") == "block"
-    assert "release" in out["reason"] and "1 new_page vs 0 close_page" in out["reason"], (
+    assert _blocks(out)
+    assert "release" in out["reason"] and _counts(out["reason"], new_page=1, close_page=0), (
         "the block must name the release cmd AND fold in the open-page nudge"
     )
-
-
-def test_forwarded_handle_is_a_legitimate_handoff_pass(tmp_path):
-    """Same live lease, but INSTANCE_HANDLE forwarded in next.inputs -> named-catcher handoff -> pass."""
-    lines = [*_acquired("run-abc"),
-             _line(content=[_cont("DONE", forward_handle=True)])]
-    _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-abc")])
-    assert out is None, "a forwarded INSTANCE_HANDLE is a legitimate handoff - never block it"
 
 
 def test_shared_lease_is_never_dropped_pass(tmp_path):
@@ -690,11 +659,14 @@ def test_shared_lease_is_never_dropped_pass(tmp_path):
     assert out is None, "a shared lease must never be blocked as a leak"
 
 
-def test_instance_block_is_subagentstop_only_not_stop(tmp_path):
-    """Instance leaks hard-block only on SubagentStop; the main-agent Stop must never be trapped."""
-    lines = [*_acquired("run-abc"), _line(content=[_cont("DONE")])]
+@pytest.mark.parametrize("ending", [_cont("DONE"), _text("Waiting for the background run to complete...")],
+                         ids=["done", "no-status"])
+def test_the_instance_block_is_subagentstop_only_never_stop(tmp_path, ending):
+    """Instance leaks hard-block only on SubagentStop; the main-agent Stop is never trapped. A main
+    agent ends nearly every turn with no continuation block at all - that is no leak claim."""
+    lines = [*_acquired("run-abc"), _line(content=[ending])]
     _, out = _run(tmp_path, lines, event="Stop", leases=[_lease(run_id="run-abc")])
-    assert out is None or out.get("decision") != "block", (
+    assert not _blocks(out), (
         "the instance gate must not block the main agent on Stop (only browsers are advised there)"
     )
 
@@ -709,7 +681,7 @@ def test_a_lease_this_subagent_did_not_obtain_is_not_correlated_pass(tmp_path):
     # The session transcript carries the same acquire (the pre-fix hook read that file): a
     # run-id correlation would reach the `1f` lease from it; a token correlation never does.
     _, out = _run(tmp_path, lines, leases=leases, session_lines=lines)
-    assert out is None or out.get("decision") != "block", (
+    assert not _blocks(out), (
         "correlation is by token - a lease this dispatch did not obtain is not its leak"
     )
 
@@ -728,7 +700,7 @@ def test_pure_consumer_echoing_forwarded_run_id_is_not_blocked(tmp_path):
     )
     lines = [_line(content=[_text(report)]), _line(content=[_cont("DONE")])]
     _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-abc")])
-    assert out is None or out.get("decision") != "block", (
+    assert not _blocks(out), (
         "a pure consumer that only quotes the forwarded run_id must never be hard-blocked"
     )
 
@@ -738,7 +710,7 @@ def test_dead_pid_same_host_lease_is_stale_pass(tmp_path):
     lines = [*_acquired("run-abc"), _line(content=[_cont("DONE")])]
     dead = _lease(run_id="run-abc", pid=2147480000, host=socket.gethostname())
     _, out = _run(tmp_path, lines, leases=[dead])
-    assert out is None or out.get("decision") != "block", (
+    assert not _blocks(out), (
         "a dead-pid lease on this host is stale (gc reaps it) - do not block (prefer false-negative)"
     )
 
@@ -760,7 +732,7 @@ def test_g4_alive_pid_past_ttl_still_blocks(tmp_path):
         run_id="run-abc", pid=os.getpid(), host=socket.gethostname(), fresh=False,
     )
     _, out = _run(tmp_path, lines, leases=[alive_but_ttl_expired])
-    assert out is not None and out.get("decision") == "block", (
+    assert _blocks(out), (
         "a same-host lease whose owner pid is PROVABLY alive must block the DONE "
         "claim even when its heartbeat is far past ttl_s - liveness, not ttl, "
         "governs a same-host recorded pid"
@@ -784,35 +756,37 @@ def test_closed_status_enum_is_fully_enumerated():
     enum = set(_vocab("continuation_status"))
     assert enum == STATUS_ENUM_EXPECTED, f"closed enum changed: {enum!r}"
     assert set(_declared_non_completion_statuses()) == enum - {"DONE"}
+    assert _vocab("reserved_tokens"), "the vocabulary SSOT lost its reserved_tokens list"
 
 
-def test_every_status_blocks_when_a_live_lease_is_unforwarded(tmp_path):
-    """The invariant this gate exists for, swept across the WHOLE closed enum plus the two
-    off-enum shapes. A dispatch holding a live lease it acquired itself, naming nobody to take it,
-    must be blocked no matter how it labels its own ending - a stopped run reports honestly AND
-    names its catcher, it does not get to skip the second half.
+@pytest.mark.parametrize("status", sorted(STATUS_ENUM_EXPECTED) + ["WEDGED"] + _vocab("reserved_tokens"))
+def test_every_status_blocks_when_a_live_lease_is_unforwarded(tmp_path, status):
+    """The invariant this gate exists for, swept across the WHOLE closed enum plus the off-enum
+    shapes (the vocabulary's reserved tokens among them: a subagent ending on one has still
+    ENDED). A dispatch holding a live lease it acquired itself, naming nobody to take it, must be
+    blocked no matter how it labels its own ending - a stopped run reports honestly AND names its
+    catcher. A bare NEEDS_NEXT is the "unnamed forward the token for later release" T4 names as
+    the leak this contract exists to close."""
+    tok = "9a" * 16
+    lines = [*_acquired("run-abc", tok), _line(content=[_cont(status)])]
+    _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-abc", token=tok)])
+    assert _blocks(out), f"status={status} holds a live unforwarded lease - the gate must block it"
+    reason = out["reason"]
+    assert tok in reason, "the block reason must name the exact lease token"
+    assert "release" in reason and "--run-id run-abc" in reason, (
+        "the reason must give the deterministic release command so the agent can self-correct"
+    )
+    assert "INSTANCE_HANDLE" in reason, "the reason must name the handoff alternative"
 
-    MUST FAIL on the pre-fix hook for BLOCKED / NEEDS_CONTEXT (measured: both were an
-    unconditional pass, which is the door the leaked lease escaped through)."""
-    for status in sorted(STATUS_ENUM_EXPECTED) + ["WEDGED"]:
-        lines = [*_acquired("run-abc"), _line(content=[_cont(status)])]
-        _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-abc")])
-        assert out is not None and out.get("decision") == "block", (
-            f"status={status} holds a live unforwarded lease - the gate must block it"
-        )
 
-
-def test_every_status_passes_when_the_handle_is_forwarded(tmp_path):
-    """The complement, and the reason the tightening above traps nobody: forwarding
-    INSTANCE_HANDLE clears the gate on EVERY status, including the stopped-run reports. An agent
+@pytest.mark.parametrize("status", sorted(STATUS_ENUM_EXPECTED))
+def test_every_status_passes_when_the_handle_is_forwarded(tmp_path, status):
+    """The complement, and the reason the gate traps nobody: forwarding INSTANCE_HANDLE to a named
+    catcher in next.inputs clears it on EVERY status, including the stopped-run reports. An agent
     whose teardown was denied is never stuck - it names its dispatching caller and ends."""
-    for status in sorted(STATUS_ENUM_EXPECTED):
-        lines = [*_acquired("run-abc"),
-                 _line(content=[_cont(status, forward_handle=True)])]
-        _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-abc")])
-        assert out is None or out.get("decision") != "block", (
-            f"status={status} forwarded INSTANCE_HANDLE - the T4 handoff must pass"
-        )
+    lines = [*_acquired("run-abc"), _line(content=[_cont(status, forward_handle=True)])]
+    _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-abc")])
+    assert out is None, f"status={status} forwarded INSTANCE_HANDLE - the T4 handoff must pass"
 
 
 def test_stop_report_still_passes_when_no_lease_is_live(tmp_path):
@@ -822,36 +796,9 @@ def test_stop_report_still_passes_when_no_lease_is_live(tmp_path):
     for status in ("BLOCKED", "NEEDS_CONTEXT"):
         lines = [*_acquired("run-abc"), _line(content=[_cont(status)])]
         _, out = _run(tmp_path, lines, leases=[])
-        assert out is None or out.get("decision") != "block", (
+        assert not _blocks(out), (
             f"status={status} with no live lease must not be blocked by the instance gate"
         )
-
-
-def test_needs_next_without_a_forwarded_handle_blocks(tmp_path):
-    """T4 gives a live lease exactly ONE exception: `status: NEEDS_NEXT` WITH `INSTANCE_HANDLE`
-    forwarded to a named catcher. A bare NEEDS_NEXT is the "unnamed forward the token for later
-    release" T4 names as the leak this contract exists to close - nobody has been handed the
-    lease, so nobody releases it.
-    MUST FAIL on the pre-fix hook (measured: NEEDS_NEXT was an unconditional pass)."""
-    lines = [*_acquired("run-abc", "9a" * 16), _line(content=[_cont("NEEDS_NEXT")])]
-    _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-abc", token="9a" * 16)])
-    assert out is not None and out.get("decision") == "block", (
-        "NEEDS_NEXT with a live lease and no forwarded handle is an unforwarded lease -> block"
-    )
-    reason = out.get("reason", "")
-    assert "9a" * 16 in reason and "--run-id run-abc" in reason
-    assert "INSTANCE_HANDLE" in reason, (
-        "the reason must name the handoff alternative, not only the release command"
-    )
-
-
-def test_needs_next_with_a_forwarded_handle_passes(tmp_path):
-    """The legitimate T4 handoff: NEEDS_NEXT forwarding INSTANCE_HANDLE to a named catcher in
-    next.inputs keeps the lease alive on purpose - it must never be blocked."""
-    lines = [*_acquired("run-abc"),
-             _line(content=[_cont("NEEDS_NEXT", forward_handle=True)])]
-    _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-abc")])
-    assert out is None, "a forwarded INSTANCE_HANDLE under NEEDS_NEXT is the sanctioned handoff"
 
 
 def test_handle_named_only_in_prose_is_not_a_handoff(tmp_path):
@@ -868,7 +815,7 @@ def test_handle_named_only_in_prose_is_not_a_handoff(tmp_path):
              _line(content=[promise]),
              _line(content=[_cont("NEEDS_NEXT")])]
     _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-abc")])
-    assert out is not None and out.get("decision") == "block", (
+    assert _blocks(out), (
         "a handle promised in prose is not forwarded in next.inputs - it must not pass the gate"
     )
 
@@ -897,7 +844,7 @@ def test_turn_end_with_no_declared_status_blocks_a_live_lease(tmp_path, shape):
     lines = [*_acquired("run-abc", "ef" * 16),
              _line(content=[NO_STATUS_SHAPES[shape]])]
     _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-abc", token="ef" * 16)])
-    assert out is not None and out.get("decision") == "block", (
+    assert _blocks(out), (
         f"{shape}: a turn that ends with a live owned lease and no declared status must be "
         f"gated, not passed - a warning cannot fix a dispatch that has already ended"
     )
@@ -910,21 +857,6 @@ def test_turn_end_with_no_declared_status_blocks_a_live_lease(tmp_path, shape):
     )
 
 
-def test_out_of_enum_completion_claim_is_gated_too(tmp_path):
-    """A guard bound to ONE spelling of "I am finished" misses every other spelling. The
-    continuation enum is closed and lists DONE_WITH_CONCERNS under reserved_tokens - a
-    subagent ending on it has still ENDED, so its live lease must be gated exactly like DONE."""
-    reserved = _vocab("reserved_tokens")
-    assert reserved, "the vocabulary SSOT lost its reserved_tokens list"
-    for status in reserved:
-        lines = [*_acquired("run-abc"), _line(content=[_cont(status)])]
-        _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-abc")])
-        assert out is not None and out.get("decision") == "block", (
-            f"status={status} is not a declared non-completion value - it must not buy a pass "
-            f"the literal DONE would not have got"
-        )
-
-
 def test_cosmetic_spelling_never_moves_a_status_out_of_its_tier(tmp_path):
     """Decoration fence, now that the gate is status-blind. Cosmetic spelling - backticks,
     lowercase, a trailing comma, bold markers - must change NOTHING in either direction: a
@@ -933,28 +865,16 @@ def test_cosmetic_spelling_never_moves_a_status_out_of_its_tier(tmp_path):
     for raw in ("`BLOCKED`", "blocked", "NEEDS_CONTEXT,", "**needs_context**"):
         lines = [*_acquired("run-abc"), _line(content=[_cont(raw)])]
         _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-abc")])
-        assert out is not None and out.get("decision") == "block", (
+        assert _blocks(out), (
             f"status={raw!r} holds a live unforwarded lease - decoration must not buy a pass"
         )
     for raw in ("`NEEDS_NEXT`", "needs_next", "**NEEDS_NEXT**"):
         lines = [*_acquired("run-abc"),
                  _line(content=[_cont(raw, forward_handle=True)])]
         _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-abc")])
-        assert out is None or out.get("decision") != "block", (
+        assert not _blocks(out), (
             f"status={raw!r} with a forwarded handle is the T4 handoff - decoration must not block"
         )
-
-
-def test_no_status_on_main_agent_stop_never_blocks(tmp_path):
-    """A main agent ends nearly every turn with no continuation block at all - that is normal,
-    not a leak claim. The instance block stays SubagentStop-only; widening the status predicate
-    must not leak the hard block onto Stop."""
-    lines = [*_acquired("run-abc"),
-             _line(content=[_text("Waiting for the background run to complete...")])]
-    _, out = _run(tmp_path, lines, event="Stop", leases=[_lease(run_id="run-abc")])
-    assert out is None or out.get("decision") != "block", (
-        "the main agent's Stop must never be trapped by the no-status case"
-    )
 
 
 def test_no_status_without_a_live_lease_is_not_a_block(tmp_path):
@@ -980,7 +900,7 @@ def test_a_note_continued_stop_that_drops_the_handle_is_still_blocked(tmp_path):
             "hookEvent": "SubagentStop", "toolUseID": "x"}}),
         _line(content=[_cont("DONE")])]
     _, out = _run(tmp_path, continued, stop_hook_active=True, leases=[_lease(run_id="run-abc")])
-    assert out is not None and out.get("decision") == "block", (
+    assert _blocks(out), (
         "a report rewritten in a hook-continued turn dropped the handle and nobody gated it"
     )
 
@@ -1011,7 +931,7 @@ def test_a_resumed_dispatch_that_drops_the_handle_is_blocked_again(tmp_path):
                          resume_record("Re-run the check and report."),
                          _line(content=[_cont("DONE")])]
     _, out = _run(tmp_path, round_two, leases=lease)
-    assert out is not None and out.get("decision") == "block", (
+    assert _blocks(out), (
         "a resumed dispatch dropped the handle and passed on an earlier round's refusal"
     )
 
@@ -1048,24 +968,9 @@ def test_a_parked_lease_never_blocks_the_subagent_that_parked_it(tmp_path):
     parked["parked_at"] = int(time.time())
     parked["park_ttl_s"] = 86400
     _, out = _run(tmp_path, lines, leases=[parked])
-    assert out is None or out.get("decision") != "block", (
+    assert not _blocks(out), (
         "a parked lease has no server process at all - park already did the RAM half "
         "of teardown, so the gate must let that turn end"
-    )
-
-
-def test_the_parked_exemption_dies_with_the_park_not_with_the_lease(tmp_path):
-    """The other direction, and the one that would silently reopen the RAM leak:
-    the SAME lease WITHOUT `parked_at` - i.e. after a resume - blocks again. If
-    the exemption keyed on anything more durable than the park keys (a mode, a
-    flag, the token), a resumed live server would be exempt forever."""
-    lines = [*_acquired("run-abc", "ef" * 16), _line(content=[_cont("DONE")])]
-    resumed = _lease(run_id="run-abc", token="ef" * 16)
-    resumed.pop("parked_at", None)
-    _, out = _run(tmp_path, lines, leases=[resumed])
-    assert out is not None and out.get("decision") == "block", (
-        "once the park keys are gone the lease is an ordinary live lease again and "
-        "must be gated again"
     )
 
 
@@ -1171,7 +1076,7 @@ def test_the_child_is_blocked_only_on_its_own_lease_never_its_parents(tmp_path, 
     session_lines = [*_acquired("run-R", parent_tok), _line(content=[_text("dispatching child")])]
     child_lines = [*_acquired("run-R", child_tok), _line(content=[_cont("DONE")])]
     _, out = _run_live(tmp_path, ledger, child_lines, session_lines=session_lines)
-    assert out is not None and out.get("decision") == "block", (
+    assert _blocks(out), (
         "the child's own live lease at a DONE claim is its leak - it must be blocked"
     )
     reason = out["reason"]
@@ -1190,7 +1095,7 @@ def test_the_child_is_blocked_only_on_its_own_mcp_acquired_lease(tmp_path, ledge
     session_lines = [*_mcp_acquired(parent_tok, "run-R")]
     child_lines = [*_mcp_acquired(child_tok, "run-R"), _line(content=[_cont("NEEDS_NEXT")])]
     _, out = _run_live(tmp_path, ledger, child_lines, session_lines=session_lines)
-    assert out is not None and out.get("decision") == "block"
+    assert _blocks(out)
     assert child_tok in out["reason"] and parent_tok not in out["reason"]
 
 
@@ -1223,7 +1128,7 @@ def test_a_child_that_adopted_a_lease_owns_its_teardown(tmp_path, ledger):
     lines = [use, _tool_result_line(tid, [{"type": "text", "text": '{"ok": true}'}]),
              _line(content=[_cont("DONE")])]
     _, out = _run_live(tmp_path, ledger, lines)
-    assert out is not None and out.get("decision") == "block", f"lease_adopt obtained {tok}"
+    assert _blocks(out), f"lease_adopt obtained {tok}"
     assert tok in out["reason"]
 
 
@@ -1293,8 +1198,8 @@ def test_the_block_message_names_only_obtainment_paths_that_can_be_listed(tmp_pa
     lines = [use, _tool_result_line(tid, [{"type": "text", "text": json.dumps(result)}]),
              _line(content=[_cont("DONE")])]
     _, out = _run_live(tmp_path, ledger, lines)
-    assert out is not None and out.get("decision") == "block" and tok in out["reason"]
-    assert "instance_serve that LAUNCHED" not in out["reason"]
+    assert _blocks(out) and tok in out["reason"]
+    assert "instance_serve" not in out["reason"]
 
 
 def test_attaching_to_a_running_shared_server_is_not_obtainment(tmp_path, ledger):
@@ -1340,7 +1245,7 @@ def test_a_resumed_parked_lease_is_held_by_the_dispatch_that_adopted_it(tmp_path
     on with no gate holding anyone to stopping it."""
     tok = ledger.acquire("run-R")
     _, out = _run_live(tmp_path, ledger, [*_resume_lines(tok), _line(content=[_cont("DONE")])])
-    assert out is not None and out.get("decision") == "block", "the resumer owns the resumed server"
+    assert _blocks(out), "the resumer owns the resumed server"
     assert tok in out["reason"]
 
 
@@ -1379,7 +1284,7 @@ def test_the_eval_shape_acquire_is_correlated_by_its_stderr_receipt(tmp_path, le
     child_tok = ledger.acquire("run-R")
     lines = [*_eval_acquired(child_tok), _line(content=[_cont("DONE")])]
     _, out = _run_live(tmp_path, ledger, lines, session_lines=[*_acquired("run-R", parent_tok)])
-    assert out is not None and out.get("decision") == "block"
+    assert _blocks(out)
     assert child_tok in out["reason"] and parent_tok not in out["reason"]
 
 
@@ -1392,7 +1297,7 @@ def test_parallel_siblings_acquiring_in_the_same_second_each_own_only_their_leas
     for mine, theirs in ((tok_a, tok_b), (tok_b, tok_a)):
         lines = [*_eval_acquired(mine), _line(content=[_cont("DONE")])]
         _, out = _run_live(tmp_path, ledger, lines)
-        assert out is not None and out.get("decision") == "block"
+        assert _blocks(out)
         assert mine in out["reason"], "each sibling is blocked on the lease its own call obtained"
         assert theirs not in out["reason"], "a parallel sibling's lease is never this child's"
 
@@ -1426,7 +1331,7 @@ def test_a_bash_adopt_receipt_is_correlated(tmp_path, ledger):
     lines = [use, _tool_result_line(tid, f"allocator: adopted lease {tok} run_id=run-R\n"),
              _line(content=[_cont("DONE")])]
     _, out = _run_live(tmp_path, ledger, lines)
-    assert out is not None and out.get("decision") == "block"
+    assert _blocks(out)
     assert tok in out["reason"]
 
 
@@ -1468,7 +1373,7 @@ def test_liveness_is_the_allocators_verdict_not_a_copy(tmp_path, ledger):
     lines = [*_acquired("run-R", live_tok), *_acquired("run-R", ended_tok),
              _line(content=[_cont("DONE")])]
     _, out = _run_live(tmp_path, ledger, lines)
-    assert out is not None and out.get("decision") == "block"
+    assert _blocks(out)
     assert live_tok in out["reason"], "a lease its live session protects is live"
     assert ended_tok not in out["reason"], (
         "a lease whose session ended long ago is the allocator's to reclaim, not a leak this "
@@ -1544,7 +1449,7 @@ def test_the_hook_block_names_every_exit_the_contract_declares(tmp_path):
     with a document in front of it."""
     lines = [*_acquired("run-abc", "12" * 16), _line(content=[_cont("DONE")])]
     _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-abc", token="12" * 16)])
-    assert out is not None and out.get("decision") == "block", (
+    assert _blocks(out), (
         "test setup: this scenario must produce a block, or there is no message to check"
     )
     reason = out["reason"]
@@ -1943,8 +1848,18 @@ def _declared_subagentstop_timeout() -> float:
     raise AssertionError("enforce-teardown.sh is not registered under SubagentStop")
 
 
+@pytest.fixture(scope="module")
+def long_dispatch():
+    """The calls of a long dispatch: ~75 MB of transcript, the size of a real one."""
+    lines = []
+    for i in range(12000):
+        use, tid = _tool_use_line("Bash", {"command": f"echo step {i}"})
+        lines += [use, _tool_result_line(tid, f"step {i} " + "x" * 6000)]
+    return tuple(lines)
+
+
 @pytest.mark.parametrize("grep", ["host", "slow"])
-def test_a_live_lease_on_a_long_transcript_is_blocked_well_inside_the_timeout(tmp_path, grep):
+def test_a_live_lease_on_a_long_transcript_is_blocked_well_inside_the_timeout(tmp_path, long_dispatch, grep):
     """A long dispatch (thousands of calls, tens of MB of transcript) that holds a live lease at
     DONE is still blocked - and in a fraction of the timeout hooks.json gives the gate. A gate the
     harness cancels for running too long decides nothing, so the lease leaks unblocked: this gate
@@ -1960,24 +1875,21 @@ def test_a_live_lease_on_a_long_transcript_is_blocked_well_inside_the_timeout(tm
             f'exec {shutil.which("grep")} "$@"\n', encoding="utf-8")
         (stubs / "grep").chmod(0o755)
         extra_env["PATH"] = f"{stubs}{os.pathsep}{os.environ['PATH']}"
-    filler = []
-    for i in range(12000):            # ~75 MB: the size of a real long dispatch's transcript
-        use, tid = _tool_use_line("Bash", {"command": f"echo step {i}"})
-        filler += [use, _tool_result_line(tid, f"step {i} " + "x" * 6000)]
     tok = "f1" * 16
     tail = [*_acquired("run-long", tok), _line(content=[_cont("DONE")])]
     budget = _declared_subagentstop_timeout()
     timing = []
-    for lines in (tail, [*filler, *tail]):
+    for lines in (tail, [*long_dispatch, *tail]):
         _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-long", token=tok)],
                       extra_env=extra_env, timing=timing)
     short, elapsed = timing
-    assert out is not None and out.get("decision") == "block", out
+    assert _blocks(out), out
     assert tok in out.get("reason", "")
     assert_length_is_cheap(short, elapsed, budget)
 
 
-def test_a_host_without_tac_reads_a_long_transcript_from_its_end_like_one_with_it(tmp_path, path_farm):
+def test_a_host_without_tac_reads_a_long_transcript_from_its_end_like_one_with_it(
+        tmp_path, path_farm, long_dispatch):
     """Stock macOS has no `tac`. The gate's reads from the end of the transcript (the current
     context window, the agent's final turn) must still cost the tail, not the file: a long dispatch
     is blocked well inside the timeout, and neither the JSON parser nor grep is handed anything near
@@ -2000,21 +1912,17 @@ def test_a_host_without_tac_reads_a_long_transcript_from_its_end_like_one_with_i
     extra_env = {"PATH": farm_path(path_farm(drop=("tac",)), stubs), "JQ_FED": str(fed),
                  "GREP_SCANNED": str(scanned),
                  "JQ_STDIN": str(tmp_path / "jq-stdin")}
-    filler = []
-    for i in range(12000):            # ~75 MB: the size of a real long dispatch's transcript
-        use, tid = _tool_use_line("Bash", {"command": f"echo step {i}"})
-        filler += [use, _tool_result_line(tid, f"step {i} " + "x" * 6000)]
     tok = "f3" * 16
     tail = [*_acquired("run-notac", tok), _line(content=[_cont("DONE")])]
     budget = _declared_subagentstop_timeout()
     timing = []
-    for lines in (tail, [*filler, *tail]):
+    for lines in (tail, [*long_dispatch, *tail]):
         fed.write_text("", encoding="utf-8")
         scanned.write_text("", encoding="utf-8")
         _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-notac", token=tok)],
                       extra_env=extra_env, timing=timing)
     short, elapsed = timing
-    assert out is not None and out.get("decision") == "block", out
+    assert _blocks(out), out
     assert tok in out.get("reason", "")
     parsed = sum(int(n) for n in fed.read_text(encoding="utf-8").split())
     assert parsed < 1_000_000, f"the gate fed {parsed} bytes of a 75 MB transcript to jq"
@@ -2035,7 +1943,7 @@ def test_a_live_lease_is_blocked_in_time_after_hundreds_of_allocator_calls(tmp_p
     lines = [*filler, *_acquired("run-many", tok), _line(content=[_cont("DONE")])]
     timing = []
     _, out = _run(tmp_path, lines, leases=[_lease(run_id="run-many", token=tok)], timing=timing)
-    assert out is not None and out.get("decision") == "block", out
+    assert _blocks(out), out
     assert tok in out.get("reason", "")
     budget = _declared_subagentstop_timeout()
     assert timing[0] < budget / 2, (

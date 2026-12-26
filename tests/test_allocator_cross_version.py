@@ -46,7 +46,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from test_allocator_liveness_v3 import World, _kv  # noqa: E402
+from test_allocator_liveness_v3 import _kv, world  # noqa: E402,F401
 
 ROOT = Path(__file__).resolve().parent.parent
 LIB_REL = "plugins/odoo-ai-agents/scripts/lib"
@@ -117,15 +117,6 @@ def old_alloc(pre_anchor_lib, monkeypatch):
         if saved is not None:
             sys.modules["instances_io"] = saved
     return mod
-
-
-@pytest.fixture
-def world(tmp_path):
-    w = World(tmp_path)
-    try:
-        yield w
-    finally:
-        w.close()
 
 
 def _server():

@@ -44,6 +44,8 @@ except ImportError:  # no flock on this platform
 
 import pytest
 
+from test_ensure_browser_permissions import settings  # noqa: E402,F401
+
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "odoo-ai-agents"
 HOOK = PLUGIN / "hooks" / "ensure-state-root-permissions.sh"
@@ -78,20 +80,8 @@ def _allow(settings_path):
 
 
 @pytest.fixture()
-def settings(tmp_path):
-    p = tmp_path / "settings.json"
-    p.write_text("{}", encoding="utf-8")
-    return p
-
-
-@pytest.fixture()
 def odoo_ai_home(tmp_path):
     return tmp_path / ".odoo-ai"
-
-
-def test_hook_file_present_and_executable():
-    assert HOOK.is_file(), f"missing hook: {HOOK}"
-    assert os.access(HOOK, os.X_OK), f"hook must be executable: {HOOK}"
 
 
 def test_opt_out_writes_nothing(settings, odoo_ai_home):

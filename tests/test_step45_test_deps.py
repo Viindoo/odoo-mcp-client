@@ -28,7 +28,9 @@ from shutil import which
 import pytest
 
 import odoo_tree_fixtures as trees
-from conftest import farm_path
+from conftest import farm_path, write_stub
+
+from test_step45_python2_venv import _recorded_python  # noqa: E402,F401
 
 ROOT = Path(__file__).resolve().parent.parent
 STEP45 = ROOT / "plugins" / "odoo-ai-agents" / "scripts" / "setup-steps" / "45-venv.sh"
@@ -37,13 +39,6 @@ SERIES = "17.0"
 FAIL_LINE = "install FAILED - browser, tour and Hoot tests will SKIP"
 
 requires_bash = pytest.mark.skipif(which("bash") is None, reason="bash not available")
-
-
-def _stub(path: Path, body: str) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8")
-    path.chmod(0o755)
-    return path
 
 
 def _venv_python(venv: Path) -> str:
@@ -84,7 +79,7 @@ def world(tmp_path, path_farm):
     failing = tmp_path / "failing"     # distributions whose install fails
     provides.write_text("", encoding="utf-8")
     failing.write_text("", encoding="utf-8")
-    _stub(stubs / "uv", textwrap.dedent(f"""\
+    write_stub(stubs / "uv", textwrap.dedent(f"""\
         printf '%s\\n' "uv $*" >> "{record}"
         if [[ "$1" == "venv" ]]; then
         """) + _venv_python(venv) + textwrap.dedent(f"""\
@@ -121,13 +116,6 @@ def world(tmp_path, path_farm):
 def _installs(world) -> list[str]:
     lines = world["record"].read_text().splitlines() if world["record"].exists() else []
     return [ln for ln in lines if ln.startswith("uv pip install") and " -r " not in ln]
-
-
-def _recorded_python(world) -> str:
-    for line in world["toml"].read_text().splitlines():
-        if line.strip().startswith("python ="):
-            return line.split("=", 1)[1].strip().strip('"')
-    return ""
 
 
 @requires_bash

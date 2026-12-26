@@ -24,8 +24,6 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "odoo-ai-agents"
 LIB = PLUGIN / "scripts" / "lib" / "browser-mcp-servers.sh"
-STEP32 = PLUGIN / "scripts" / "setup-steps" / "32-permissions-state-root.sh"
-STEP48 = PLUGIN / "scripts" / "setup-steps" / "48-db-local-auth.sh"
 ODOO_SETUP_CMD = PLUGIN / "commands" / "odoo-setup.md"
 
 requires_bash = pytest.mark.skipif(shutil.which("bash") is None, reason="bash not available")
@@ -105,12 +103,6 @@ def test_headed_variant_shares_package_with_headless_default():
     """A -headed family must launch the same package as its headless sibling."""
     for backend in ("chrome-devtools", "playwright", "pagecast"):
         assert _npx_args(backend)[0] == _npx_args(f"{backend}-headed")[0], backend
-
-
-@pytest.mark.parametrize("step", [STEP32, STEP48], ids=lambda p: p.stem)
-def test_a_setup_step_script_is_executable(step):
-    assert step.is_file(), f"missing step script: {step}"
-    assert os.access(step, os.X_OK), f"step script must be executable: {step}"
 
 
 # --------------------------------------------------------------------------- #

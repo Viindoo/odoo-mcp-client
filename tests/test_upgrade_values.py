@@ -11,6 +11,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from test_migrate_connection import _calls  # noqa: E402,F401
+
 ROOT = Path(__file__).resolve().parents[1]
 LIB = ROOT / "plugins" / "odoo-ai-agents" / "scripts" / "lib"
 SCRIPT = LIB / "upgrade_values.py"
@@ -83,11 +85,6 @@ def _run(world, *args, env=None):
                  "ODOO_AI_HOME": str(world["home"]), "HOME": str(world["home"].parent)})
     base.update(env or {})
     return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, env=base)
-
-
-def _calls(world):
-    log = world["state"] / "calls.log"
-    return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
 
 
 def test_plan_names_every_option_an_earlier_file_points_at_and_whether_its_value_is_here(tmp_path):

@@ -54,7 +54,7 @@ from shutil import which
 import pytest
 
 import odoo_tree_fixtures as trees
-from conftest import real_python3
+from conftest import real_python3, write_stub
 
 ROOT = Path(__file__).resolve().parent.parent
 STEP55 = (
@@ -228,11 +228,6 @@ SKIP_ONLY_SUMMARY = (
 # helpers
 # ---------------------------------------------------------------------------
 
-def _write_stub(path: Path, body: str) -> None:
-    path.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8")
-    path.chmod(0o755)
-
-
 def _env(tmp_path: Path) -> dict:
     env = dict(os.environ)
     env["ODOO_AI_HOME"] = str(tmp_path / "odoo-ai-home")
@@ -262,10 +257,10 @@ def _run_verb(tmp_path: Path, verb: str, *, db: str, lines: list[str],
     checkout = (version or "17.0").lstrip("0")
     trees.write_checkout(work, checkout if checkout in trees.SERIES else "17.0", with_addons=False)
     payload = "\n".join(lines)
-    _write_stub(fake_bin, f'cat <<"ODOO_LOG_EOF"\n{payload}\nODOO_LOG_EOF\nexit {exit_code}\n')
+    write_stub(fake_bin, f'cat <<"ODOO_LOG_EOF"\n{payload}\nODOO_LOG_EOF\nexit {exit_code}\n')
     fake_py = work / "python"
     real = real_python3()
-    _write_stub(fake_py, textwrap.dedent(f"""\
+    write_stub(fake_py, textwrap.dedent(f"""\
         if [[ "$2" == "--version" ]]; then echo "Odoo Server (preflight)"; exit 0; fi
         if [[ "$1" == "{fake_bin}" ]]; then shift; exec bash "{fake_bin}" "$@"; fi
         exec {real} "$@"
@@ -374,23 +369,6 @@ def test_a_mid_run_module_aggregate_does_not_preempt_the_runs_own_verdict(tmp_pa
     assert _field(waited, "BUILD_RESULT") == "timeout", (
         "a per-module failure aggregate is not a completion signal - the run has "
         f"more modules to load\nstdout:\n{waited.stdout}"
-    )
-
-
-@requires_bash
-def test_a_failing_summary_is_never_certified_as_a_successful_build(tmp_path):
-    """The run's summary line reports its own non-zero counts.
-
-    It is the era-correct "the suite ran" wording, so a completion check that
-    reads only the wording and never the numbers certifies a FAILING run as a
-    successful build.
-    """
-    log = _stamped_log(tmp_path, "failing-summary.log", verb="test", series="17.0",
-                       lines=[PROGRESS_LINE, LOADED_MARKER, AGG_PER_DATABASE_V14_PLUS])
-    waited = _wait(log, _env(tmp_path))
-    assert _field(waited, "BUILD_RESULT") != "success", (
-        "a summary reporting 2 failed / 1 error must never read as a successful "
-        f"build\nstdout:\n{waited.stdout}"
     )
 
 
@@ -1255,23 +1233,6 @@ def test_a_js_only_failure_is_never_certified_as_a_successful_build(tmp_path):
 
 
 @requires_bash
-def test_a_qunit_aggregate_alone_is_never_certified_as_a_successful_build(tmp_path):
-    """The QUnit wording carries its count in a shape no Python pattern matches.
-
-    `8 / 422 tests failed` puts a word between the digit and `failed`, so the
-    numeric catch-all in the Python union never sees it. Without the JS
-    vocabulary this log is a completion marker and nothing else.
-    """
-    log = _stamped_log(tmp_path, "js-qunit-agg.log", verb="test", series="17.0",
-                       lines=[PROGRESS_LINE, LOADED_MARKER, JS_QUNIT_AGGREGATE_LINE])
-    waited = _wait(log, _env(tmp_path))
-    assert _field(waited, "BUILD_RESULT") != "success", (
-        "a run whose browser suite reported 8 failed tests must never read as a "
-        f"successful build\nstdout:\n{waited.stdout}"
-    )
-
-
-@requires_bash
 def test_a_success_signal_echo_never_certifies_a_build(tmp_path):
     """The mirror image: the echo is not a verdict either.
 
@@ -1289,3 +1250,21 @@ def test_a_success_signal_echo_never_certifies_a_build(tmp_path):
     )
 
 
+@requires_bash
+@pytest.mark.parametrize("line", [
+    pytest.param(AGG_PER_DATABASE_V14_PLUS, id="python-summary"),
+    pytest.param(JS_QUNIT_AGGREGATE_LINE, id="qunit-aggregate"),
+])
+def test_a_reported_failure_is_never_certified_as_a_successful_build(tmp_path, line):
+    """A run's summary line reports its own non-zero counts, and it is the era-correct "the suite
+    ran" wording: a completion check that reads the wording and never the numbers certifies a
+    FAILING run as a successful build. The QUnit wording carries its count in a shape no Python
+    pattern matches (`8 / 422 tests failed` puts a word between the digit and `failed`), so only the
+    JS vocabulary reads it as a failure."""
+    log = _stamped_log(tmp_path, "failing-run.log", verb="test", series="17.0",
+                       lines=[PROGRESS_LINE, LOADED_MARKER, line])
+    waited = _wait(log, _env(tmp_path))
+    assert _field(waited, "BUILD_RESULT") != "success", (
+        f"a run that reported failed tests must never read as a successful build\n"
+        f"stdout:\n{waited.stdout}"
+    )

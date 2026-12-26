@@ -33,7 +33,7 @@ from pathlib import Path
 import pytest
 
 import odoo_tree_fixtures as trees
-from conftest import farm_path, run_and_reap
+from conftest import farm_path, run_and_reap, parse_kv_stripped
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "odoo-ai-agents"
@@ -58,6 +58,10 @@ requires_bash = pytest.mark.skipif(
 # A value that can only have come from the fixture, so its appearance anywhere in
 # the output is proof of a leak rather than a coincidence.
 SENTINEL = "Zq7-preflight-sentinel-Xk2"
+
+# The one line the stub interpreters write on a refusal. A caller that forwards the primitive's
+# bytes puts exactly this line in its own output.
+STUB_REFUSAL = "odoo_db: BLOCKED-stub-9c41 run /odoo-ai-agents:odoo-setup"
 
 # Every binary that can hand this plugin a PostgreSQL client surface, plus the
 # container runtime that can lend it one. A probe rung is selected by
@@ -230,15 +234,6 @@ def _preflight(pkg, tmp_path, *args, env_extra=None, pgpass_lines=None):
     )
 
 
-def _keys(stdout):
-    out = {}
-    for line in stdout.splitlines():
-        if "=" in line:
-            k, _, v = line.partition("=")
-            out[k.strip()] = v.strip()
-    return out
-
-
 # --------------------------------------------------------------------------- #
 # The primitive - classification
 # --------------------------------------------------------------------------- #
@@ -255,7 +250,7 @@ def test_preflight_classifies_a_server_side_auth_rejection_as_denied(tmp_path):
     assert res.returncode == EXIT_AUTH_DENIED, (
         "a 28-class SQLSTATE must exit {code}; got {rc}, stderr={err!r}".format(
             code=EXIT_AUTH_DENIED, rc=res.returncode, err=res.stderr))
-    assert _keys(res.stdout).get("DB_AUTH") == "denied", res.stdout
+    assert parse_kv_stripped(res.stdout).get("DB_AUTH") == "denied", res.stdout
 
 
 def test_preflight_classifies_a_missing_credential_as_denied_without_reading_the_message(
@@ -273,40 +268,26 @@ def test_preflight_classifies_a_missing_credential_as_denied_without_reading_the
     assert res.returncode == EXIT_AUTH_DENIED, (
         "an unresolvable credential must exit {code}; got {rc}, stderr={err!r}".format(
             code=EXIT_AUTH_DENIED, rc=res.returncode, err=res.stderr))
-    assert _keys(res.stdout).get("DB_AUTH") == "denied", res.stdout
+    assert parse_kv_stripped(res.stdout).get("DB_AUTH") == "denied", res.stdout
 
 
-def test_preflight_classifies_a_refused_connection_as_unreachable_not_denied(tmp_path):
-    """A cluster that never answered is NOT a credential problem.
+@pytest.mark.parametrize("env_extra", [{"ODOO_PG_PASSWORD": SENTINEL}, None],
+                         ids=["with-a-credential", "with-no-credential-at-all"])
+def test_preflight_classifies_a_refused_connection_as_unreachable_not_denied(tmp_path, env_extra):
+    """A cluster that never answered is NOT a credential problem, and transport evidence
+    outranks the credential question.
 
-    Collapsing the two sends the reader to fix a password when the remedy is to
-    start the cluster, which is the defect family this whole gate exists to end.
+    Both states refuse, so the only thing at stake is WHICH remedy the reader is given -
+    telling someone to fix authentication for a cluster that did not answer at all is a
+    false statement about their machine.
     """
     pkg = _fake_odoo_raising(
         tmp_path, message="could not connect to server: Connection refused")
-    res = _preflight(pkg, tmp_path, "--db-host", "h", "--db-user", "u",
-                     env_extra={"ODOO_PG_PASSWORD": SENTINEL})
+    res = _preflight(pkg, tmp_path, "--db-host", "h", "--db-user", "u", env_extra=env_extra)
     assert res.returncode == EXIT_UNREACHABLE, (
         "a refused connection must exit {code}; got {rc}, stderr={err!r}".format(
             code=EXIT_UNREACHABLE, rc=res.returncode, err=res.stderr))
-    assert _keys(res.stdout).get("DB_AUTH") == "unreachable", res.stdout
-
-
-def test_a_proven_unreachable_cluster_stays_unreachable_with_no_credential_at_all(
-        tmp_path):
-    """Precedence, pinned: transport evidence outranks the credential question.
-
-    Both states refuse, so the only thing at stake is WHICH remedy the reader is
-    given - and telling someone to fix authentication for a cluster that did not
-    answer at all is a false statement about their machine.
-    """
-    pkg = _fake_odoo_raising(
-        tmp_path, message="could not connect to server: Connection refused")
-    res = _preflight(pkg, tmp_path, "--db-host", "h", "--db-user", "u")
-    assert res.returncode == EXIT_UNREACHABLE, (
-        "no resolvable credential must not overwrite a PROVEN transport failure; "
-        "got {rc}, stderr={err!r}".format(rc=res.returncode, err=res.stderr))
-    assert _keys(res.stdout).get("DB_AUTH") == "unreachable", res.stdout
+    assert parse_kv_stripped(res.stdout).get("DB_AUTH") == "unreachable", res.stdout
 
 
 def test_preflight_never_reports_ok_for_an_unrecognised_failure(tmp_path):
@@ -314,33 +295,26 @@ def test_preflight_never_reports_ok_for_an_unrecognised_failure(tmp_path):
     pkg = _fake_odoo_raising(tmp_path, message="wholly unrecognisable failure text")
     res = _preflight(pkg, tmp_path, "--db-host", "h", "--db-user", "u",
                      env_extra={"ODOO_PG_PASSWORD": SENTINEL})
-    keys = _keys(res.stdout)
+    keys = parse_kv_stripped(res.stdout)
     assert keys.get("DB_AUTH") == "unknown", res.stdout
-    assert keys.get("DB_AUTH") != "ok", "an unrecognised failure must never read as ok"
     assert res.returncode == EXIT_UNKNOWN, (
         "got {rc}, stderr={err!r}".format(rc=res.returncode, err=res.stderr))
 
 
-def test_preflight_reports_ok_only_when_the_connection_actually_answered(tmp_path):
-    """The positive case must be reachable, or the gate is a permanent refusal."""
-    pkg = _fake_odoo_ok(tmp_path)
-    res = _preflight(pkg, tmp_path, "--db-host", "h", "--db-user", "u")
-    assert res.returncode == EXIT_OK, (
-        "got {rc}, stderr={err!r}".format(rc=res.returncode, err=res.stderr))
-    assert _keys(res.stdout).get("DB_AUTH") == "ok", res.stdout
+@pytest.mark.parametrize("layout", ["legacy", "modern"])
+def test_preflight_reports_ok_only_when_the_connection_actually_answered(tmp_path, layout):
+    """The positive case must be reachable, or the gate is a permanent refusal.
 
-
-def test_preflight_is_ok_on_a_checkout_that_has_no_service_db_module(tmp_path):
-    """Odoo 20.0 has no odoo/service/db.py; authentication needs only odoo.sql_db and
-    odoo.tools, so the gate that guards every build must not be blocked by a module it
-    never uses (issue #272: preflight reported BLOCKED unknown on 20.0)."""
-    pkg = _fake_odoo_ok(tmp_path, dirname="fake_odoo_modern", layout="modern")
-    assert not (pkg / "odoo" / "service").exists(), "fixture premise: no service/"
+    Odoo 20.0 ("modern") has no odoo/service/db.py; authentication needs only odoo.sql_db and
+    odoo.tools, so the gate that guards every build is not blocked by a module it never uses.
+    """
+    pkg = _fake_odoo_ok(tmp_path, layout=layout)
+    assert (pkg / "odoo" / "service").exists() is (layout == "legacy"), "fixture premise"
     res = _preflight(pkg, tmp_path, "--db-host", "h", "--db-user", "u")
     assert res.returncode == EXIT_OK, (
         "got {rc}, stdout={out!r}, stderr={err!r}".format(
             rc=res.returncode, out=res.stdout, err=res.stderr))
-    assert _keys(res.stdout).get("DB_AUTH") == "ok", res.stdout
+    assert parse_kv_stripped(res.stdout).get("DB_AUTH") == "ok", res.stdout
 
 
 # --------------------------------------------------------------------------- #
@@ -355,25 +329,27 @@ def test_preflight_is_ok_on_a_checkout_that_has_no_service_db_module(tmp_path):
 # Each case below is a failure a real cluster produces while ACCEPTING the
 # connection, and none of them is remedied by anything the refusal would advise.
 # --------------------------------------------------------------------------- #
-@pytest.mark.parametrize("case,pgcode,message", [
+@pytest.mark.parametrize("case,exc_class,pgcode,message", [
     # A SQLSTATE at all proves the server reported it about a statement, so the
     # handshake completed - whatever the credential situation is.
-    ("too many connections (SQLSTATE)", "53300",
+    ("too many connections (SQLSTATE)", "OperationalError", "53300",
      'FATAL:  too many connections for role "odoo"'),
-    ("out of memory (SQLSTATE)", "53200", "ERROR:  out of memory"),
+    ("out of memory (SQLSTATE)", "OperationalError", "53200", "ERROR:  out of memory"),
     # The shape psycopg2 ACTUALLY delivers at connect time: no SQLSTATE at all, so
     # only the server's own words separate these from a refusal.
-    ("too many connections (no SQLSTATE)", None,
+    ("too many connections (no SQLSTATE)", "OperationalError", None,
      'connection to server at "h" failed: FATAL:  too many connections for role "odoo"'),
-    ("cluster still starting up", None,
+    ("cluster still starting up", "OperationalError", None,
      'connection to server at "h" failed: FATAL:  the database system is starting up'),
-    ("maintenance database absent", None,
+    ("maintenance database absent", "OperationalError", None,
      'connection to server at "h" failed: FATAL:  database "postgres" does not exist'),
-    ("server out of memory", None,
+    ("server out of memory", "OperationalError", None,
      'connection to server at "h" failed: FATAL:  out of memory'),
+    # An exception whose class is not OperationalError did not come from the handshake.
+    ("not connection-shaped", "RuntimeError", None, "filestore removal failed"),
 ])
 def test_a_failure_the_server_explained_is_never_reported_as_denied(
-        tmp_path, case, pgcode, message):
+        tmp_path, case, exc_class, pgcode, message):
     """UNDETERMINABLE, so the build proceeds and Odoo reports the real error.
 
     Not `denied`: the remedy a denial names (run setup, or export a password)
@@ -382,11 +358,11 @@ def test_a_failure_the_server_explained_is_never_reported_as_denied(
     outright, so the user is left with a wrong diagnosis and no way forward.
     """
     pkg = _fake_odoo_raising(
-        tmp_path, message=message, pgcode=pgcode,
+        tmp_path, message=message, pgcode=pgcode, exc_class=exc_class,
         dirname="fake_odoo_" + re.sub(r"[^a-z0-9]+", "_", case.lower()))
     # NOTHING can supply a credential here: no flag, no env var, an empty pgpass.
     res = _preflight(pkg, tmp_path, "--db-host", "h", "--db-user", "u")
-    keys = _keys(res.stdout)
+    keys = parse_kv_stripped(res.stdout)
     assert keys.get("DB_AUTH") == "unknown", (
         "[{c}] the server explained itself, so this is not a credential verdict; "
         "got DB_AUTH={a!r} (stdout={out!r})".format(
@@ -397,30 +373,12 @@ def test_a_failure_the_server_explained_is_never_reported_as_denied(
                                 err=res.stderr))
 
 
-def test_a_statement_level_failure_is_never_reported_as_denied(tmp_path):
-    """A failure that is not connection-shaped at all keeps `unknown` too.
-
-    The same guard the drop classifier already applied: an exception whose class is
-    not OperationalError did not come from the handshake, so the credential
-    inference has nothing to say about it.
-    """
-    pkg = _fake_odoo_raising(
-        tmp_path, message="filestore removal failed", exc_class="RuntimeError",
-        dirname="fake_odoo_not_operational")
-    res = _preflight(pkg, tmp_path, "--db-host", "h", "--db-user", "u")
-    assert _keys(res.stdout).get("DB_AUTH") == "unknown", res.stdout
-    assert res.returncode == EXIT_UNKNOWN, (
-        "got {rc}, stderr={err!r}".format(rc=res.returncode, err=res.stderr))
-
-
 def test_a_verdict_does_not_depend_on_whether_a_password_file_happens_to_exist(
         tmp_path):
     """The SAME server error must get the SAME verdict on two different hosts.
 
-    Before the guard, a host with a matching ~/.pgpass got `unknown` for a server
-    error while a host without one got `denied` and a blocked build - so the
-    verdict was decided by a local file rather than by what the server said, which
-    contradicts the invariant that only a PROVEN state may block.
+    A verdict decided by whether a local ~/.pgpass matches, rather than by what the
+    server said, contradicts the invariant that only a PROVEN state may block.
     """
     message = ('connection to server at "h" failed: FATAL:  too many connections '
                'for role "odoo"')
@@ -434,8 +392,8 @@ def test_a_verdict_does_not_depend_on_whether_a_password_file_happens_to_exist(
     without_file = _preflight(
         _fake_odoo_raising(tmp_path, message=message, dirname="fake_odoo_pgpass_no"),
         host_b, "--db-host", "h", "--db-user", "u")
-    assert _keys(with_file.stdout).get("DB_AUTH") == \
-        _keys(without_file.stdout).get("DB_AUTH"), (
+    assert parse_kv_stripped(with_file.stdout).get("DB_AUTH") == \
+        parse_kv_stripped(without_file.stdout).get("DB_AUTH"), (
         "the verdict changed with the presence of a password file: with={w!r} "
         "without={o!r}".format(w=with_file.stdout, o=without_file.stdout))
     assert with_file.returncode == without_file.returncode, (
@@ -455,7 +413,7 @@ def test_the_credential_inference_still_catches_a_server_that_demanded_a_passwor
     pkg = _fake_odoo_raising(tmp_path, message="voellig unlesbarer Fehlertext",
                              dirname="fake_odoo_belt")
     res = _preflight(pkg, tmp_path, "--db-host", "h", "--db-user", "u")
-    assert _keys(res.stdout).get("DB_AUTH") == "denied", res.stdout
+    assert parse_kv_stripped(res.stdout).get("DB_AUTH") == "denied", res.stdout
     assert res.returncode == EXIT_AUTH_DENIED, (
         "got {rc}, stderr={err!r}".format(rc=res.returncode, err=res.stderr))
 
@@ -484,7 +442,7 @@ def test_message_translation_is_pinned_before_the_connection_is_opened(
     assert recorded.exists(), (
         "db_connect was never reached, so nothing was observed; stdout={out!r} "
         "stderr={err!r}".format(out=res.stdout, err=res.stderr))
-    seen = _keys(recorded.read_text(encoding="utf-8"))
+    seen = parse_kv_stripped(recorded.read_text(encoding="utf-8"))
     assert seen.get("LC_MESSAGES") == "C", (
         "LC_MESSAGES must be pinned before the connection; got {s!r}".format(s=seen))
     assert seen.get("LC_ALL") == expect_lc_all, (
@@ -495,41 +453,19 @@ def test_message_translation_is_pinned_before_the_connection_is_opened(
 
 
 @pytest.mark.parametrize("state,message,pgcode,expected_rc", [
+    ("ok", None, None, EXIT_OK),
     ("denied", "any text at all", "28P01", EXIT_AUTH_DENIED),
     ("unreachable", "could not connect to server: Connection refused", None,
      EXIT_UNREACHABLE),
     ("unknown", "wholly unrecognisable failure text", None, EXIT_UNKNOWN),
 ])
-def test_every_non_ok_preflight_message_names_the_setup_command(
+def test_preflight_never_prints_the_credential_and_every_refusal_names_the_setup_command(
         tmp_path, state, message, pgcode, expected_rc):
-    """Every refusal hands the reader the ONE command that resolves it.
+    """A verdict is not worth leaking a secret for, and every refusal hands the reader the ONE
+    command that resolves it.
 
-    Asserted over all three states from one parametrisation, so the guard cannot
-    pass on a single phrasing while another refusal path says nothing.
-    """
-    pkg = _fake_odoo_raising(tmp_path, message=message, pgcode=pgcode,
-                             dirname="fake_odoo_" + state)
-    res = _preflight(pkg, tmp_path, "--db-host", "h", "--db-user", "u",
-                     env_extra={"ODOO_PG_PASSWORD": SENTINEL})
-    assert res.returncode == expected_rc, (
-        "[{s}] got {rc}, stderr={err!r}".format(s=state, rc=res.returncode,
-                                                err=res.stderr))
-    assert "/odoo-ai-agents:odoo-setup" in res.stderr, (
-        "[{s}] the refusal must name the setup command; got {err!r}".format(
-            s=state, err=res.stderr))
-
-
-@pytest.mark.parametrize("state,message,pgcode", [
-    ("ok", None, None),
-    ("denied", "any text at all", "28P01"),
-    ("unreachable", "could not connect to server: Connection refused", None),
-    ("unknown", "wholly unrecognisable failure text", None),
-])
-def test_preflight_never_prints_the_credential_value(tmp_path, state, message, pgcode):
-    """A verdict is not worth leaking a secret for.
-
-    Both credential sources carry a distinctive sentinel; neither may appear on
-    stdout or stderr in ANY of the four states.
+    Both credential sources carry a distinctive sentinel; neither may appear on stdout or
+    stderr in ANY of the four states.
     """
     if message is None:
         pkg = _fake_odoo_ok(tmp_path)
@@ -539,14 +475,16 @@ def test_preflight_never_prints_the_credential_value(tmp_path, state, message, p
     res = _preflight(pkg, tmp_path, "--db-host", "h", "--db-user", "u",
                      env_extra={"ODOO_PG_PASSWORD": SENTINEL},
                      pgpass_lines=["h:*:*:u:" + SENTINEL])
-    # The subcommand must have RUN: a usage error leaks nothing, so this guard
-    # would otherwise pass on a preflight that does not exist.
-    assert res.returncode in (EXIT_OK, EXIT_UNKNOWN, EXIT_AUTH_DENIED, EXIT_UNREACHABLE), (
-        "[{s}] preflight must return a contract code, not a usage error; got {rc}, "
-        "stderr={err!r}".format(s=state, rc=res.returncode, err=res.stderr))
-    assert _keys(res.stdout).get("DB_AUTH") == state, res.stdout
+    # The subcommand must have RUN to its verdict: a usage error leaks nothing.
+    assert res.returncode == expected_rc, (
+        "[{s}] got {rc}, stderr={err!r}".format(s=state, rc=res.returncode, err=res.stderr))
+    assert parse_kv_stripped(res.stdout).get("DB_AUTH") == state, res.stdout
     assert SENTINEL not in res.stdout, "[{s}] stdout leaked the credential".format(s=state)
     assert SENTINEL not in res.stderr, "[{s}] stderr leaked the credential".format(s=state)
+    if state != "ok":
+        assert "/odoo-ai-agents:odoo-setup" in res.stderr, (
+            "[{s}] the refusal must name the setup command; got {err!r}".format(
+                s=state, err=res.stderr))
 
 
 # --------------------------------------------------------------------------- #
@@ -584,7 +522,7 @@ def _step55_env(tmp_path, *, preflight_rc, record_argv=None, record_env=None,
                 [ {sleep} -gt 0 ] && sleep {sleep}
                 echo "DB_AUTH=probe"
                 if [ {rc} -ne 0 ]; then
-                    echo "odoo_db: BLOCKED - run /odoo-ai-agents:odoo-setup" >&2
+                    echo "{refusal}" >&2
                 fi
                 exit {rc}
             fi
@@ -602,7 +540,7 @@ def _step55_env(tmp_path, *, preflight_rc, record_argv=None, record_env=None,
         esac
         exit 0
         """).format(rc=preflight_rc, argv=argv_log, envlog=env_log,
-                    sleep=preflight_sleep_s), encoding="utf-8")
+                    sleep=preflight_sleep_s, refusal=STUB_REFUSAL), encoding="utf-8")
     py.chmod(0o755)
 
     env = dict(os.environ)
@@ -647,7 +585,7 @@ def test_build_verbs_refuse_before_opening_a_log_or_launching_odoo_bin(tmp_path,
     assert "STATUS=error" in res.stdout, (
         "[{v}] the machine-readable failure line must still be emitted; got "
         "{out!r}".format(v=verb, out=res.stdout))
-    assert "/odoo-ai-agents:odoo-setup" in res.stderr, (
+    assert STUB_REFUSAL in res.stderr.splitlines(), (
         "[{v}] the primitive's refusal must be FORWARDED verbatim, not re-worded; "
         "got {err!r}".format(v=verb, err=res.stderr))
 
@@ -761,7 +699,7 @@ def _step50_env(tmp_path, *, preflight_rc, pg_isready_rc=0):
             if [ "$2" = "preflight" ]; then
                 echo "DB_AUTH=probe"
                 if [ {rc} -ne 0 ]; then
-                    echo "odoo_db: BLOCKED - run /odoo-ai-agents:odoo-setup" >&2
+                    echo "{refusal}" >&2
                 fi
                 exit {rc}
             fi
@@ -779,7 +717,7 @@ def _step50_env(tmp_path, *, preflight_rc, pg_isready_rc=0):
             while : ; do sleep 1; done ;;
         esac
         exit 0
-        """).format(rc=preflight_rc, launched=launch_log, conf=conf_log),
+        """).format(rc=preflight_rc, launched=launch_log, conf=conf_log, refusal=STUB_REFUSAL),
         encoding="utf-8")
     py.chmod(0o755)
 
@@ -836,8 +774,8 @@ def test_spinup_refuses_when_only_pg_isready_would_have_said_yes(tmp_path):
     assert not launch_log.exists(), (
         "no server may be launched on a refusal; got {log!r}".format(
             log=launch_log.read_text(encoding="utf-8") if launch_log.exists() else ""))
-    assert "/odoo-ai-agents:odoo-setup" in (res.stdout + res.stderr), (
-        "the refusal must name the setup command; stdout={out!r} stderr={err!r}".format(
+    assert STUB_REFUSAL in (res.stdout + res.stderr).splitlines(), (
+        "the primitive's refusal must be forwarded verbatim; stdout={out!r} stderr={err!r}".format(
             out=res.stdout, err=res.stderr))
 
 
@@ -882,14 +820,6 @@ _PREFLIGHT_CALLERS = (
     "05-prereq-check.sh",
 )
 
-# The sentences that MAKE UP the owned verdict block. Asserted present in
-# odoo_db.py, so this guard cannot pass by watching for text nobody writes.
-_OWNED_VERDICT_SENTENCES = (
-    r"cannot authenticate to PostgreSQL as",
-    r"Every odoo-bin run opens this connection",
-    r"NOTHING was created and NOTHING was dropped",
-)
-
 # What no CALLER may compose: the owned sentences PLUS the paraphrases a second
 # copy actually shows up as. An alternation, not one exact string - a guard bound
 # to a single phrasing goes green against every rewording, and a rewording is
@@ -898,32 +828,47 @@ _OWNED_VERDICT_SENTENCES = (
 # <label>") is deliberately NOT matched: it names which instance is affected and
 # points at the fix, and it is the only thing a per-instance loop can print without
 # repeating the whole block once per instance.
-_FORBIDDEN_IN_CALLERS = _OWNED_VERDICT_SENTENCES + (
+_FORBIDDEN_IN_CALLERS = (
+    r"cannot authenticate to PostgreSQL as",
+    r"Every odoo-bin run opens this connection",
+    r"NOTHING was created and NOTHING was dropped",
     r"still cannot authenticate",
     r"refused Odoo's credentials",
     r"authentication (?:has )?failed for role",
 )
 
 
-def test_only_the_primitive_composes_the_refusal_text():
+def test_only_the_primitive_composes_the_refusal_text(tmp_path):
     """One message, one place: every caller forwards the primitive's bytes.
 
     A second copy of a verdict is how a setup step came to contradict the command
     that runs next, so the shell callers must forward stderr rather than re-word
-    the diagnosis.
+    the diagnosis. No line the primitive really prints for a refusal, and no
+    paraphrase of its verdict, may appear in a caller.
     """
-    owner = ODOO_DB_PY.read_text(encoding="utf-8")
-    assert owner.count("DB_AUTH=denied") >= 1, (
-        "odoo_db.py must own the denied refusal block")
-    for pattern in _OWNED_VERDICT_SENTENCES:
-        assert re.search(pattern, owner, re.IGNORECASE), (
-            "odoo_db.py no longer carries {p!r} - either the owned text moved or this "
-            "guard is now watching for a sentence nobody writes".format(p=pattern))
+    printed = set()
+    for state, message, pgcode in (
+            ("denied", "any text at all", "28P01"),
+            ("unreachable", "could not connect to server: Connection refused", None),
+            ("unknown", "wholly unrecognisable failure text", None)):
+        host = tmp_path / state
+        host.mkdir()
+        res = _preflight(_fake_odoo_raising(host, message=message, pgcode=pgcode), host,
+                         "--db-host", "h", "--db-user", "u",
+                         env_extra={"ODOO_PG_PASSWORD": SENTINEL})
+        printed.update(" ".join(line.split()) for line in res.stderr.splitlines())
+    # A shorter fragment is a wrapped tail of ordinary words any step may print.
+    owned = {line for line in printed if len(line.split()) >= 8}
+    assert len(owned) >= 6, "the primitive printed no refusal block: {o!r}".format(o=owned)
+
     steps = PLUGIN / "scripts" / "setup-steps"
     for name in _PREFLIGHT_CALLERS:
         path = steps / name
         assert path.is_file(), "missing preflight caller: {p}".format(p=path)
         text = path.read_text(encoding="utf-8")
+        flat = " ".join(text.split())
+        copied = sorted(line for line in owned if line in flat)
+        assert not copied, "{p} copies the primitive's refusal: {c!r}".format(p=name, c=copied)
         for pattern in _FORBIDDEN_IN_CALLERS:
             assert not re.search(pattern, text, re.IGNORECASE), (
                 "{p} restates the owned verdict ({q!r}) instead of forwarding the "
@@ -999,53 +944,29 @@ def _step05_tcp_only_env(tmp_path, *, preflight_rc):
 
 
 @requires_bash
-def test_a_cluster_that_refused_our_credentials_is_reported_as_reachable(tmp_path):
-    """One question, one answer - and the remedy belongs to the line that owns it."""
-    env = _step05_tcp_only_env(tmp_path, preflight_rc=EXIT_AUTH_DENIED)
-    res = subprocess.run(["bash", str(STEP05), "apply"],
-                         capture_output=True, text=True, env=env, timeout=120)
-    out = res.stdout
-    assert "PostgreSQL reachable" in out, (
-        "a cluster that answered and refused us is REACHABLE; got {out!r}".format(out=out))
-    assert "NOT reachable" not in out, (
-        "the checklist contradicted itself: the same cluster cannot be unreachable "
-        "AND have refused our credentials; got {out!r}".format(out=out))
-    assert "start PostgreSQL" not in out, (
-        "this reader's cluster is running, so the remedy must not be to start it; "
-        "got {out!r}".format(out=out))
-    assert "authenticate" in out, (
-        "the credential fact must still be reported by the line that owns it; got "
-        "{out!r}".format(out=out))
+@pytest.mark.parametrize("rc,mark", [
+    (EXIT_AUTH_DENIED, "ok"),
+    (EXIT_UNREACHABLE, "--"),
+    (EXIT_UNKNOWN, "??"),
+    (EXIT_NO_VENV, "??"),
+], ids=["refused-our-credentials", "never-answered", "undeterminable", "no-interpreter-route"])
+def test_the_checklist_reports_a_cluster_down_only_when_it_never_answered(tmp_path, rc, mark):
+    """One question, one answer - and the remedy belongs to the line that owns it.
 
-
-@requires_bash
-def test_a_cluster_that_never_answered_is_still_reported_as_unreachable(tmp_path):
-    """The other side of the same rung: only a PROVEN 9 may report a down cluster,
-    and that reader IS the one who should be told to start it."""
-    env = _step05_tcp_only_env(tmp_path, preflight_rc=EXIT_UNREACHABLE)
-    res = subprocess.run(["bash", str(STEP05), "apply"],
-                         capture_output=True, text=True, env=env, timeout=120)
-    out = res.stdout
-    assert "NOT reachable" in out, (
-        "a cluster that did not answer must be reported as down; got {out!r}".format(
-            out=out))
-    assert "start PostgreSQL" in out, (
-        "and that is the one reader who must be told to start it; got {out!r}".format(
-            out=out))
-
-
-@requires_bash
-@pytest.mark.parametrize("rc", [EXIT_UNKNOWN, EXIT_NO_VENV])
-def test_an_unanswerable_probe_is_reported_as_no_verdict_not_as_a_down_cluster(
-        tmp_path, rc):
-    """`unknown` and "this venv cannot import odoo" are not cluster facts. Reported
-    as a down cluster they send a reader to restart something that may be fine, and
-    they would also BLOCK `check` - which only a proven negative may do."""
+    A cluster that answered and refused us is REACHABLE; only a PROVEN 9 may report a down
+    cluster, and that reader is the one told to start it. `unknown` and "this venv cannot
+    import odoo" are not cluster facts: reported as a down cluster they send a reader to
+    restart something that may be fine, and would also BLOCK `check`.
+    """
     env = _step05_tcp_only_env(tmp_path, preflight_rc=rc)
     res = subprocess.run(["bash", str(STEP05), "apply"],
                          capture_output=True, text=True, env=env, timeout=120)
     out = res.stdout
-    assert "no way to probe yet" in out, (
-        "[exit {rc}] must be reported as no verdict; got {out!r}".format(rc=rc, out=out))
-    assert "NOT reachable" not in out, (
-        "[exit {rc}] says nothing about the cluster; got {out!r}".format(rc=rc, out=out))
+    marks = re.findall(r"^\s*\[ ?(ok|--|\?\?) ?\] PostgreSQL\b", out, re.M)
+    assert marks == [mark], "the reachability line for exit {rc}; got {out!r}".format(rc=rc, out=out)
+    assert ("systemctl start postgresql" in out) is (rc == EXIT_UNREACHABLE), (
+        "only a cluster that did not answer is to be started; got {out!r}".format(out=out))
+    if rc == EXIT_AUTH_DENIED:
+        assert "/odoo-ai-agents:odoo-setup" in out, (
+            "the credential fact must still be reported by the line that owns it; got "
+            "{out!r}".format(out=out))

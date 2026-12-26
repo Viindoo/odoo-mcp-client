@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import select
 import shutil
 import subprocess
 import sys
@@ -100,9 +101,30 @@ def _finish(proc, timeout=30):
     return proc.returncode, dict(ln.split("=", 1) for ln in out.splitlines()), err
 
 
-def _waiting(proc, seconds=1.0):
-    time.sleep(seconds)
+WINDOW_S = 0.3   # several polls of a waiter: long enough for a wrong admission to show
+
+
+def _announced_wait(proc, timeout=30):
+    """True once the waiter has looked, found memory short and said so (the one line it writes on
+    stderr); False when it ended without saying anything, i.e. it was admitted at once."""
+    ready, _, _ = select.select([proc.stderr], [], [], timeout)
+    assert ready, "the waiter neither started its wait nor ended"
+    return bool(proc.stderr.readline())
+
+
+def _waiting(proc):
+    """The waiter has refused at least one look and, several polls later, still runs."""
+    if not _announced_wait(proc):
+        return False
+    time.sleep(WINDOW_S)
     return proc.poll() is None
+
+
+def _wait_until(condition, what, timeout=30):
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, what
+        time.sleep(0.05)
 
 
 def _admitted_at_once(env, holder):
@@ -185,10 +207,12 @@ def test_launches_released_together_do_not_take_the_same_free_memory(host, holde
     env = host.env()
     procs = [_start(env, holders()) for _ in range(5)]
     try:
-        time.sleep(2)
-        admitted = [p for p in procs if p.poll() is not None]
+        waiting = [p for p in procs if _announced_wait(p)]
+        admitted = [p for p in procs if p not in waiting]
         assert len(admitted) == 2, "%d launches took room that holds two" % len(admitted)
-        assert all(p.returncode == 0 for p in admitted)
+        assert all(p.wait(timeout=30) == 0 for p in admitted)
+        time.sleep(WINDOW_S)
+        assert all(p.poll() is None for p in waiting), "the three others still wait"
     finally:
         for p in procs:
             p.kill()
@@ -287,7 +311,11 @@ def test_a_build_short_of_memory_runs_once_memory_is_back_and_job_wait_says_how_
         c.initialize()
         lease = _lease(c, world)
         job = _ok(_build(c, world, lease["token"]))
-        waiting = _wait(c, job["job_id"], 2)
+        output = Path(job["output_path"])
+        # the waiter's line, in the job's output, states the memory it found available
+        _wait_until(lambda: output.is_file() and "%d MiB" % (SHORT // MIB) in output.read_text(),
+                    "the job never began to wait for memory")
+        waiting = _wait(c, job["job_id"], 1)
         assert waiting["result"] == "timeout" and waiting["memory_waited_s"] is None, waiting
         assert not _launches(world, "--stop-after-init"), "Odoo has not started"
         host.memory(PLENTY)
@@ -364,21 +392,17 @@ def test_a_cancelled_serve_stops_waiting_and_launches_nothing(world, host):
         req = c.request_async("tools/call", {"name": "instance_serve", "arguments": {
             "lease_token": lease["token"], "cwd": str(world["work"])}})
         ledger_dir = world["home"] / "runtime"
-        time.sleep(2)
+        # the waiter creates the ledger lock at its first look: from here on the call is waiting
+        _wait_until((ledger_dir / "memory-admissions.json.lock").exists, "the call never began to wait")
+        time.sleep(WINDOW_S)
         assert not _listeners(world), "short of memory: nothing launched yet"
         c.notify("notifications/cancelled", {"requestId": req})
-        deadline = time.monotonic() + 15
-        while _waiters(str(host.path)) and time.monotonic() < deadline:
-            time.sleep(0.2)
-        assert not _waiters(str(host.path)), "the cancelled call's wait has ended"
+        _wait_until(lambda: not _waiters(str(host.path)), "the cancelled call's wait has ended", 15)
         host.memory(PLENTY)
         time.sleep(1)
         assert not _listeners(world), "memory is back and still nothing is launched"
         # The signal goes when the cancelled call has unwound, which a loaded host delays.
-        deadline = time.monotonic() + 15
-        while list(ledger_dir.glob("cancelled-*")) and time.monotonic() < deadline:
-            time.sleep(0.2)
-        assert not list(ledger_dir.glob("cancelled-*")), "the cancel signal is removed"
+        _wait_until(lambda: not list(ledger_dir.glob("cancelled-*")), "the cancel signal is removed", 15)
         assert _ok(c.call("lease_list", {})), "the server answers after the cancel"
 
 

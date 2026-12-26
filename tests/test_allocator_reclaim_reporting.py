@@ -64,12 +64,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # The interlocked harness (and the two sentinels its interlock 2 permits) plus
 # the allocator loader - reused, never re-implemented. See this module's
 # docstring.
-from test_allocator_signal_ownership import (  # noqa: E402
-    DEAD_PID,
-    FOREIGN_HOST,
-    Harness,
-    _import_allocator,
-)
+from test_allocator_signal_ownership import DEAD_PID, FOREIGN_HOST, _import_allocator, harness  # noqa: E402,F401
 
 # The instance catalog + subprocess env every other allocator test already uses.
 from test_allocator import INSTANCES_TOML, _env, _run  # noqa: E402
@@ -87,15 +82,6 @@ _REASON_CONSTANTS = ("CONDEMN_PID_DEAD", "CONDEMN_PID_RECYCLED", "CONDEMN_TTL_UN
 # acquire's stdout is a shell protocol: shlex-quoted NAME=value lines, plus `#`
 # comments. Anything else in that stream is executed by an eval-ing caller.
 _PROTOCOL_LINE_RE = re.compile(r"^(?:#.*|[A-Z_][A-Z0-9_]*=.*)$")
-
-
-@pytest.fixture
-def harness(tmp_path):
-    h = Harness(tmp_path)
-    try:
-        yield h
-    finally:
-        h.reap()
 
 
 @pytest.fixture

@@ -35,6 +35,8 @@ import pytest
 
 from conftest import block_feedback_record, brief_record, handback_records, model_context, resume_record
 
+from test_job_wait_hook import _assistant  # noqa: E402,F401
+
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_ROOT = ROOT / "plugins" / "odoo-ai-agents"
 HOOKS = PLUGIN_ROOT / "hooks"
@@ -59,10 +61,6 @@ CHILD = "a1child00000001"
 # --------------------------------------------------------------------------- #
 # Transcript builders - the record shapes the harness writes
 # --------------------------------------------------------------------------- #
-def _assistant(*blocks) -> str:
-    return json.dumps({"type": "assistant", "message": {"role": "assistant", "content": list(blocks)}})
-
-
 def _text(s: str) -> str:
     return _assistant({"type": "text", "text": s})
 

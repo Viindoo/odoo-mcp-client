@@ -384,10 +384,18 @@ def test_a_false_claim_in_a_summary_list_is_blocked(tmp_path, report):
     pytest.param("grounded: OSM - verified via model_inspect", id="osm-upper-case"),
     pytest.param("grounded: osm, checked earlier", id="osm-with-punctuation"),
     pytest.param("grounded: OSM unavailable - ungrounded", id="value-first-word-is-osm"),
+    pytest.param("grounded: osm+local-source", id="plus-joined"),
+    pytest.param("grounded: osm/local-source", id="slash-joined"),
+    pytest.param("grounded: (osm)", id="parenthesised"),
+    pytest.param("grounded: [osm]", id="bracketed"),
+    pytest.param("grounded: osm=3 disk=2", id="tally-osm-beside-bad-key"),
+    pytest.param("grounded: hybrid=2 standalone=1", id="tally-hybrid-beside-bad-key"),
 ])
 def test_each_claim_value_without_an_osm_call_is_blocked(tmp_path, label):
     """The value is the first word - `osm` here claims OSM whatever follows; the honest form puts
-    its value first (`grounded: ungrounded - OSM unavailable`)."""
+    its value first (`grounded: ungrounded - OSM unavailable`). The value word is split at
+    punctuation, and a positive osm or hybrid count claims OSM even beside a key outside the set -
+    so a claim cannot pass as merely malformed."""
     _, out = _run(tmp_path, [brief_record()], last_message="Checked the module.\n" + label)
     assert out is not None and out.get("decision") == "block", out
 
@@ -422,18 +430,3 @@ def test_a_malformed_label_claims_nothing_and_earns_a_note(tmp_path, label):
     subagent still gets a note."""
     _, out = _run(tmp_path, [brief_record()], last_message="Checked the module.\n" + label)
     assert out is not None and out.get("decision") != "block" and _note_text(out), out
-
-
-@pytest.mark.parametrize("label", [
-    pytest.param("grounded: osm+local-source", id="plus-joined"),
-    pytest.param("grounded: osm/local-source", id="slash-joined"),
-    pytest.param("grounded: (osm)", id="parenthesised"),
-    pytest.param("grounded: [osm]", id="bracketed"),
-    pytest.param("grounded: osm=3 disk=2", id="tally-osm-beside-bad-key"),
-    pytest.param("grounded: hybrid=2 standalone=1", id="tally-hybrid-beside-bad-key"),
-])
-def test_punctuation_or_a_bad_tally_key_does_not_hide_a_claim(tmp_path, label):
-    """The value word is split at punctuation, and a positive osm or hybrid count claims OSM even
-    beside a key outside the set - so a claim cannot pass as merely malformed."""
-    _, out = _run(tmp_path, [brief_record()], last_message="Checked the module.\n" + label)
-    assert out is not None and out.get("decision") == "block", out

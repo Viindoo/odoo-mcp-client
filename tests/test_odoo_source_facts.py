@@ -18,7 +18,6 @@ Two layers:
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import subprocess
@@ -27,15 +26,14 @@ from pathlib import Path
 
 import pytest
 
+from conftest import load_module, parse_kv
+
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "plugins" / "odoo-ai-agents" / "scripts" / "lib" / "odoo_source_facts.py"
 
 
 def _load():
-    spec = importlib.util.spec_from_file_location("odoo_source_facts_under_test", SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_module("odoo_source_facts_under_test", SCRIPT)
 
 
 facts = _load()
@@ -54,10 +52,6 @@ def _cli(*args, stdin: str | None = None):
         [sys.executable, str(SCRIPT), *args],
         input=stdin, capture_output=True, text=True, timeout=60,
     )
-
-
-def _kv(stdout: str) -> dict:
-    return dict(line.split("=", 1) for line in stdout.splitlines() if "=" in line)
 
 
 # ---------------------------------------------------------------- core --load default
@@ -196,7 +190,7 @@ def test_cli_locate_launcher(tmp_path):
     server = _launcher(tmp_path / "c" / "openerp-server")
     (tmp_path / "c" / "addons").mkdir()
     r = _cli("locate-launcher", str(tmp_path / "c" / "addons"))
-    assert r.returncode == 0 and _kv(r.stdout) == {"ODOO_LAUNCHER": str(server),
+    assert r.returncode == 0 and parse_kv(r.stdout) == {"ODOO_LAUNCHER": str(server),
                                                    "ODOO_ROOT": str(tmp_path / "c")}
     assert _cli("locate-launcher", str(tmp_path / "nothing")).returncode == 3
 
@@ -246,12 +240,12 @@ def test_cli_python_suggest_and_locate_root(tmp_path):
     _write(tmp_path / "c" / "odoo" / "release.py", "MIN_PY_VERSION = (3, 13)\nMAX_PY_VERSION = (3, 15)\n")
     (tmp_path / "c" / "addons").mkdir()
     r = _cli("python-suggest", "99.0", str(tmp_path / "c"))
-    assert r.returncode == 0 and _kv(r.stdout) == {
+    assert r.returncode == 0 and parse_kv(r.stdout) == {
         "PY_RECOMMENDED": "3.13", "PY_MIN": "3.13", "PY_MAX": "3.15", "PY_SOURCE": "release.py",
         "PY_PYTHON2": "0"}
     assert _cli("python-suggest", "99.0").returncode == 3
     r = _cli("locate-root", "--odoo-root", str(tmp_path / "x"), str(tmp_path / "c" / "addons"))
-    assert r.returncode == 0 and _kv(r.stdout) == {"ODOO_ROOT": str(tmp_path / "c")}
+    assert r.returncode == 0 and parse_kv(r.stdout) == {"ODOO_ROOT": str(tmp_path / "c")}
     assert _cli("locate-root", str(tmp_path)).returncode == 3
 
 
@@ -373,10 +367,10 @@ def test_cli_core_load_and_python_match_the_api(tmp_path):
            'group.add_option("--load", dest="server_wide_modules", my_default=\'base,web\')\n')
     _write(tmp_path / "setup.py", "setup(python_requires='>=3.6')\n")
     r = _cli("core-load", str(tmp_path))
-    assert r.returncode == 0 and _kv(r.stdout) == {"CORE_SERVER_WIDE_MODULES": "base,web"}
+    assert r.returncode == 0 and parse_kv(r.stdout) == {"CORE_SERVER_WIDE_MODULES": "base,web"}
     r = _cli("python", str(tmp_path))
     assert r.returncode == 0
-    assert _kv(r.stdout) == {"PY_MIN": "3.6", "PY_MAX": "", "PY_SOURCE": "setup.py"}
+    assert parse_kv(r.stdout) == {"PY_MIN": "3.6", "PY_MAX": "", "PY_SOURCE": "setup.py"}
 
 
 def test_cli_unreadable_checkout_exits_3_without_a_fact(tmp_path):
@@ -388,12 +382,12 @@ def test_cli_unreadable_checkout_exits_3_without_a_fact(tmp_path):
 def test_cli_self_declared_and_warnings(tmp_path):
     _addon(tmp_path, "mod_a", {"__init__.py": COMMA_FORM.format(m="mod_a")})
     r = _cli("self-declared", str(tmp_path))
-    assert r.returncode == 0 and _kv(r.stdout) == {"SELF_DECLARED_SERVER_WIDE": "mod_a"}
+    assert r.returncode == 0 and parse_kv(r.stdout) == {"SELF_DECLARED_SERVER_WIDE": "mod_a"}
     log = _write(tmp_path / "run.log", REAL_WARNING_LINES)
     r = _cli("warnings", str(log))
-    assert r.returncode == 0 and _kv(r.stdout) == {"SERVER_WIDE_WARNINGS": "to_base,viin_brand"}
+    assert r.returncode == 0 and parse_kv(r.stdout) == {"SERVER_WIDE_WARNINGS": "to_base,viin_brand"}
     r = _cli("warnings", stdin=REAL_WARNING_LINES)
-    assert _kv(r.stdout) == {"SERVER_WIDE_WARNINGS": "to_base,viin_brand"}
+    assert parse_kv(r.stdout) == {"SERVER_WIDE_WARNINGS": "to_base,viin_brand"}
 
 
 @pytest.mark.parametrize("args", [[], ["bogus"], ["core-load"], ["python", "a", "b"], ["self-declared"]])
@@ -627,12 +621,12 @@ def test_cli_option_facts_prints_every_fact_and_exits_3_when_unreadable(tmp_path
     new = _config(tmp_path / "new", "odoo", OPTS_MODERN)
     r = _cli("cli-facts", str(new))
     assert r.returncode == 0, r.stderr
-    assert _kv(r.stdout) == {"CORE_PACKAGE": "odoo", "DEMO_OPT_IN": "1", "WITHOUT_DEMO": "1",
+    assert parse_kv(r.stdout) == {"CORE_PACKAGE": "odoo", "DEMO_OPT_IN": "1", "WITHOUT_DEMO": "1",
                              "HTTP_PORT_KEY": "http_port", "SECOND_PORT_KEY": "gevent_port",
                              "DEV_SHAPE": "value", "HTTP_INTERFACE_KEY": "", "HTTP_INTERFACE_PIN": "",
                              "NO_DATABASE_LIST_KEY": ""}
     old = _config(tmp_path / "old", "openerp", OPTS_LEGACY)
-    assert _kv(_cli("cli-facts", str(old)).stdout) == {
+    assert parse_kv(_cli("cli-facts", str(old)).stdout) == {
         "CORE_PACKAGE": "openerp", "DEMO_OPT_IN": "0", "WITHOUT_DEMO": "1",
         "HTTP_PORT_KEY": "xmlrpc_port", "SECOND_PORT_KEY": "longpolling_port",
         "DEV_SHAPE": "none", "HTTP_INTERFACE_KEY": "", "HTTP_INTERFACE_PIN": "",
@@ -654,7 +648,7 @@ def test_cli_option_facts_prints_every_fact_and_exits_3_when_unreadable(tmp_path
 def test_the_option_that_turns_the_database_manager_off_is_read_from_the_checkout(tmp_path, line, key):
     root = _config(tmp_path, "odoo", "class C:\n    def __init__(self):\n        %s\n" % line)
     assert facts.no_database_list_key(root) == key
-    assert _kv(_cli("cli-facts", str(root)).stdout)["NO_DATABASE_LIST_KEY"] == (key or "")
+    assert parse_kv(_cli("cli-facts", str(root)).stdout)["NO_DATABASE_LIST_KEY"] == (key or "")
     assert facts.no_database_list_key(tmp_path / "absent") is None
 
 
@@ -694,7 +688,7 @@ def test_cli_facts_prints_the_interface_pin(tmp_path):
     root = _iface(tmp_path, 'group.add_option("--http-interface", dest="http_interface", '
                             'my_default=\'0.0.0.0\')\n        '
                             'group.add_option("--http-port", dest="http_port", type="int")')
-    out = _kv(_cli("cli-facts", str(root)).stdout)
+    out = parse_kv(_cli("cli-facts", str(root)).stdout)
     assert out["HTTP_INTERFACE_KEY"] == "http_interface" and out["HTTP_INTERFACE_PIN"] == "127.0.0.1"
 
 
@@ -859,12 +853,12 @@ def test_no_export_command_line_at_all_is_none_never_a_guess(tmp_path):
 
 def test_cli_i18n_facts_prints_the_form_and_its_spellings_and_exits_3_when_unknown(tmp_path):
     old = _config(tmp_path / "old", "openerp", SERVER_OPTS)
-    assert _kv(_cli("i18n-facts", str(old)).stdout) == {
+    assert parse_kv(_cli("i18n-facts", str(old)).stdout) == {
         "I18N_FORM": "server", "I18N_EXPORT_FLAG": "--i18n-export", "I18N_MODULES_FLAG": "--modules",
         "I18N_LANGUAGE_FLAG": "--language"}
     new = _config(tmp_path / "new", "odoo", "# no server export\n")
     _write(new / "odoo" / "cli" / "i18n.py", I18N_CLI)
-    assert _kv(_cli("i18n-facts", str(new)).stdout) == {
+    assert parse_kv(_cli("i18n-facts", str(new)).stdout) == {
         "I18N_FORM": "subcommand", "I18N_COMMAND": "i18n", "I18N_SUBCOMMAND": "export",
         "I18N_CONFIG_FLAG": "--config", "I18N_DATABASE_FLAG": "--database",
         "I18N_OUTPUT_FLAG": "--output", "I18N_LANGUAGES_FLAG": "--languages"}
@@ -1088,7 +1082,7 @@ def test_a_module_manifest_is_read_as_a_literal_and_never_executed(tmp_path):
 def test_cli_dark_bundle_prints_the_bundle_and_exits_3_when_there_is_none(tmp_path):
     root = _web_manifest(tmp_path / "with", {"web.assets_web_dark": DARK_ENTRIES})
     r = _cli("dark-bundle", str(root))
-    assert r.returncode == 0 and _kv(r.stdout) == {"DARK_ASSET_BUNDLE": "web.assets_web_dark"}
+    assert r.returncode == 0 and parse_kv(r.stdout) == {"DARK_ASSET_BUNDLE": "web.assets_web_dark"}
     root = _web_manifest(tmp_path / "without", {"web.assets_backend": ["web/static/src/**/*"]})
     r = _cli("dark-bundle", str(root))
     assert r.returncode == 3 and r.stdout == "" and "no dark asset bundle" in r.stderr

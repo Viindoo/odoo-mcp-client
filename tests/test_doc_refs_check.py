@@ -154,14 +154,6 @@ def _only(proc, rule):
     "http://127.0.0.1:8069/web/content/2", "https://localhost/a.png", "https://127.0.0.2/a.png",
     "https://0.0.0.0/a.png", "https://[::1]/a.png", "https://192.168.1.5/a.png",
     "https://intranet/a.png",
-])
-def test_an_image_neither_a_module_path_nor_a_public_https_url_is_flagged(module, ref):
-    _flags(_rst(module, f".. image:: {ref}\n"), "IMG_NOT_RELATIVE")
-    _flags(_html(module, f'<img src="./assets/form.png"/><img src="{ref}"/>\n'),
-           "IMG_NOT_RELATIVE")
-
-
-@pytest.mark.parametrize("ref", [
     # a reserved or private-use name, equal to it or under it
     "https://shop.localhost/a.png", "https://odoo.local/a.png", "https://erp.internal/a.png",
     "https://nas.lan/a.png", "https://router.home.arpa/a.png", "https://docs.test/a.png",
@@ -172,7 +164,7 @@ def test_an_image_neither_a_module_path_nor_a_public_https_url_is_flagged(module
     "https://erp.acme.com/web/image?model=res.company&id=1&field=logo",
     "https://erp.acme.com/web/content/42", "https://erp.acme.com/web/binary/company_logo",
 ])
-def test_an_image_on_a_reserved_host_or_an_instance_route_is_not_public(module, ref):
+def test_an_image_neither_a_module_path_nor_a_public_https_url_is_flagged(module, ref):
     """A reserved name never resolves for a store reader, and an instance route points at a
     running Odoo that the reader cannot reach."""
     _flags(_rst(module, f".. image:: {ref}\n"), "IMG_NOT_RELATIVE")

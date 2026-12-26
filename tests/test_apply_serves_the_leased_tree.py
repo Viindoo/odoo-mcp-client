@@ -39,10 +39,8 @@ real script deep enough to write the conf and launch the stand-in server).
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
-import textwrap
 from pathlib import Path
 from shutil import which
 from types import SimpleNamespace
@@ -57,7 +55,7 @@ TESTS_DIR = Path(__file__).resolve().parent
 if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 
-from test_conf_lifecycle import Sandbox  # noqa: E402
+from test_conf_lifecycle import Sandbox, quick_sandbox  # noqa: E402
 
 requires_bash = pytest.mark.skipif(which("bash") is None, reason="bash not available")
 
@@ -73,7 +71,7 @@ LOAD_SET = "mod_alpha,mod_beta"
 
 @pytest.fixture
 def sandbox(tmp_path):
-    sb = Sandbox(tmp_path)
+    sb = quick_sandbox(tmp_path)
     try:
         yield sb
     finally:
@@ -223,7 +221,7 @@ def leased_run(tmp_path_factory):
     hand-spaced `--load` list. ST1 (the lease's tree wins), ST2 (the load set reaches the
     conf, normalized) and ST3 (the served tree is reported) all read what this one run left."""
     tmp = tmp_path_factory.mktemp("leased_run")
-    sb = Sandbox(tmp)
+    sb = quick_sandbox(tmp)
     try:
         worktree = tmp / "worktree-checkout" / "addons"
         worktree.mkdir(parents=True)
@@ -238,7 +236,7 @@ def leased_run(tmp_path_factory):
 @pytest.fixture(scope="module")
 def plain_run(tmp_path_factory):
     """ONE plain declared `apply`: no lease, no argument, no `--load`."""
-    sb = Sandbox(tmp_path_factory.mktemp("plain_run"))
+    sb = quick_sandbox(tmp_path_factory.mktemp("plain_run"))
     try:
         res = sb.apply()
         yield SimpleNamespace(sb=sb, res=res, out=res.stdout + res.stderr,
@@ -483,7 +481,3 @@ def test_a_lease_matching_the_catalog_row_is_not_a_conflict(sandbox):
         f"{_facts(res)!r}\n{out}"
     )
 
-
-# ---------------------------------------------------------------------------
-# Separator SSOT - the served value is canonicalized, not re-spelled
-# ---------------------------------------------------------------------------

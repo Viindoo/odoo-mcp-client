@@ -16,6 +16,8 @@ import pytest
 
 from odoo_local_mcp_harness import McpClient, hermetic_env, structured
 
+from test_odoo_local_mcp_catalog import home  # noqa: E402,F401
+
 _GIT_ENV = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null", "GIT_AUTHOR_NAME": "t",
             "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t",
             "GIT_COMMITTER_EMAIL": "t@example.invalid"}
@@ -31,13 +33,6 @@ def commit_file(repo, name, text, message="c"):
     (Path(repo) / name).write_text(text)
     git(repo, "add", name)
     git(repo, "commit", "-q", "-m", message)
-
-
-@pytest.fixture
-def home(tmp_path):
-    h = tmp_path / "home"
-    h.mkdir()
-    return h
 
 
 @pytest.fixture
@@ -161,23 +156,16 @@ def _conflicting_branches(repo):
     commit_file(repo, "a.txt", "main\n", "main")
 
 
-def test_a_merge_stopped_on_a_conflict_is_reported(server, repo):
+@pytest.mark.parametrize("operation, commands", [
+    ("merge", [("merge", "other")]),
+    ("cherry-pick", [("cherry-pick", "other")]),
+    ("rebase", [("checkout", "-q", "other"), ("rebase", "17.0")]),
+], ids=["merge", "cherry-pick", "rebase"])
+def test_an_operation_stopped_on_a_conflict_is_reported(server, repo, operation, commands):
     _conflicting_branches(repo)
-    git(repo, "merge", "other", check=False)
-    assert facts(server, repo)["operation_in_progress"] == "merge"
-
-
-def test_a_rebase_stopped_on_a_conflict_is_reported(server, repo):
-    _conflicting_branches(repo)
-    git(repo, "checkout", "-q", "other")
-    git(repo, "rebase", "17.0", check=False)
-    assert facts(server, repo)["operation_in_progress"] == "rebase"
-
-
-def test_a_cherry_pick_stopped_on_a_conflict_is_reported(server, repo):
-    _conflicting_branches(repo)
-    git(repo, "cherry-pick", "other", check=False)
-    assert facts(server, repo)["operation_in_progress"] == "cherry-pick"
+    for command in commands:
+        git(repo, *command, check=False)
+    assert facts(server, repo)["operation_in_progress"] == operation
 
 
 def test_the_operation_is_per_worktree(server, repo, tmp_path):

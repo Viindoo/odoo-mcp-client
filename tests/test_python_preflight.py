@@ -28,6 +28,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import real_python3
+
 ROOT = Path(__file__).resolve().parent.parent
 STEPS = ROOT / "plugins" / "odoo-ai-agents" / "scripts" / "setup-steps"
 LIB = ROOT / "plugins" / "odoo-ai-agents" / "scripts" / "lib" / "require_python.sh"
@@ -164,11 +166,8 @@ def test_the_capability_floor_is_the_callers_to_choose(tmp_path):
 
 @requires_bash
 def test_a_working_interpreter_is_not_refused(tmp_path):
-    """Red-before-green's other half: the preflight must be invisible on a healthy host."""
-    real = shutil.which("python3")
-    if real is None:
-        pytest.skip("no python3 on PATH to prove the healthy path with")
-    res = _run("48-db-local-auth.sh", "describe", tmp_path=tmp_path, python3=real)
-    assert res.returncode == 0
-    out = res.stdout + res.stderr
-    assert "needs a working python3" not in out, f"healthy host was refused:\n{out}"
+    """Red-before-green's other half: the preflight must be invisible on a healthy host. `check`
+    is a verb that preflights; with a catalog row that declares no venv it has nothing to report
+    and ends 0."""
+    res = _run("48-db-local-auth.sh", "check", tmp_path=tmp_path, python3=real_python3())
+    assert res.returncode == 0, res.stdout + res.stderr

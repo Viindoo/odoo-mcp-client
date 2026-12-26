@@ -30,6 +30,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import farm_path
+
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "odoo-ai-agents"
 HOOK = PLUGIN / "hooks" / "ensure-ethos-import.sh"
@@ -95,42 +97,23 @@ def _assert_exactly_one_block(text: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Basic presence
+# First run
 # ---------------------------------------------------------------------------
 
 
-def test_hook_file_present():
-    assert HOOK.is_file(), f"missing hook: {HOOK}"
-
-
-def test_block_added_on_first_run(tmp_path):
+@pytest.mark.parametrize("seed", ["", None], ids=["empty-claude-md", "no-claude-md"])
+def test_the_first_run_writes_one_block_that_imports_the_ethos_file_by_absolute_path(tmp_path, seed):
     hook = _make_temp_plugin(tmp_path)
     cfg = tmp_path / "cfg"
     cfg.mkdir()
-    (cfg / "CLAUDE.md").write_text("", encoding="utf-8")
+    if seed is not None:
+        (cfg / "CLAUDE.md").write_text(seed, encoding="utf-8")
 
     r = _run(hook, cfg)
     assert r.returncode == 0, f"hook must exit 0; stderr={r.stderr}"
     text = _read_md(cfg)
-    assert _BEGIN in text, "BEGIN sentinel missing"
-    assert _END in text, "END sentinel missing"
-    assert re.search(r"^@/.*/ODOO-AI-ETHOS\.md$", text, re.MULTILINE), \
-        "import line not found or not absolute"
-    # Exactly one block (A6 strengthening).
-    assert text.count(_BEGIN) == 1, "expected exactly one BEGIN block on first run"
-
-
-def test_creates_claude_md_when_missing(tmp_path):
-    hook = _make_temp_plugin(tmp_path)
-    cfg = tmp_path / "cfg"
-    cfg.mkdir()
-    # No CLAUDE.md at all.
-    assert not (cfg / "CLAUDE.md").exists()
-
-    r = _run(hook, cfg)
-    assert r.returncode == 0, f"hook must exit 0; stderr={r.stderr}"
-    assert (cfg / "CLAUDE.md").exists(), "CLAUDE.md not created"
-    assert _BEGIN in _read_md(cfg)
+    _assert_exactly_one_block(text)
+    assert text == _block(hook)
 
 
 # ---------------------------------------------------------------------------
@@ -152,133 +135,56 @@ def test_idempotent_second_run_leaves_file_unchanged(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Self-heal: stale path
+# Self-heal: a stale or malformed block
 # ---------------------------------------------------------------------------
 
 
-def test_self_heal_stale_path(tmp_path):
+@pytest.mark.parametrize("seed,survivors", [
+    (f"{_BEGIN}\n@/old/path/somewhere/ODOO-AI-ETHOS.md\n{_END}\n", []),
+    (f"# My personal config\n{_BEGIN}\n# user wrote this thinking it was safe\n", ["# My personal config"]),
+    (f"# Pre-existing user content\n{_END}\nsome content\n{_BEGIN}\n", ["# Pre-existing user content"]),
+], ids=["stale-path", "begin-without-end", "end-before-begin"])
+def test_a_stale_or_malformed_block_is_repaired_to_one_block_once(tmp_path, seed, survivors):
     hook = _make_temp_plugin(tmp_path)
     cfg = tmp_path / "cfg"
     cfg.mkdir()
-    # Pre-seed with a block pointing to a wrong path.
-    old_path = "/old/path/somewhere/ODOO-AI-ETHOS.md"
-    seed = f"{_BEGIN}\n@{old_path}\n{_END}\n"
     (cfg / "CLAUDE.md").write_text(seed, encoding="utf-8")
 
     r = _run(hook, cfg)
     assert r.returncode == 0, f"hook must exit 0; stderr={r.stderr}"
     text = _read_md(cfg)
-
-    # Exactly one well-formed block with the correct path.
     _assert_exactly_one_block(text)
-    assert f"@{old_path}" not in text, "stale import line still present"
-    assert re.search(r"^@/.*/ODOO-AI-ETHOS\.md$", text, re.MULTILINE), \
-        "correct import line not found after self-heal"
-    # No bridge on stale-path heal (A6 strengthening).
-    assert r.stdout == "", f"stdout not empty on stale-heal run (spurious bridge?): {r.stdout!r}"
+    assert _block(hook) in text and "/old/path/" not in text
+    for line in survivors:
+        assert line in text, f"user content lost: {line}"
+    assert r.stdout == "", f"a repair is not a first add, nothing is bridged: {r.stdout!r}"
 
-    # Idempotent: second run is byte-identical.
-    after_first = _read_md(cfg)
     r2 = _run(hook, cfg)
     assert r2.returncode == 0
-    assert _read_md(cfg) == after_first, "second run after stale-heal is not byte-identical"
+    assert _read_md(cfg) == text, "the run after the repair is not byte-identical"
 
 
 # ---------------------------------------------------------------------------
-# Self-heal: corruption cases (B1 / A5)
+# Opt-out (dedicated var ODOO_AI_NO_ETHOS_IMPORT)
 # ---------------------------------------------------------------------------
 
 
-def test_self_heal_begin_only_no_end(tmp_path):
-    """B1(a): BEGIN present but END absent -> lone BEGIN must be sanitized.
-
-    This case triggers the MALFORMED path. User content outside the orphan
-    sentinel must survive. After repair: exactly one well-formed block.
-    Second run is byte-identical (idempotency after repair).
-    """
+@pytest.mark.parametrize("seed", [None, "# My personal config\n"], ids=["no-claude-md", "existing-claude-md"])
+def test_the_opt_out_neither_creates_nor_changes_claude_md(tmp_path, seed):
     hook = _make_temp_plugin(tmp_path)
     cfg = tmp_path / "cfg"
     cfg.mkdir()
-    user_content = "# My personal config\n"
-    # Lone BEGIN with some user content after it (simulates a partial write).
-    seed = f"{user_content}{_BEGIN}\n# user wrote this thinking it was safe\n"
-    (cfg / "CLAUDE.md").write_text(seed, encoding="utf-8")
-
-    r = _run(hook, cfg)
-    assert r.returncode == 0, f"hook must exit 0; stderr={r.stderr}"
-    text = _read_md(cfg)
-
-    # Exactly one well-formed block.
-    _assert_exactly_one_block(text)
-    # User content (the line before the orphan BEGIN) must survive.
-    assert "# My personal config" in text, "user content lost after BEGIN-only sanitize"
-
-    # Idempotent: second run is byte-identical.
-    after_first = _read_md(cfg)
-    r2 = _run(hook, cfg)
-    assert r2.returncode == 0
-    assert _read_md(cfg) == after_first, "second run after BEGIN-only repair is not byte-identical"
-
-
-def test_self_heal_inverted_sentinels(tmp_path):
-    """B1(b): END appears before BEGIN -> sanitize to exactly one well-formed block.
-
-    User content before the inverted block must survive. File must not grow
-    unboundedly on repeated runs (idempotency after repair).
-    """
-    hook = _make_temp_plugin(tmp_path)
-    cfg = tmp_path / "cfg"
-    cfg.mkdir()
-    user_line = "# Pre-existing user content"
-    # END before BEGIN (inverted state).
-    seed = f"{user_line}\n{_END}\nsome content\n{_BEGIN}\n"
-    (cfg / "CLAUDE.md").write_text(seed, encoding="utf-8")
-
-    r = _run(hook, cfg)
-    assert r.returncode == 0, f"hook must exit 0; stderr={r.stderr}"
-    text = _read_md(cfg)
-
-    # Exactly one well-formed block.
-    _assert_exactly_one_block(text)
-    # Pre-existing user content must survive.
-    assert user_line in text, "user content lost after inverted-sentinel sanitize"
-
-    # Idempotent: second run is byte-identical (no unbounded growth).
-    after_first = _read_md(cfg)
-    r2 = _run(hook, cfg)
-    assert r2.returncode == 0
-    assert _read_md(cfg) == after_first, "second run after inverted-sentinel repair is not byte-identical"
-
-
-# ---------------------------------------------------------------------------
-# Opt-out (A1: dedicated var ODOO_AI_NO_ETHOS_IMPORT)
-# ---------------------------------------------------------------------------
-
-
-def test_opt_out_missing_claude_md_stays_missing(tmp_path):
-    hook = _make_temp_plugin(tmp_path)
-    cfg = tmp_path / "cfg"
-    cfg.mkdir()
+    md = cfg / "CLAUDE.md"
+    if seed is not None:
+        md.write_text(seed, encoding="utf-8")
 
     r = _run(hook, cfg, {"ODOO_AI_NO_ETHOS_IMPORT": "1"})
     assert r.returncode == 0, f"opt-out must exit 0; stderr={r.stderr}"
-    assert not (cfg / "CLAUDE.md").exists(), "opt-out must not create CLAUDE.md"
-
-
-def test_opt_out_existing_file_byte_unchanged(tmp_path):
-    hook = _make_temp_plugin(tmp_path)
-    cfg = tmp_path / "cfg"
-    cfg.mkdir()
-    before = "# My personal config\n"
-    (cfg / "CLAUDE.md").write_text(before, encoding="utf-8")
-
-    r = _run(hook, cfg, {"ODOO_AI_NO_ETHOS_IMPORT": "1"})
-    assert r.returncode == 0, f"opt-out must exit 0; stderr={r.stderr}"
-    assert _read_md(cfg) == before, "opt-out must not modify existing CLAUDE.md"
+    assert (md.read_text(encoding="utf-8") if md.exists() else None) == seed
 
 
 def test_old_auto_perms_var_does_not_suppress_ethos(tmp_path):
-    """A1: ODOO_AI_NO_AUTO_PERMS=1 must NOT suppress ETHOS import.
+    """ODOO_AI_NO_AUTO_PERMS=1 does not suppress the ETHOS import.
 
     Opting out of browser permissions must not silently lose ETHOS loading.
     """
@@ -294,57 +200,7 @@ def test_old_auto_perms_var_does_not_suppress_ethos(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Content preservation
-# ---------------------------------------------------------------------------
-
-
-def test_preserves_pre_existing_user_content(tmp_path):
-    hook = _make_temp_plugin(tmp_path)
-    cfg = tmp_path / "cfg"
-    cfg.mkdir()
-    user_line = "# My personal config"
-    other_import = "@/some/other/import.md"
-    (cfg / "CLAUDE.md").write_text(f"{user_line}\n{other_import}\n", encoding="utf-8")
-
-    r = _run(hook, cfg)
-    assert r.returncode == 0, f"hook must exit 0; stderr={r.stderr}"
-    text = _read_md(cfg)
-    assert user_line in text, "pre-existing user line was lost"
-    assert other_import in text, "pre-existing @import was lost"
-
-
-# ---------------------------------------------------------------------------
-# Import line shape
-# ---------------------------------------------------------------------------
-
-
-def test_import_line_matches_absolute_path_regex(tmp_path):
-    hook = _make_temp_plugin(tmp_path)
-    cfg = tmp_path / "cfg"
-    cfg.mkdir()
-
-    _run(hook, cfg)
-    text = _read_md(cfg)
-    assert re.search(r"^@/.*/ODOO-AI-ETHOS\.md$", text, re.MULTILINE), \
-        "import line does not match expected pattern ^@/.*/ODOO-AI-ETHOS\\.md$"
-
-
-# ---------------------------------------------------------------------------
-# Sentinel structure
-# ---------------------------------------------------------------------------
-
-
-def test_sentinel_bounded_block_structure(tmp_path):
-    hook = _make_temp_plugin(tmp_path)
-    cfg = tmp_path / "cfg"
-    cfg.mkdir()
-
-    _run(hook, cfg)
-    _assert_exactly_one_block(_read_md(cfg))
-
-
-# ---------------------------------------------------------------------------
-# Bridge: additionalContext only on first add (A6 strengthened)
+# Bridge: additionalContext only on first add
 # ---------------------------------------------------------------------------
 
 
@@ -356,9 +212,7 @@ def test_bridge_emitted_only_on_first_add(tmp_path):
     # First run: bridge should appear on stdout (jq path) OR stderr (fallback).
     r1 = _run(hook, cfg)
     assert r1.returncode == 0
-    first_output = r1.stdout + r1.stderr
-    assert "ETHOS" in first_output or "Boil the Ocean" in first_output, \
-        "bridge not emitted on first add"
+    assert "Boil the Ocean" in r1.stdout + r1.stderr, "the ethos text is not bridged on the first add"
 
     # Second run: stdout must be empty (no re-bridge); "Boil the Ocean" not in stdout or stderr
     # (only the one-line status echo is on stderr, not the full ETHOS content).
@@ -374,25 +228,15 @@ def test_bridge_emitted_only_on_first_add(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_jq_absent_block_still_written(tmp_path):
+def test_without_jq_the_block_is_written_and_the_ethos_text_goes_to_stderr(tmp_path, path_farm):
     hook = _make_temp_plugin(tmp_path)
     cfg = tmp_path / "cfg"
     cfg.mkdir()
 
-    # Build a PATH that excludes jq but keeps standard tools.
-    safe_bins = []
-    for candidate in ["/bin", "/usr/bin", "/usr/local/bin"]:
-        if Path(candidate).is_dir():
-            safe_bins.append(candidate)
-    no_jq_path = ":".join(safe_bins)
-
-    r = _run(hook, cfg, {"PATH": no_jq_path})
+    r = _run(hook, cfg, {"PATH": farm_path(path_farm(drop=("jq",)))})
     assert r.returncode == 0, f"hook must exit 0 without jq; stderr={r.stderr}"
-    text = _read_md(cfg)
-    assert _BEGIN in text, "BEGIN sentinel missing when jq absent"
-    assert _END in text, "END sentinel missing when jq absent"
-    assert re.search(r"^@/.*/ODOO-AI-ETHOS\.md$", text, re.MULTILINE), \
-        "import line missing when jq absent"
+    assert _read_md(cfg) == _block(hook)
+    assert r.stdout == "" and "Boil the Ocean" in r.stderr
 
 
 # ---------------------------------------------------------------------------

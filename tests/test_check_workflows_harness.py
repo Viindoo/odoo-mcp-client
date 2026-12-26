@@ -11,11 +11,12 @@ Business contract being protected:
 Tests are behavior-first (ETHOS #10): each test name states the business rule,
 asserts on observable outcomes, and must fail for the right reason.
 """
-import importlib.util
 import pathlib
 import textwrap
 
 import pytest
+
+from conftest import load_module
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CHECK = ROOT / "plugins" / "odoo-ai-agents" / "generator" / "check_workflows.py"
@@ -31,10 +32,7 @@ pytestmark = pytest.mark.skipif(not HAS_YAML, reason="PyYAML not installed")
 
 def _load():
     """Load check_workflows as a module (it is not a package)."""
-    spec = importlib.util.spec_from_file_location("check_workflows_under_test", CHECK)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("check_workflows_under_test", CHECK)
 
 
 # ---------------------------------------------------------------------------

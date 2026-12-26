@@ -117,14 +117,19 @@ def test_exempt_tools_do_not_have_odoo_version_in_required(surface_tools):
     assert not failures, "exempt-tool invariant failures:\n" + "\n".join(failures)
 
 
-def test_orphan_begin_marker_raises_in_inject_markers_into_file(tmp_path):
+_BOTH_INJECTORS = pytest.mark.parametrize(
+    "inject", [inject_markers_into_file, inject_markers_into_snippet], ids=["skill-file", "snippet"])
+
+
+@_BOTH_INJECTORS
+def test_orphan_begin_marker_raises(tmp_path, inject):
     """A BEGIN without END must raise RuntimeError naming the offending file/line.
 
     This guards against the corruption mode where Case 2 (no-marker insert path)
     would silently add a second BEGIN+END pair, so the next gen run finds two
     BEGINs and replaces a window the author never intended.
     """
-    target = tmp_path / "broken_skill.md"
+    target = tmp_path / "broken.md"
     target.write_text(
         "# Foo\n"
         "\n"
@@ -138,27 +143,11 @@ def test_orphan_begin_marker_raises_in_inject_markers_into_file(tmp_path):
     )
 
     with pytest.raises(RuntimeError, match="orphan BEGIN"):
-        inject_markers_into_file(target, "new block content")
+        inject(target, "new block content")
 
 
-def test_orphan_begin_marker_raises_in_inject_markers_into_snippet(tmp_path):
-    """Same orphan-BEGIN safety in the snippet variant."""
-    target = tmp_path / "broken_snippet.md"
-    target.write_text(
-        "# Snippet\n"
-        "\n"
-        "<!-- BEGIN GENERATED TOOLS -->\n"
-        "stale snippet body with no END marker\n"
-        "\n"
-        "Trailing content.\n",
-        encoding="utf-8",
-    )
-
-    with pytest.raises(RuntimeError, match="orphan BEGIN"):
-        inject_markers_into_snippet(target, "new block content")
-
-
-def test_second_marker_pair_raises(tmp_path):
+@_BOTH_INJECTORS
+def test_second_marker_pair_raises(tmp_path, inject):
     """A second BEGIN/END pair after the first must hard-fail, not silently freeze.
 
     Regression test for the odoo-icon-design SKILL.md incident: inject_markers_into_file()
@@ -187,27 +176,7 @@ def test_second_marker_pair_raises(tmp_path):
     )
 
     with pytest.raises(RuntimeError, match="duplicate marker pair"):
-        inject_markers_into_file(target, "new block content")
-
-
-def test_second_marker_pair_raises_in_inject_markers_into_snippet(tmp_path):
-    """Same duplicate-pair guard in the snippet variant."""
-    target = tmp_path / "two_pairs_snippet.md"
-    target.write_text(
-        "# Snippet\n"
-        "\n"
-        "<!-- BEGIN GENERATED TOOLS -->\n"
-        "OLD block 1\n"
-        "<!-- END GENERATED TOOLS -->\n"
-        "\n"
-        "<!-- BEGIN GENERATED TOOLS -->\n"
-        "OLD block 2\n"
-        "<!-- END GENERATED TOOLS -->\n",
-        encoding="utf-8",
-    )
-
-    with pytest.raises(RuntimeError, match="duplicate marker pair"):
-        inject_markers_into_snippet(target, "new block content")
+        inject(target, "new block content")
 
 
 def test_paired_markers_replace_cleanly_in_inject_markers_into_file(tmp_path):

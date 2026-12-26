@@ -40,13 +40,16 @@ CPU-only: no PostgreSQL, no Odoo, no network. Hermetic: every catalog is a
 tmp_path fixture; the real ~/.odoo-ai/instances.toml is never read.
 """
 import os
-import shlex
 import subprocess
 import sys
 from pathlib import Path
 from shutil import which
 
 import pytest
+
+from conftest import parse_shell_kv
+
+from test_instances_io import _make_toml  # noqa: E402,F401
 
 ROOT = Path(__file__).resolve().parent.parent
 LIB = ROOT / "plugins" / "odoo-ai-agents" / "scripts" / "lib"
@@ -59,12 +62,6 @@ requires_bash = pytest.mark.skipif(which("bash") is None, reason="bash not avail
 # --------------------------------------------------------------------------- #
 # helpers
 # --------------------------------------------------------------------------- #
-
-def _make_toml(tmp_path: Path, content: str) -> Path:
-    p = tmp_path / "instances.toml"
-    p.write_text(content, encoding="utf-8")
-    return p
-
 
 def _entry(series, addons_path, profile=None, db_name="odoo", http_port=8069,
            python_="", db_host="localhost", db_user="odoo", db_port=None):
@@ -99,17 +96,6 @@ def _run_locate(catalog: Path, repo_path) -> subprocess.CompletedProcess:
     )
 
 
-def _parse_facts(stdout: str) -> dict:
-    out = {}
-    for line in stdout.splitlines():
-        if "=" not in line:
-            continue
-        key, _, raw = line.partition("=")
-        vals = shlex.split(raw)
-        out[key] = vals[0] if vals else ""
-    return out
-
-
 # --------------------------------------------------------------------------- #
 # instances_io.py locate
 # --------------------------------------------------------------------------- #
@@ -123,7 +109,7 @@ def test_locate_exact_match_resolves_facts(tmp_path):
     ))
     result = _run_locate(toml, repo)
     assert result.returncode == 0, result.stderr
-    facts = _parse_facts(result.stdout)
+    facts = parse_shell_kv(result.stdout)
     assert facts["INST_SERIES"] == "17.0"
     assert facts["INST_PROFILE"] == "standard_17"
     assert facts["INST_ADDONS_PATH"] == str(repo)
@@ -144,7 +130,7 @@ def test_locate_descendant_of_addons_path_matches(tmp_path):
     toml = _make_toml(tmp_path, _entry("17.0", [str(addons_root)], profile="p17"))
     result = _run_locate(toml, nested_repo)
     assert result.returncode == 0, result.stderr
-    facts = _parse_facts(result.stdout)
+    facts = parse_shell_kv(result.stdout)
     assert facts["INST_SERIES"] == "17.0"
     assert facts["INST_PROFILE"] == "p17"
 
@@ -230,7 +216,7 @@ def test_locate_longest_addons_path_wins(tmp_path):
     toml = _make_toml(tmp_path, content)
     result = _run_locate(toml, target)
     assert result.returncode == 0, result.stderr
-    facts = _parse_facts(result.stdout)
+    facts = parse_shell_kv(result.stdout)
     assert facts["INST_PROFILE"] == "inner_profile", "the longer, more specific addons_path must win"
     assert facts["INST_DB_NAME"] == "odoo_inner"
 
@@ -248,7 +234,7 @@ def test_locate_tie_breaks_to_highest_series(tmp_path):
     toml = _make_toml(tmp_path, content)
     result = _run_locate(toml, shared)
     assert result.returncode == 0, result.stderr
-    facts = _parse_facts(result.stdout)
+    facts = parse_shell_kv(result.stdout)
     assert facts["INST_SERIES"] == "18.0", "an equal-length match must tie-break to the HIGHEST series"
     assert facts["INST_PROFILE"] == "p18"
 
@@ -263,7 +249,7 @@ def test_locate_matches_second_path_in_a_multi_entry_addons_path_array(tmp_path)
     toml = _make_toml(tmp_path, _entry("17.0", [str(core), str(custom)], profile="p17"))
     result = _run_locate(toml, custom / "my_module")
     assert result.returncode == 0, result.stderr
-    facts = _parse_facts(result.stdout)
+    facts = parse_shell_kv(result.stdout)
     assert facts["INST_PROFILE"] == "p17"
     assert facts["INST_ADDONS_PATH"] == f"{core},{custom}"
 
@@ -281,7 +267,7 @@ def test_locate_splits_a_flattened_comma_joined_addons_path_via_split_addons_pat
     toml = _make_toml(tmp_path, _entry("17.0", flattened, profile="p17"))
     result = _run_locate(toml, custom / "my_module")
     assert result.returncode == 0, result.stderr
-    facts = _parse_facts(result.stdout)
+    facts = parse_shell_kv(result.stdout)
     assert facts["INST_PROFILE"] == "p17"
 
 
@@ -293,7 +279,7 @@ def test_locate_never_abbreviates_profile_name(tmp_path):
     toml = _make_toml(tmp_path, _entry("19.0", [str(repo)], profile="standard_viindoo_full_stack"))
     result = _run_locate(toml, repo)
     assert result.returncode == 0, result.stderr
-    facts = _parse_facts(result.stdout)
+    facts = parse_shell_kv(result.stdout)
     assert facts["INST_PROFILE"] == "standard_viindoo_full_stack"
 
 
@@ -397,6 +383,6 @@ def test_ladder_rung2_end_to_end_invocation(tmp_path):
     )
     result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env)
     assert result.returncode == 0, result.stderr
-    facts = _parse_facts(result.stdout)
+    facts = parse_shell_kv(result.stdout)
     assert facts["INST_SERIES"] == "19.0"
     assert facts["INST_PROFILE"] == "standard_19"

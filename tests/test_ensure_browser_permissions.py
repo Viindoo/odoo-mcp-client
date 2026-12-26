@@ -18,27 +18,16 @@ which the step script the hook delegates to also needs).
 import importlib.util
 import json
 import os
-import re
 import subprocess
 from pathlib import Path
 
 import pytest
 
+from test_auto_approve_browser import _normalize, _plugin_name  # noqa: E402,F401
+
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "odoo-ai-agents"
 HOOK = PLUGIN / "hooks" / "ensure-browser-permissions.sh"
-
-_SAFE = re.compile(r"[^A-Za-z0-9_-]")
-
-
-def _normalize(name):
-    return _SAFE.sub("_", name)
-
-
-def _plugin_name():
-    data = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-    return _normalize(data["name"])
-
 
 def _static_servers():
     """The permission SSOT = the STATIC full six-family list in browser_prefixes.py,

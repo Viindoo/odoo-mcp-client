@@ -37,12 +37,13 @@ from __future__ import annotations
 
 import importlib.util
 import os
-import shlex
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+from conftest import parse_shell_kv
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "plugins" / "odoo-ai-agents" / "scripts" / "lib" / "odoo_series.py"
@@ -131,17 +132,6 @@ def _run(root: Path) -> subprocess.CompletedProcess:
     )
 
 
-def _parse(stdout: str) -> dict:
-    out = {}
-    for line in stdout.splitlines():
-        if "=" not in line:
-            continue
-        key, _, raw = line.partition("=")
-        vals = shlex.split(raw)
-        out[key] = vals[0] if vals else ""
-    return out
-
-
 def _git(args, cwd: Path) -> subprocess.CompletedProcess:
     env = {**os.environ, **_GIT_ENV_EXTRA}
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, env=env)
@@ -186,7 +176,7 @@ def test_v8_v9_era_release_py_resolves_series_not_empty(tmp_path):
     (mod / "__openerp__.py").write_text("{'name': 'base'}\n", encoding="utf-8")
 
     proc = _run(root)
-    out = _parse(proc.stdout)
+    out = parse_shell_kv(proc.stdout)
     assert proc.returncode == 0, proc.stderr
     assert out["SERIES_STATUS"] == "OK"
     assert out["SERIES"] != ""
@@ -213,7 +203,7 @@ def test_stock_core_short_manifest_version_is_rejected_not_returned(tmp_path):
     )
 
     proc = _run(root)
-    out = _parse(proc.stdout)
+    out = parse_shell_kv(proc.stdout)
     assert out["SERIES"] != "1.3"
     assert out["SERIES"] != "1.0.0"
     # Falls to a later, weaker step (era-only here: only __manifest__.py exists,
@@ -240,7 +230,7 @@ def test_nested_release_py_is_found_past_shallow_depth(tmp_path):
     )
 
     proc = _run(root)
-    out = _parse(proc.stdout)
+    out = parse_shell_kv(proc.stdout)
     assert proc.returncode == 0, proc.stderr
     assert out["SERIES"] == "17.0"
     assert out["SERIES_STEP"] == "1"
@@ -262,7 +252,7 @@ def test_addons_only_repo_on_series_branch_resolves_via_branch(tmp_path):
     )
 
     proc = _run(root)
-    out = _parse(proc.stdout)
+    out = parse_shell_kv(proc.stdout)
     assert proc.returncode == 0, proc.stderr
     assert out["SERIES"] == "17.0"
     assert out["SERIES_STEP"] == "2"
@@ -290,7 +280,7 @@ def test_cli_surfaces_a_series_prefixed_manifest_as_a_weak_hint_and_exits_3(tmp_
     mod = _module(root, "custom_module", "17.0.1.0.0")
 
     proc = _run(root)
-    out = _parse(proc.stdout)
+    out = parse_shell_kv(proc.stdout)
     assert proc.returncode == 3, proc.stdout
     assert out["SERIES_STATUS"] == "NEEDS_CONTEXT"
     assert out["SERIES"] == "", "a manifest `version` must never populate SERIES"
@@ -322,7 +312,7 @@ def test_both_descriptor_files_present_manifest_wins_era_v10_plus(tmp_path):
     (mod / "__openerp__.py").write_text("{'name': 'legacy_dual'}\n", encoding="utf-8")
 
     proc = _run(root)
-    out = _parse(proc.stdout)
+    out = parse_shell_kv(proc.stdout)
     assert out["SERIES_STATUS"] == "NEEDS_CONTEXT"
     assert out["SERIES"] == ""
     assert out["SERIES_STEP"] == "4"
@@ -343,7 +333,7 @@ def test_empty_tree_yields_needs_context_never_a_default_series(tmp_path):
     root.mkdir()
 
     proc = _run(root)
-    out = _parse(proc.stdout)
+    out = parse_shell_kv(proc.stdout)
     assert out["SERIES_STATUS"] == "NEEDS_CONTEXT"
     assert out["SERIES"] == ""
     assert out["SERIES_STEP"] == ""
@@ -368,7 +358,7 @@ def test_major_version_plain_literal_is_preferred_over_version_info(tmp_path):
     )
 
     proc = _run(root)
-    out = _parse(proc.stdout)
+    out = parse_shell_kv(proc.stdout)
     assert proc.returncode == 0, proc.stderr
     assert out["SERIES"] == "19.0"
     assert out["SERIES_STEP"] == "1"
@@ -385,7 +375,7 @@ def test_saas_string_major_forces_minor_zero(tmp_path):
     )
 
     proc = _run(root)
-    out = _parse(proc.stdout)
+    out = parse_shell_kv(proc.stdout)
     assert proc.returncode == 0, proc.stderr
     assert out["SERIES"] == "17.0"
     assert out["SERIES_STEP"] == "1"
@@ -403,7 +393,7 @@ def test_release_py_contradicting_its_own_package_dir_is_distrusted(tmp_path):
     )
 
     proc = _run(root)
-    out = _parse(proc.stdout)
+    out = parse_shell_kv(proc.stdout)
     assert out["SERIES"] != "17.0"
     assert out["SERIES_STATUS"] == "NEEDS_CONTEXT"
 
@@ -419,7 +409,7 @@ def test_disagreeing_series_prefixed_manifests_emit_no_candidate_at_all(tmp_path
     _module(root, "mod_b", "17.0.2.0.0")
 
     proc = _run(root)
-    out = _parse(proc.stdout)
+    out = parse_shell_kv(proc.stdout)
     assert out["SERIES"] not in ("16.0", "17.0")
     assert out["SERIES_STATUS"] == "NEEDS_CONTEXT"
     assert out["SERIES_STEP"] == "4", "a disagreeing tree must fall past the manifest step"
@@ -521,7 +511,7 @@ def test_a_real_viindoo_addons_tree_yields_neither_a_series_nor_a_candidate(tmp_
         _module(root, name, version)
 
     proc = _run(root)
-    out = _parse(proc.stdout)
+    out = parse_shell_kv(proc.stdout)
     assert out["SERIES"] != "1.0"
     assert out["SERIES"] == ""
     assert out["SERIES_STATUS"] == "NEEDS_CONTEXT"
@@ -594,7 +584,7 @@ def test_a_stale_series_prefix_is_a_hypothesis_never_a_resolved_series(tmp_path)
     _module(root, "mod_x", "12.0.3.0.0")
 
     proc = _run(root)
-    out = _parse(proc.stdout)
+    out = parse_shell_kv(proc.stdout)
     assert out["SERIES_STATUS"] != "OK"
     assert out["SERIES"] == ""
     assert proc.returncode != 0
@@ -617,7 +607,7 @@ def test_release_py_outranks_a_stale_series_prefixed_manifest(tmp_path):
     )
 
     proc = _run(root)
-    out = _parse(proc.stdout)
+    out = parse_shell_kv(proc.stdout)
     assert proc.returncode == 0, proc.stderr
     assert out["SERIES_STATUS"] == "OK"
     assert out["SERIES"] == "17.0"
@@ -634,7 +624,7 @@ def test_setup_py_only_is_surfaced_as_a_hint_never_as_a_series(tmp_path):
     (root / "setup.py").write_text("# not a real Odoo release file\n", encoding="utf-8")
 
     proc = _run(root)
-    out = _parse(proc.stdout)
+    out = parse_shell_kv(proc.stdout)
     assert out["SERIES_STATUS"] == "NEEDS_CONTEXT"
     assert out["SERIES"] == ""
     assert out["SERIES_STEP"] == "5"

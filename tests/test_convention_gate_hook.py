@@ -51,9 +51,23 @@ def _git(repo, *args):
                           cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
 
 
+@pytest.fixture(scope="module")
+def clean_repo(tmp_path_factory):
+    """A repository of one clean commit, built once: (path, its HEAD). Each test copies it."""
+    repo = tmp_path_factory.mktemp("clean") / "addons"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / "loan.py").write_text("value = 1\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "--no-verify", "-m", "x")
+    return repo, _git(repo, "rev-parse", "HEAD")
+
+
 @pytest.fixture
-def work(tmp_path):
+def work(tmp_path, clean_repo):
     """A repository whose base commit is clean; `change(n)` leaves n lines that break a rule in it."""
+    template, head = clean_repo
+
     class Work:
         repo = tmp_path / "addons"
         result = tmp_path / "isolate" / "convention-gate.json"
@@ -73,12 +87,8 @@ def work(tmp_path):
             return f"{first}\nWrote loan.py.\nconvention-gate: {self.result}\n"
 
     w = Work()
-    w.repo.mkdir()
-    _git(w.repo, "init", "-q")
-    (w.repo / "loan.py").write_text("value = 1\n")
-    _git(w.repo, "add", "-A")
-    _git(w.repo, "commit", "-q", "--no-verify", "-m", "x")
-    w.base = _git(w.repo, "rev-parse", "HEAD")
+    shutil.copytree(template, w.repo)
+    w.base = head
     w.record()
     return w
 
@@ -360,6 +370,18 @@ def _blocking_error_attachment(reason):
         "type": "hook_blocking_error", "hookEvent": "SubagentStop", "blockingError": {"blockingError": reason}}})]
 
 
+@pytest.fixture(scope="module")
+def first_refusal(tmp_path_factory):
+    """`first_refusal(event)`: the reason the gate itself gives a report that names no check."""
+    reasons = {}
+
+    def get(event):
+        if event not in reasons:
+            reasons[event] = _refusal(_run(tmp_path_factory.mktemp("first"), event, "DONE\n"), event)
+        return reasons[event]
+    return get
+
+
 REFUSED = {
     "a refused hand-back": _refused_hand_back,
     "the feedback of a blocked stop": lambda reason: [block_feedback_record(reason)],
@@ -369,8 +391,8 @@ REFUSED = {
 
 @pytest.mark.parametrize("event", EVENTS)
 @pytest.mark.parametrize("shape", sorted(REFUSED))
-def test_a_report_after_one_refusal_passes_whatever_it_holds(tmp_path, work, event, shape):
-    reason = _refusal(_run(tmp_path, event, "DONE\n"), event)
+def test_a_report_after_one_refusal_passes_whatever_it_holds(tmp_path, work, first_refusal, event, shape):
+    reason = first_refusal(event)
     work.change(3)
     for report in ("DONE\n", work.report()):
         assert _run(tmp_path, event, report, lines=REFUSED[shape](reason)) == ""
@@ -385,21 +407,18 @@ def test_a_new_request_of_the_launcher_is_checked_again(tmp_path, event):
 
 
 @pytest.mark.parametrize("event", EVENTS)
-def test_another_gates_refusal_or_a_file_that_shows_the_mark_is_not_a_refusal(tmp_path, event):
+def test_only_a_refusal_of_this_gate_to_this_agent_counts_as_one(tmp_path, event):
+    """A message that quotes the mark (a child's report of its own refusal reaches the agent as a
+    message with an origin), a tool result that shows it and another gate's refusal use up none."""
+    message = {"type": "user", "isMeta": True, "origin": {"kind": "peer", "from": "child", "handback": True},
+               "message": {"role": "user", "content": MARK + " refused my report once"}}
     use = {"type": "assistant", "message": {"role": "assistant", "content": [
         {"type": "tool_use", "id": "toolu_read", "name": "Bash", "input": {"command": "cat hook"}}]}}
     result = {"type": "user", "message": {"role": "user", "content": [
         {"type": "tool_result", "tool_use_id": "toolu_read", "is_error": True, "content": MARK}]}}
-    lines = [json.dumps(use), json.dumps(result), *_refused_hand_back("Resource-teardown gate: x")]
+    lines = [json.dumps(message), json.dumps(use), json.dumps(result),
+             *_refused_hand_back("Resource-teardown gate: x")]
     _refusal(_run(tmp_path, event, "DONE\n", lines=lines), event)
-
-
-@pytest.mark.parametrize("event", EVENTS)
-def test_a_message_that_quotes_the_mark_is_not_a_refusal(tmp_path, event):
-    """A child's report about its own refusal reaches the agent as a message with an origin."""
-    message = {"type": "user", "isMeta": True, "origin": {"kind": "peer", "from": "child", "handback": True},
-               "message": {"role": "user", "content": MARK + " refused my report once"}}
-    _refusal(_run(tmp_path, event, "DONE\n", lines=[json.dumps(message)]), event)
 
 
 @pytest.mark.parametrize("event", EVENTS)

@@ -11,6 +11,7 @@ from __future__ import annotations
 import http.server
 import json
 import os
+import re
 import shutil
 import struct
 import sys
@@ -119,13 +120,15 @@ def fake():
     _Fake.video_channel = "UCfake"
     _Fake.video_status = {"uploadStatus": "processed", "privacyStatus": "unlisted"}
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Fake)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    # shutdown() returns only after the serving loop's next poll.
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
     thread.start()
     base = "http://127.0.0.1:%d" % server.server_address[1]
     try:
         yield base
     finally:
         server.shutdown()
+        server.server_close()
 
 
 def _write_configs(home: Path, base: str, auth="bearer"):
@@ -156,7 +159,7 @@ def test_initialize_names_the_media_server_and_lists_its_tools(tmp_path):
     with McpClient(hermetic_env(tmp_path / "home"), tmp_path, server=MEDIA_SERVER) as client:
         result = client.initialize()["result"]
         assert result["serverInfo"] == {"name": "odoo-media", "version": PLUGIN_VERSION}
-        assert "configured through the plugin's options" in result["instructions"]
+        assert "VALUE_NOT_CONFIGURED" in result["instructions"] and "media_info" in result["instructions"]
         names = [t["name"] for t in client.request("tools/list")["result"]["tools"]]
         assert names == ["media_info", "speech_synthesize", "speech_transcribe", "speech_voices", "speech_probe",
                          "youtube_check", "youtube_upload", "youtube_describe", "youtube_set_privacy", "youtube_delete",
@@ -361,7 +364,8 @@ def test_a_revoked_refresh_token_is_reported_as_youtube_failed_with_the_consent_
     client, home, fake = media
     _Fake.token_status = 400
     err = structured(client.call("youtube_check", {"channel": "docs", "live": True}))["error"]
-    assert err["code"] == "YOUTUBE_FAILED" and "invalid_grant" in err["message"] and "consent" in err["remedy"]
+    assert err["code"] == "YOUTUBE_FAILED" and "invalid_grant" in err["message"]
+    assert "75-youtube.sh consent" in err["remedy"]
 
 
 def test_a_video_is_described_made_public_and_deleted_only_with_its_title(media):
@@ -480,7 +484,9 @@ def test_a_text_with_angle_brackets_is_refused_before_anything_is_sent(media, tm
         for dry in (True, False):
             res = structured(client.call("youtube_upload", dict({"channel": "docs", "video": str(_video(tmp_path)),
                                                                  "dry_run": dry}, **extra)))
-            assert res["error"]["code"] == "INVALID_ARGUMENTS" and "< or >" in res["error"]["message"]
+            assert res["error"]["code"] == "INVALID_ARGUMENTS"
+            field = "description" if "description" in extra else "title"
+            assert all(token in res["error"]["message"] for token in (field, "<", ">")), res["error"]["message"]
     assert _Fake.calls == []
 
 
@@ -542,7 +548,7 @@ def test_the_command_line_upload_shows_the_notice_refuses_a_long_title_and_takes
     _Fake.calls.clear()
     long = _cli(home, fake, "upload", "--channel", "docs", "--video", str(video), "--title", "t" * 101,
                 "--description-file", str(desc))
-    assert long.returncode == 4 and "101 characters" in long.stderr and "VIDEO_ID" not in long.stdout
+    assert long.returncode == 4 and re.search(r"\b101\b", long.stderr) and "VIDEO_ID" not in long.stdout
     assert _Fake.calls == []
 
 
@@ -635,8 +641,10 @@ def test_a_new_plugin_version_moves_earlier_values_once_and_the_tools_work_in_th
     # the readiness hook shows the notice once, then it is gone
     import subprocess
     hook = PLUGIN / "hooks" / "check-setup-deps.sh"
+    notice = (home / "state" / "upgrade-notice.txt").read_text(encoding="utf-8").strip()
+    assert all(token in notice for token in (PLUGIN_VERSION, "speech_api_key", "/reload-plugins")), notice
     proc = subprocess.run(["bash", str(hook)], capture_output=True, text=True, env=env)
-    assert "upgrade" in proc.stderr and "speech_api_key" in proc.stderr and "/reload-plugins" in proc.stderr
+    assert notice in proc.stderr, proc.stderr
     assert not (home / "state" / "upgrade-notice.txt").exists()
     # a second start on the same version runs nothing
     calls_before = (state / "calls.log").read_text()

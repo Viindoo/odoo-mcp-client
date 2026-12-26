@@ -161,18 +161,31 @@ def test_shell_and_python_agree_from_a_linked_worktree(tmp_path):
 # green while a real subdir invocation (the common case - an agent's Bash
 # tool cwd is often e.g. plugins/odoo-ai-agents/) silently breaks.
 # --------------------------------------------------------------------------- #
+def _subdir_of_checkout(tmp_path: Path, checkout: str) -> tuple[Path, Path]:
+    """(checkout root, a subdirectory of it) for a repository's own checkout or a linked worktree.
+    A worktree's `--git-common-dir` is already absolute, unlike the `../.git` a repo subdir gets."""
+    root = tmp_path / "repo"
+    _init_repo(root)
+    if checkout == "linked-worktree":
+        root = tmp_path / "repo-wt"
+        _add_worktree(tmp_path / "repo", root)
+    subdir = root / "plugins" / "odoo-ai-agents"
+    subdir.mkdir(parents=True)
+    return root, subdir
+
+
+_CHECKOUTS = ["own-checkout", "linked-worktree"]
+
+
 @requires_bash
 @requires_git
-def test_share_and_isolate_resolve_identically_from_a_repo_subdir(tmp_path):
-    home = tmp_path / "home"
-    repo = tmp_path / "repo"
-    _init_repo(repo)
-    subdir = repo / "plugins" / "odoo-ai-agents"
-    subdir.mkdir(parents=True)
-    env = _env(home)
+@pytest.mark.parametrize("checkout", _CHECKOUTS)
+def test_share_and_isolate_resolve_identically_from_a_repo_subdir(tmp_path, checkout):
+    root, subdir = _subdir_of_checkout(tmp_path, checkout)
+    env = _env(tmp_path / "home")
 
     for mode in ("share", "isolate"):
-        from_root = _sh_resolve(mode, repo, env)
+        from_root = _sh_resolve(mode, root, env)
         from_sub = _sh_resolve(mode, subdir, env)
         assert from_root.returncode == 0, from_root.stderr
         assert from_sub.returncode == 0, from_sub.stderr
@@ -183,65 +196,13 @@ def test_share_and_isolate_resolve_identically_from_a_repo_subdir(tmp_path):
 
 @requires_bash
 @requires_git
-def test_shell_and_python_agree_from_a_repo_subdir(tmp_path):
+@pytest.mark.parametrize("checkout", _CHECKOUTS)
+def test_shell_and_python_agree_from_a_repo_subdir(tmp_path, checkout):
     """C-3 parity: shell's cwd-relative `../.git` handling and Python's
-    `os.path.realpath` must agree from a repo SUBDIRECTORY, not just the root
+    `os.path.realpath` must agree from a SUBDIRECTORY, not just the root
     (test_shell_and_python_agree_on_share_and_isolate only covers the root)."""
-    home = tmp_path / "home"
-    repo = tmp_path / "repo"
-    _init_repo(repo)
-    subdir = repo / "plugins" / "odoo-ai-agents"
-    subdir.mkdir(parents=True)
-    env = _env(home)
-
-    for mode in ("share", "isolate"):
-        sh = _sh_resolve(mode, subdir, env)
-        py = _py_resolve(mode, subdir, env)
-        assert sh.returncode == 0, sh.stderr
-        assert py.returncode == 0, py.stderr
-        assert sh.stdout.strip() == py.stdout.strip(), (
-            f"{mode}: shell={sh.stdout.strip()!r} python={py.stdout.strip()!r}"
-        )
-
-
-@requires_bash
-@requires_git
-def test_share_and_isolate_resolve_identically_from_a_worktree_subdir(tmp_path):
-    """C-3, extended to a linked worktree per the review's required fix: a
-    worktree's `--git-common-dir` is already absolute (`/repo/.git`), but the
-    subdir-vs-root convergence must still hold for the worktree checkout
-    itself, not just the principal checkout."""
-    home = tmp_path / "home"
-    repo = tmp_path / "repo"
-    _init_repo(repo)
-    wt = tmp_path / "repo-wt"
-    _add_worktree(repo, wt)
-    subdir = wt / "plugins" / "odoo-ai-agents"
-    subdir.mkdir(parents=True)
-    env = _env(home)
-
-    for mode in ("share", "isolate"):
-        from_root = _sh_resolve(mode, wt, env)
-        from_sub = _sh_resolve(mode, subdir, env)
-        assert from_root.returncode == 0, from_root.stderr
-        assert from_sub.returncode == 0, from_sub.stderr
-        assert from_root.stdout.strip() == from_sub.stdout.strip(), (
-            f"{mode}: root={from_root.stdout.strip()!r} subdir={from_sub.stdout.strip()!r}"
-        )
-
-
-@requires_bash
-@requires_git
-def test_shell_and_python_agree_from_a_worktree_subdir(tmp_path):
-    """C-3 parity, worktree-subdir variant."""
-    home = tmp_path / "home"
-    repo = tmp_path / "repo"
-    _init_repo(repo)
-    wt = tmp_path / "repo-wt"
-    _add_worktree(repo, wt)
-    subdir = wt / "plugins" / "odoo-ai-agents"
-    subdir.mkdir(parents=True)
-    env = _env(home)
+    _root, subdir = _subdir_of_checkout(tmp_path, checkout)
+    env = _env(tmp_path / "home")
 
     for mode in ("share", "isolate"):
         sh = _sh_resolve(mode, subdir, env)
@@ -464,35 +425,16 @@ def test_all_slashes_override_collapses_to_root_both_langs(tmp_path, raw, var, m
 @requires_bash
 @requires_git
 @pytest.mark.parametrize("suffix", _TRAILING_SLASH_SUFFIXES, ids=_TRAILING_SLASH_IDS)
-def test_odoo_ai_home_trailing_slashes_normalise_identically_share(tmp_path, suffix):
+@pytest.mark.parametrize("mode", ["share", "isolate"])
+def test_odoo_ai_home_trailing_slashes_normalise_identically(tmp_path, mode, suffix):
     home = tmp_path / "home"
     repo = tmp_path / "repo"
     _init_repo(repo)
     env = _env(home, ODOO_AI_HOME=str(home) + suffix)
 
-    sh = _sh_resolve("share", repo, env)
+    sh = _sh_resolve(mode, repo, env)
     assert sh.returncode == 0, sh.stderr
-    py = _py_resolve("share", repo, env)
-    assert py.returncode == 0, py.stderr
-
-    assert sh.stdout.strip() == py.stdout.strip(), (
-        f"ODOO_AI_HOME={str(home) + suffix!r}: "
-        f"shell={sh.stdout.strip()!r} python={py.stdout.strip()!r}"
-    )
-
-
-@requires_bash
-@requires_git
-@pytest.mark.parametrize("suffix", _TRAILING_SLASH_SUFFIXES, ids=_TRAILING_SLASH_IDS)
-def test_odoo_ai_home_trailing_slashes_normalise_identically_isolate(tmp_path, suffix):
-    home = tmp_path / "home"
-    repo = tmp_path / "repo"
-    _init_repo(repo)
-    env = _env(home, ODOO_AI_HOME=str(home) + suffix)
-
-    sh = _sh_resolve("isolate", repo, env)
-    assert sh.returncode == 0, sh.stderr
-    py = _py_resolve("isolate", repo, env)
+    py = _py_resolve(mode, repo, env)
     assert py.returncode == 0, py.stderr
 
     assert sh.stdout.strip() == py.stdout.strip(), (

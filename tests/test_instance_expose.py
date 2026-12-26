@@ -40,12 +40,12 @@ import sys
 import textwrap
 import threading
 import time
-from pathlib import Path
 
 import pytest
 
+from conftest import process_command_line, process_running
 from odoo_local_mcp_harness import LIB_DIR, PLUGIN, McpClient
-from test_odoo_local_mcp_instance import (RUN, SERIES, _alive, _err, _lease, _load_lib, _ok,  # noqa: F401
+from test_odoo_local_mcp_instance import (RUN, SERIES, _err, _lease, _load_lib, _ok,  # noqa: F401
                                           _stub, client, world)
 from test_allocator_cross_version import old_alloc, pre_anchor_lib  # noqa: F401
 
@@ -127,7 +127,7 @@ def _cloudflared_pids(world):
 def _wait_gone(pids, timeout=20):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if not any(_alive(p) for p in pids):
+        if not any(process_running(p) for p in pids):
             return True
         time.sleep(0.1)
     return False
@@ -185,6 +185,9 @@ def test_expose_opens_one_tunnel_to_the_leases_port_and_every_reader_of_the_leas
     assert out["http_port"] == lease["ports"][0]
     assert out["instance_handle"]["public_url"] == FAKE_URL
     assert out["instance_handle"]["lease_token"] == lease["token"]
+    second = _ok(_expose(xclient, machine, lease))
+    assert second["public_url"] == FAKE_URL and second["already_exposed"] is True
+    assert len(_cloudflared_pids(machine)) == 1, "a second expose starts no second tunnel"
     (call,) = machine["cf_args"].read_text().splitlines()
     assert "--url http://127.0.0.1:%d" % lease["ports"][0] in call and "--no-autoupdate" in call
     status = _ok(xclient.call("instance_status", {"lease_token": lease["token"], "cwd": str(machine["work"])}))
@@ -196,14 +199,6 @@ def test_expose_opens_one_tunnel_to_the_leases_port_and_every_reader_of_the_leas
     assert again["instance_handle"]["public_url"] == FAKE_URL
 
 
-def test_a_second_expose_returns_the_same_address_and_starts_no_second_tunnel(xclient, machine):
-    lease, _served = _serve(xclient, machine)
-    first = _ok(_expose(xclient, machine, lease))
-    second = _ok(_expose(xclient, machine, lease))
-    assert second["public_url"] == first["public_url"] and second["already_exposed"] is True
-    assert len(_cloudflared_pids(machine)) == 1 and len(machine["cf_args"].read_text().splitlines()) == 1
-
-
 def test_a_lease_without_a_running_server_is_refused_with_a_remedy_that_names_instance_serve(
         xclient, machine):
     lease = _lease(xclient, machine, ports=1)
@@ -213,29 +208,25 @@ def test_a_lease_without_a_running_server_is_refused_with_a_remedy_that_names_in
     assert _params(machine) == []
 
 
-def test_while_exposed_the_database_holds_the_public_address_frozen_and_unexpose_puts_the_local_url_back(
-        xclient, machine):
+def test_while_exposed_the_database_holds_the_address_frozen_and_unexpose_undoes_all_of_it_once(xclient, machine):
+    """Expose writes web.base.url = the address, frozen. Unexpose puts the local URL back, removes
+    the freeze, stops the tunnel and clears the address for every reader, leaves the server running,
+    and a repeat touches nothing. Exposing again opens a NEW tunnel (the address of a Quick Tunnel
+    changes each time)."""
     lease, _served = _serve(xclient, machine)
     _ok(_expose(xclient, machine, lease))
     (written,) = _params(machine)
     assert written["db"] == lease["db_name"]
     assert written["sets"] == {"web.base.url": FAKE_URL, "web.base.url.freeze": "True"}
     assert written["unsets"] == []
+    pids = _cloudflared_pids(machine)
+    assert pids and all(process_running(p) for p in pids)
     out = _ok(xclient.call("instance_unexpose", {"lease_token": lease["token"], "cwd": str(machine["work"])}))
     assert out["was_exposed"] is True and out["public_url"] == FAKE_URL and out["base_url_restored"] is True
     assert out["base_url"] == "http://localhost:%d" % lease["ports"][0]
     restored = _params(machine)[-1]
     assert restored["sets"] == {"web.base.url": "http://localhost:%d" % lease["ports"][0]}
     assert restored["unsets"] == ["web.base.url.freeze"]
-
-
-def test_unexpose_stops_the_tunnel_and_clears_the_address_and_is_safe_to_repeat(xclient, machine):
-    lease, _served = _serve(xclient, machine)
-    _ok(_expose(xclient, machine, lease))
-    pids = _cloudflared_pids(machine)
-    assert pids and all(_alive(p) for p in pids)
-    out = _ok(xclient.call("instance_unexpose", {"lease_token": lease["token"], "cwd": str(machine["work"])}))
-    assert out["was_exposed"] is True
     assert _wait_gone(pids), "the tunnel process is gone"
     assert _listed(xclient, lease)["public_url"] is None
     status = _ok(xclient.call("instance_status", {"lease_token": lease["token"], "cwd": str(machine["work"])}))
@@ -243,7 +234,6 @@ def test_unexpose_stops_the_tunnel_and_clears_the_address_and_is_safe_to_repeat(
     again = _ok(xclient.call("instance_unexpose", {"lease_token": lease["token"], "cwd": str(machine["work"])}))
     assert again["was_exposed"] is False and again["base_url_restored"] is False
     assert len(_params(machine)) == 2, "the second unexpose touched nothing"
-    # Exposing again opens a NEW tunnel (the address of a Quick Tunnel changes each time).
     _ok(_expose(xclient, machine, lease))
     assert len(_cloudflared_pids(machine)) == 2
 
@@ -263,16 +253,16 @@ def _exposed_server(c, world):
     _ok(_expose(c, world, lease))
     (cf_pid,) = _cloudflared_pids(world)
     supervisor = tunnel.read_record(str(world["home"]), lease["token"])["supervisor_pid"]
-    assert _alive(cf_pid) and _alive(supervisor)
+    assert process_running(cf_pid) and process_running(supervisor)
     return lease, served["server_pid"], [cf_pid, supervisor]
 
 
-def _stays_alive(pids, seconds=2.5):
-    """True when every pid is still alive after a bounded window (the supervisor polls twice a
-    second, so a tunnel that was going to stop would have stopped by then)."""
+def _stays_alive(pids, seconds=3 * tunnel.WATCH_POLL_S):
+    """True when every pid is still alive after a window of three supervisor polls: a tunnel that
+    was going to stop would have stopped by then."""
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
-        if not all(_alive(p) for p in pids):
+        if not all(process_running(p) for p in pids):
             return False
         time.sleep(0.1)
     return True
@@ -280,17 +270,6 @@ def _stays_alive(pids, seconds=2.5):
 
 def _registry_file(world):
     return world["home"] / "runtime" / "leases.json"
-
-
-def _rewrite_registry(world, change):
-    """Apply `change(rows)` to the registry's rows and replace the file atomically, the way the
-    allocator writes it."""
-    path = _registry_file(world)
-    data = json.loads(path.read_text())
-    change(data["leases"])
-    tmp = path.with_name("leases.json.test-tmp")
-    tmp.write_text(json.dumps(data))
-    os.replace(tmp, path)
 
 
 def _old_release(old_alloc, monkeypatch, world, lease):
@@ -309,7 +288,7 @@ def test_the_tunnel_is_gone_after_lease_release(xclient, machine):
     assert _params(machine)[-1]["unsets"] == ["web.base.url.freeze"], "the base URL was put back first"
 
 
-def test_a_parked_lease_keeps_its_tunnel_and_its_database_keeps_the_public_base_url(xclient, machine):
+def test_a_parked_lease_keeps_its_tunnel_and_public_base_url_until_it_is_closed(xclient, machine):
     lease, _pid, tunnel_pids = _exposed_server(xclient, machine)
     written = _params(machine)
     parked = _ok(xclient.call("lease_park", {"lease_token": lease["token"], "run_id": RUN}))
@@ -318,6 +297,11 @@ def test_a_parked_lease_keeps_its_tunnel_and_its_database_keeps_the_public_base_
     assert _params(machine) == written, "park wrote nothing to the database: the public base URL stays"
     assert written[-1]["sets"] == {"web.base.url": FAKE_URL, "web.base.url.freeze": "True"}
     assert _listed(xclient, lease)["public_url"] == FAKE_URL, "readers of the parked lease still show it"
+    assert _err(_expose(xclient, machine, lease))["code"] == "LEASE_NOT_SERVED", "not exposed anew"
+    assert _stays_alive(tunnel_pids), "the refused expose leaves the tunnel alone"
+    out = _ok(xclient.call("instance_unexpose", {"lease_token": lease["token"], "cwd": str(machine["work"])}))
+    assert out["was_exposed"] is True and out["public_url"] == FAKE_URL
+    assert _wait_gone(tunnel_pids)
 
 
 def test_the_address_is_the_same_after_park_serve_and_expose_and_no_second_tunnel_starts(xclient, machine):
@@ -350,18 +334,8 @@ def test_a_park_refused_for_a_foreign_run_leaves_the_tunnel_alone(xclient, machi
     written = _params(machine)
     err = _err(xclient.call("lease_park", {"lease_token": lease["token"], "run_id": "run-someone-else"}))
     assert err["code"] == "NOT_OWNER"
-    assert all(_alive(p) for p in tunnel_pids) and _listed(xclient, lease)["public_url"] == FAKE_URL
+    assert all(process_running(p) for p in tunnel_pids) and _listed(xclient, lease)["public_url"] == FAKE_URL
     assert _params(machine) == written
-
-
-def test_a_parked_lease_is_not_exposed_anew_and_its_tunnel_stays_until_it_is_closed(xclient, machine):
-    lease, _pid, tunnel_pids = _exposed_server(xclient, machine)
-    _ok(xclient.call("lease_park", {"lease_token": lease["token"], "run_id": RUN}))
-    assert _err(_expose(xclient, machine, lease))["code"] == "LEASE_NOT_SERVED"
-    assert _stays_alive(tunnel_pids)
-    out = _ok(xclient.call("instance_unexpose", {"lease_token": lease["token"], "cwd": str(machine["work"])}))
-    assert out["was_exposed"] is True and out["public_url"] == FAKE_URL
-    assert _wait_gone(tunnel_pids)
 
 
 def test_the_tunnel_stops_when_an_older_plugin_version_deletes_the_lease_row(
@@ -376,20 +350,6 @@ def test_the_tunnel_stops_when_an_older_plugin_version_deletes_the_lease_row(
     assert tunnel.public_url(str(machine["home"]), lease["token"]) is None
 
 
-def test_the_tunnel_stops_when_its_row_no_longer_reserves_the_port_it_fronts(xclient, machine):
-    """A capacity reclaim empties a row's ports (the old ones move to `orphaned.ports`) while the row
-    stays; the port may be handed to another lease, which the tunnel must not expose."""
-    lease, _pid, tunnel_pids = _exposed_server(xclient, machine)
-
-    def orphan(rows):
-        (row,) = [r for r in rows if r["token"] == lease["token"]]
-        row["orphaned"] = {"at": int(time.time()), "reason": "capacity", "ports": row["ports"]}
-        row["ports"] = []
-
-    _rewrite_registry(machine, orphan)
-    assert _wait_gone(tunnel_pids)
-
-
 def test_the_tunnel_is_not_affected_by_another_lease_in_the_registry_or_its_release(xclient, machine):
     other = _lease(xclient, machine, ports=1)  # its row comes first in the registry
     lease, _pid, tunnel_pids = _exposed_server(xclient, machine)
@@ -399,45 +359,14 @@ def test_the_tunnel_is_not_affected_by_another_lease_in_the_registry_or_its_rele
     assert _listed(xclient, lease)["public_url"] == FAKE_URL
 
 
-@pytest.mark.parametrize("state", ["garbled", "missing"])
-def test_a_registry_that_cannot_be_read_does_not_stop_the_tunnel_and_is_left_exactly_as_found(
-        xclient, machine, state):
-    lease, _pid, tunnel_pids = _exposed_server(xclient, machine)
-    path = _registry_file(machine)
-    original = path.read_bytes()
-    away = path.with_name("leases.json.away")
-    try:
-        if state == "garbled":
-            path.write_bytes(b'{"leases": [ {"token": ')
-        else:
-            os.replace(path, away)
-        found = sorted((p.name, p.read_bytes()) for p in path.parent.glob("leases.json*"))
-        assert _stays_alive(tunnel_pids), "an unknown registry is never a reason to stop"
-        assert sorted((p.name, p.read_bytes()) for p in path.parent.glob("leases.json*")) == found, (
-            "nothing was renamed, repaired or written")
-    finally:
-        away.unlink(missing_ok=True)
-        path.write_bytes(original)
-    assert _stays_alive(tunnel_pids), "and it still runs once the registry reads again"
-    assert _listed(xclient, lease)["public_url"] == FAKE_URL
-
-
 def test_the_lease_token_is_never_on_the_command_line_of_the_supervisor_or_of_cloudflared(xclient, machine):
     lease, _pid, (cf_pid, supervisor) = _exposed_server(xclient, machine)
     for pid in (cf_pid, supervisor):
-        cmdline = _command_line(pid)
+        cmdline = process_command_line(pid)
         assert cmdline.strip(), "premise: the command line of pid %d is readable" % pid
         assert lease["token"] not in cmdline and lease["token"][:8] not in cmdline
-    assert tunnel.token_hash(lease["token"]) in _command_line(supervisor), (
+    assert tunnel.token_hash(lease["token"]) in process_command_line(supervisor), (
         "the supervisor recognises its row by the hash that names the record file")
-
-
-def _command_line(pid: int) -> str:
-    """The whole command line of `pid`: from /proc where there is one, else from `ps`."""
-    proc = Path("/proc/%d/cmdline" % pid)
-    if proc.exists():
-        return proc.read_bytes().decode("utf-8", "replace")
-    return subprocess.run(["ps", "-ww", "-o", "args=", "-p", str(pid)], capture_output=True, text=True).stdout
 
 
 def test_a_tunnel_that_died_while_its_lease_lives_is_healed_at_the_next_serve(xclient, machine):
@@ -500,8 +429,11 @@ def test_a_tunnel_an_older_plugin_version_opened_is_reused_while_its_supervisor_
 # failures leave nothing running
 # --------------------------------------------------------------------------- #
 def test_a_tunnel_that_cannot_open_is_an_error_with_the_end_of_its_output_and_leaves_nothing(xclient, machine):
+    """An error line that names the address service is not taken for a tunnel address."""
     _stub(machine["work"] / "stub-bin" / "cloudflared",
-          'echo $$ >> "%s"\necho "ERR failed to request quick Tunnel: 429 Too Many Requests" >&2\nexit 1\n'
+          'echo $$ >> "%s"\n'
+          'echo "ERR Post \\"https://api.trycloudflare.com/tunnel\\": dial tcp: lookup failed" >&2\n'
+          'echo "ERR failed to request quick Tunnel: 429 Too Many Requests" >&2\nexit 1\n'
           % machine["cf_pids"])
     lease, _served = _serve(xclient, machine)
     err = _err(_expose(xclient, machine, lease))
@@ -525,19 +457,11 @@ def test_a_cloudflared_that_stays_up_without_an_address_is_stopped_and_reported(
         err = _err(_expose(c, machine, lease))
         assert err["code"] == "TUNNEL_FAILED" and "Requesting new quick Tunnel" in err["diagnostics"]["log_tail"]
         assert _wait_gone(_cloudflared_pids(machine)), "cloudflared was left running"
-        supervisors = subprocess.run(["pgrep", "-f", "tunnel.py supervise --server-pid %d" % _served["server_pid"]],
-                                     capture_output=True, text=True).stdout.split()
+        supervisors = subprocess.run(
+            ["pgrep", "-f", "tunnel.py supervise .*--lease-hash %s" % tunnel.token_hash(lease["token"])],
+            capture_output=True, text=True).stdout.split()
         assert supervisors == [], "the supervisor was left running"
         assert _listed(c, lease)["public_url"] is None
-
-
-def test_an_error_line_that_names_the_address_service_is_not_taken_for_a_tunnel_address(xclient, machine):
-    _stub(machine["work"] / "stub-bin" / "cloudflared",
-          'echo $$ >> "%s"\n'
-          'echo "ERR Post \\"https://api.trycloudflare.com/tunnel\\": dial tcp: lookup failed" >&2\nexit 1\n'
-          % machine["cf_pids"])
-    lease, _served = _serve(xclient, machine)
-    assert _err(_expose(xclient, machine, lease))["code"] == "TUNNEL_FAILED"
 
 
 def test_a_database_that_cannot_take_the_base_url_stops_the_tunnel_and_says_so(xclient, machine):
@@ -603,13 +527,13 @@ def test_a_missing_cloudflared_is_fetched_once_into_the_tools_directory_from_the
     env = machine["env"](ODOO_AI_TUNNEL_REACHABLE_WAIT_S="0", ODOO_AI_CLOUDFLARED_RELEASE_URL=release_source.url)
     with McpClient(env, machine["work"]) as c:
         c.initialize()
-        first, _ = _serve(c, machine)
-        assert _ok(_expose(c, machine, first))["public_url"] == FAKE_URL
+        lease, _ = _serve(c, machine)
+        assert _ok(_expose(c, machine, lease))["public_url"] == FAKE_URL
         binary = machine["home"] / "tools" / "cloudflared" / "cloudflared"
         assert binary.is_file() and os.access(binary, os.X_OK)
         assert release_source.hits == ["/releases/latest/download/" + tunnel.release_asset()[0]]
-        second, _ = _serve(c, machine)
-        _ok(_expose(c, machine, second))
+        _ok(c.call("instance_unexpose", {"lease_token": lease["token"], "cwd": str(machine["work"])}))
+        _ok(_expose(c, machine, lease))
         assert len(release_source.hits) == 1, "a fetched binary is reused, never fetched again"
         assert len(_cloudflared_pids(machine)) == 2
 
@@ -743,7 +667,8 @@ def test_the_supervisor_keeps_the_command_while_the_row_still_reserves_the_port_
 
 
 @pytest.mark.parametrize("state", ["garbled", "wrong_shape", "missing"])
-def test_the_supervisor_keeps_the_command_while_the_registry_is_unreadable(supervised, state):
+def test_the_supervisor_keeps_the_command_while_the_registry_is_unreadable_and_writes_nothing(
+        supervised, state):
     path = supervised["registry"]
     original = path.read_bytes()
     try:
@@ -753,7 +678,11 @@ def test_the_supervisor_keeps_the_command_while_the_registry_is_unreadable(super
             path.write_text('["not", "a", "registry"]')
         else:
             path.unlink()
-        assert _stays_alive([supervised["supervisor"].pid, supervised["child"]])
+        found = sorted((p.name, p.read_bytes()) for p in path.parent.glob("leases.json*"))
+        assert _stays_alive([supervised["supervisor"].pid, supervised["child"]]), (
+            "an unknown registry is never a reason to stop")
+        assert sorted((p.name, p.read_bytes()) for p in path.parent.glob("leases.json*")) == found, (
+            "nothing was renamed, repaired or written")
     finally:
         path.write_bytes(original)
     assert _stays_alive([supervised["supervisor"].pid, supervised["child"]])
@@ -828,20 +757,17 @@ def test_a_checkout_that_declares_no_such_option_is_served_without_it_and_never_
     assert "list_db" not in conf and "False" not in conf, conf
 
 
-def test_a_declaration_that_is_not_a_switch_storing_false_is_not_taken_for_the_option(client, world):
-    _declare(world, "group.add_option('--no-database-list', dest='list_db')")  # takes a value
-    lease, _out = _serve(client, world)
-    assert "list_db" not in _served_conf(world, lease)
-
-
-def test_the_options_spelling_is_read_from_the_checkout_text(tmp_path):
+def test_the_options_spelling_is_read_from_the_checkout_text_and_only_from_a_switch_storing_false(tmp_path):
     import odoo_tree_fixtures as trees
     facts = _load_lib("odoo_source_facts")
     (tmp_path / "core").mkdir()
     root = trees.write_checkout(tmp_path / "core", SERIES, with_addons=False)
     assert facts.no_database_list_key(str(root)) is None
     config = next(root.glob("*/tools/config.py"))
-    config.write_text(config.read_text() + "        group.add_option('--no-database-list', action=\"store_false\", "
+    pristine = config.read_text()
+    config.write_text(pristine + "        group.add_option('--no-database-list', dest='list_db')\n")  # takes a value
+    assert facts.no_database_list_key(str(root)) is None
+    config.write_text(pristine + "        group.add_option('--no-database-list', action=\"store_false\", "
                       "dest='list_db', my_default=True)\n")
     assert facts.no_database_list_key(str(root)) == "list_db"
     assert facts.no_database_list_key(str(tmp_path / "nothing-here")) is None

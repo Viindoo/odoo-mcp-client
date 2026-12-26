@@ -22,6 +22,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import local_mcp_servers
+
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_ROOT = ROOT / "plugins" / "odoo-ai-agents"
 
@@ -38,19 +40,6 @@ CODEX_MCP_JSON = PLUGIN_ROOT / ".codex-plugin" / "mcp.json"
 EXPECTED_SERVERS = {"chrome-devtools"}
 
 
-def _local_servers() -> frozenset:
-    """scripts/lib/plugin_mcp_servers.py LOCAL_SERVERS - the SSOT for which bundled
-    .mcp.json servers are Claude-only and must never reach the derived Codex/Gemini
-    manifests (their command/args reference ${CLAUDE_PLUGIN_ROOT}, which only Claude
-    Code resolves)."""
-    spec = importlib.util.spec_from_file_location(
-        "plugin_mcp_servers", PLUGIN_ROOT / "scripts" / "lib" / "plugin_mcp_servers.py"
-    )
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.LOCAL_SERVERS
-
-
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
@@ -60,7 +49,7 @@ def bundled_browser_servers() -> list:
     """The browser families .mcp.json bundles, LOCAL (Claude-only) servers excluded."""
     assert SSOT_MCP.is_file(), f"SSOT missing: {SSOT_MCP}"
     raw = json.loads(SSOT_MCP.read_text(encoding="utf-8")).get("mcpServers", {})
-    return [name for name in raw if name not in _local_servers()]
+    return [name for name in raw if name not in local_mcp_servers()]
 
 
 @pytest.fixture(scope="module")
@@ -238,7 +227,7 @@ def test_local_servers_are_claude_only_and_absent_from_derived_manifests(gemini_
     Codex/Gemini manifests would ship an entry neither runtime could ever launch. Assert the
     premise (it really is in .mcp.json) AND the exclusion (it is absent from both derived
     manifests) so this test cannot pass by accident if the premise ever stops holding."""
-    local = _local_servers()
+    local = local_mcp_servers()
 
     raw = json.loads(SSOT_MCP.read_text(encoding="utf-8")).get("mcpServers", {})
     present_in_ssot = local & set(raw)

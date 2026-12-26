@@ -15,7 +15,6 @@ Business rules protected:
 CPU-only: no PostgreSQL, no Odoo, no network. Uses the real library modules.
 """
 
-import importlib.util
 import shlex
 import subprocess
 import sys
@@ -24,19 +23,14 @@ from pathlib import Path
 
 import pytest
 
+from conftest import load_module
+
 ROOT = Path(__file__).resolve().parent.parent
 LIB = ROOT / "plugins" / "odoo-ai-agents" / "scripts" / "lib"
 INSTANCES_IO = LIB / "instances_io.py"
 
 
-def _load_module(name, path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-io = _load_module("instances_io", INSTANCES_IO)
+io = load_module("instances_io", INSTANCES_IO)
 
 
 # ---------------------------------------------------------------------------
@@ -78,17 +72,11 @@ _ITEMS_TWO_PROFILES = [
 ]
 
 
-def test_select_instance_with_profile_returns_correct_item():
-    item, defaulted = io.select_instance(_ITEMS_TWO_PROFILES, "17.0", profile="minimal_17")
+@pytest.mark.parametrize("profile, db_name", [("minimal_17", "odoo_minimal"), ("full_17", "odoo_full")])
+def test_select_instance_with_profile_returns_correct_item(profile, db_name):
+    item, defaulted = io.select_instance(_ITEMS_TWO_PROFILES, "17.0", profile=profile)
     assert item is not None
-    assert item["db_name"] == "odoo_minimal"
-    assert defaulted is False
-
-
-def test_select_instance_with_other_profile_returns_other_item():
-    item, defaulted = io.select_instance(_ITEMS_TWO_PROFILES, "17.0", profile="full_17")
-    assert item is not None
-    assert item["db_name"] == "odoo_full"
+    assert item["db_name"] == db_name
     assert defaulted is False
 
 
@@ -145,7 +133,7 @@ def _make_toml(tmp_path: Path, content: str) -> Path:
     return p
 
 
-def test_cmd_read_emits_inst_profile_empty_for_plain_instance(tmp_path):
+def test_cmd_read_emits_an_empty_profile_and_the_series_as_key_for_a_plain_instance(tmp_path):
     toml = _make_toml(tmp_path, textwrap.dedent("""\
         [[instance]]
         series = "17.0"
@@ -159,20 +147,6 @@ def test_cmd_read_emits_inst_profile_empty_for_plain_instance(tmp_path):
     out = _run_read(toml, "17.0")
     assert "INST_PROFILE" in out, "INST_PROFILE must be emitted"
     assert out["INST_PROFILE"] == "", f"Expected empty profile, got {out['INST_PROFILE']!r}"
-
-
-def test_cmd_read_emits_inst_key_equals_series_for_plain_instance(tmp_path):
-    toml = _make_toml(tmp_path, textwrap.dedent("""\
-        [[instance]]
-        series = "17.0"
-        db_name = "odoo_17"
-        http_port = 8069
-        db_host = "localhost"
-        db_user = "odoo"
-        run_mode = "source"
-        addons_path = ["/fake/addons"]
-    """))
-    out = _run_read(toml, "17.0")
     assert "INST_KEY" in out, "INST_KEY must be emitted"
     assert out["INST_KEY"] == "17.0", f"Expected INST_KEY='17.0', got {out['INST_KEY']!r}"
 

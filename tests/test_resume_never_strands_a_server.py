@@ -62,7 +62,7 @@ TESTS_DIR = Path(__file__).resolve().parent
 if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 
-from test_conf_lifecycle import Sandbox  # noqa: E402
+from test_conf_lifecycle import Sandbox, sandbox  # noqa: E402,F401
 
 requires_bash = pytest.mark.skipif(which("bash") is None, reason="bash not available")
 
@@ -72,15 +72,6 @@ PARKED_PORT = 18371
 RUN_ID = "run-resume-guard"
 
 _LAUNCH_PID_RE = re.compile(r"Odoo starting \(pid: (\d+)")
-
-
-@pytest.fixture
-def sandbox(tmp_path):
-    sb = Sandbox(tmp_path)
-    try:
-        yield sb
-    finally:
-        sb.reap()
 
 
 # ---------------------------------------------------------------------------

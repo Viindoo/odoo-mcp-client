@@ -27,21 +27,11 @@ from pathlib import Path
 
 import pytest
 
+from test_auto_approve_browser import _normalize, _plugin_name  # noqa: E402,F401
+
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "odoo-ai-agents"
 HOOK = PLUGIN / "hooks" / "auto-approve-local.sh"
-
-_SAFE = re.compile(r"[^A-Za-z0-9_-]")
-
-
-def _normalize(name):
-    return _SAFE.sub("_", name)
-
-
-def _plugin_name():
-    data = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-    return _normalize(data["name"])
-
 
 NAME = _plugin_name()
 LOCAL_SERVER = "odoo-local"
@@ -78,12 +68,6 @@ def _silent(payload, env_extra=None):
     assert r.returncode == 0, f"hook must exit 0; stderr={r.stderr}"
     assert r.stdout.strip() == "", f"expected pass-through (no decision); stdout={r.stdout!r}"
     return r
-
-
-def test_hook_file_present_and_executable():
-    assert HOOK.is_file(), f"missing hook: {HOOK}"
-    import os
-    assert os.access(HOOK, os.X_OK), "hook script must be executable"
 
 
 @pytest.mark.parametrize("tool_short", [

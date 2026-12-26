@@ -48,7 +48,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_allocator import _import_allocator  # noqa: E402
-from test_allocator_liveness_v3 import ALLOC, World, _kv  # noqa: E402
+from test_allocator_liveness_v3 import ALLOC, _kv, world  # noqa: E402,F401
+from test_allocator_signal_ownership import _free_port  # noqa: E402,F401
 
 TIMEOUT = 60
 
@@ -123,23 +124,6 @@ print("READY %d" % os.getpid(), flush=True)
 sys.stdout.close()
 time.sleep(600)
 """
-
-
-@pytest.fixture
-def world(tmp_path):
-    w = World(tmp_path)
-    try:
-        yield w
-    finally:
-        w.close()
-
-
-def _free_port():
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
 
 
 def _one_port_world(world):
