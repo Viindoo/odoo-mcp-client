@@ -160,8 +160,7 @@ nothing else (the MCP server's instructions already tell the model what the inde
 lives between `<!-- BEGIN GENERATED TOOLS -->` and `<!-- END GENERATED TOOLS -->` markers and is
 emitted by the SSOT generator. Edits inside the markers are reverted by `make gen-check` and CI. To change a
 skill's tool surface, edit `generator/skill_tool_deps.json` (and `server-surface.json` for tool
-descriptions), then `make gen` and commit the regenerated output. See section 6 and CLAUDE.md
-"SSOT generator".
+descriptions), then `make gen` and commit the regenerated output. See section 6.
 
 **OSM-first prose contract.** Any tool-routing prose must assert that **Odoo Semantic MCP (OSM)
 is the PRIMARY** source for Odoo source/structure (indexed, cross-version, inheritance-resolved,
@@ -425,7 +424,7 @@ make orchestration-check  # capability/contract lint (warn-first standalone; ORC
 
 Then commit via the `git-toolkit:git-ops` skill (it detects the convention and applies the DCO
 sign-off - never hand-run git; the developer-session allowance for bounded reads is in `CLAUDE.md`
-§ Contributions, and the plugin prose rule - no git command at all - in
+§ Git, and the plugin prose rule - no git command at all - in
 `plugins/odoo-ai-agents/snippets/git-delegation.md`) and keep the PR to one logical change. Bump policy (CONTRIBUTING.md "Versioning"): a new
 skill/agent/command is a **minor**;
 docs/fix/refactor is a **patch**. Prefer `make bump` (auto-classifies); never hand-edit version
