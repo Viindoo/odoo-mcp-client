@@ -10,6 +10,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from conftest import load_module
+
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "odoo-ai-agents"
 LIB = PLUGIN / "scripts" / "lib" / "plugin_mcp_servers.py"
@@ -45,11 +47,7 @@ def test_the_routine_set_has_every_lease_instance_and_media_tool_but_the_human_d
 
 
 def _load():
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("plugin_mcp_servers_under_test", LIB)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("plugin_mcp_servers_under_test", LIB)
 
 
 def _copy_plugin(tmp_path):

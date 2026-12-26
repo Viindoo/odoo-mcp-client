@@ -15,12 +15,13 @@ Business rules protected:
     a multi-line array is replaced whole, the file stays parseable by tomllib AND by the text-scan
     fallback older interpreters use, and step 40 never overwrites a declared row.
 
-Every case builds throwaway fixtures under tmp_path; nothing touches the host's catalog.
+Every case builds throwaway fixtures under tmp_path; nothing touches the host's catalog, and no
+step sees the host's PostgreSQL clients or container runtime. A refusal is read as its exit code,
+the untouched file and the names it quotes, never its sentence.
 """
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import re
@@ -32,7 +33,9 @@ from pathlib import Path
 
 import pytest
 
-from conftest import farm_path, real_python3
+from conftest import farm_path, real_python3, load_module
+
+from test_odoo_source_facts import _write  # noqa: E402,F401
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "odoo-ai-agents"
@@ -47,17 +50,22 @@ MATRIX = PLUGIN / "scripts" / "lib" / "odoo-python-matrix.json"
 requires_bash = pytest.mark.skipif(shutil.which("bash") is None, reason="bash not available")
 
 
+# Every client surface a step's database probe can select. Dropped from PATH, so no case asks
+# the host's cluster or container runtime anything and every probe takes the same route on
+# every host.
+_HOST_PG = ("docker", "podman", "psql", "pg_isready", "createdb", "dropdb", "pg_dump", "pg_restore")
+
+_PATH_FARM: dict = {}
+
+
+@pytest.fixture(autouse=True)
+def _bind_path_farm(path_farm):
+    """Bridge the session-scoped `path_farm` factory into `_env`."""
+    _PATH_FARM["get"] = path_farm
+
+
 def _load_io():
-    spec = importlib.util.spec_from_file_location("instances_io_under_test", INSTANCES_IO)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-def _write(path: Path, text: str) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-    return path
+    return load_module("instances_io_under_test", INSTANCES_IO)
 
 
 def _core(tmp_path: Path, *, min_py=(3, 11), max_py=(3, 13), load="base,web", name="core") -> Path:
@@ -86,6 +94,7 @@ def _addon(base: Path, name: str, init: str = "") -> None:
 
 def _env(tmp_path: Path, catalog: Path) -> dict:
     env = dict(os.environ)
+    env["PATH"] = farm_path(_PATH_FARM["get"](drop=_HOST_PG))
     env["ODOO_AI_INSTANCES"] = str(catalog)
     env["ODOO_AI_HOME"] = str(tmp_path / "home")
     env.pop("ODOO_AI_PROFILE_SPEC", None)
@@ -183,15 +192,15 @@ def test_string_upsert_still_escapes_and_round_trips(tmp_path):
     assert tomllib.loads(catalog.read_text())["instance"][1]["python"] == hostile
 
 
-@pytest.mark.parametrize("series, profile, needle", [
-    ("16.0", "", "declare it first"),
-    ("17.0", "nope", "declare it first"),
+@pytest.mark.parametrize("series, profile, label", [
+    ("16.0", "", "16.0"),
+    ("17.0", "nope", "17.0:nope"),
 ])
 def test_upsert_refuses_an_undeclared_row_and_leaves_the_file_untouched(tmp_path, series, profile,
-                                                                         needle):
+                                                                         label):
     catalog = _write(tmp_path / "instances.toml", CATALOG)
     res = _upsert(catalog, series, profile, "server_wide_modules[]=x")
-    assert res.returncode == 1 and needle in res.stderr
+    assert res.returncode == 1 and label in res.stderr, "the refusal names the row asked for"
     assert catalog.read_text() == CATALOG
 
 
@@ -395,7 +404,7 @@ def test_propose_says_when_the_core_default_is_unreadable(tmp_path):
 def test_propose_refuses_an_undeclared_row(tmp_path):
     catalog = _write(tmp_path / "instances.toml", '[[instance]]\nseries = "16.0"\naddons_path = []\n')
     res = _run([STEP46, "propose", "--series", "17.0"], _env(tmp_path, catalog))
-    assert res.returncode == 1 and "declare it first" in res.stderr
+    assert res.returncode == 1 and "17.0" in res.stderr, "the refusal names the series asked for"
 
 
 @requires_bash
@@ -435,10 +444,10 @@ def test_record_of_an_empty_list_is_a_confirmed_none(tmp_path):
 
 @requires_bash
 @pytest.mark.parametrize("args, needle", [
-    (["--series", "17.0", "--profile", "p1"], "--modules is required"),
-    (["--series", "17.0", "--profile", "p1", "--modules", "good,bad-name"], "not an Odoo module"),
-    (["--series", "17.0", "--profile", "p1", "--modules", "a;rm -rf x"], "not an Odoo module"),
-])
+    (["--series", "17.0", "--profile", "p1"], "--modules"),
+    (["--series", "17.0", "--profile", "p1", "--modules", "good,bad-name"], "'bad-name'"),
+    (["--series", "17.0", "--profile", "p1", "--modules", "a;rm -rf x"], "a;rm"),
+], ids=["no-list", "hyphen-in-a-name", "shell-characters"])
 def test_record_refuses_an_unconfirmed_or_invalid_list(tmp_path, args, needle):
     core = _core(tmp_path)
     catalog = _catalog_for(tmp_path, core, tmp_path / "custom")
@@ -464,8 +473,10 @@ def test_step40_never_overwrites_a_row_whose_server_wide_set_was_confirmed(tmp_p
     env46 = _env(tmp_path, catalog)
     assert _run([STEP46, "record", "--series", "17.0", "--modules", "to_base"],
                 env46).returncode == 0
+    confirmed = catalog.read_bytes()
     res = _run([STEP40, "apply"], env, cwd=project)
-    assert res.returncode == 0 and "already declared" in res.stdout
+    assert res.returncode == 0, res.stderr
+    assert catalog.read_bytes() == confirmed, "a declared row is left byte for byte"
     rows = tomllib.loads(catalog.read_text())["instance"]
     assert len(rows) == 1 and rows[0]["server_wide_modules"] == ["to_base"]
 
@@ -478,6 +489,13 @@ def _catalog_with_core(tmp_path: Path, core: Path | None, series: str = "17.0") 
                   '[[instance]]\nseries = "%s"\naddons_path = ["%s"]\n' % (series, addons))
 
 
+def _recommended(stdout: str, series: str) -> str:
+    """The interpreter `45-venv.sh suggest` recommends: only its report line carries it."""
+    found = re.findall(r"^Recommended Python for Odoo %s: (\S+)" % re.escape(series), stdout, re.M)
+    assert len(found) == 1, stdout
+    return found[0]
+
+
 @requires_bash
 def test_suggest_reads_the_range_from_the_checkout_not_the_table(tmp_path):
     table = json.loads(MATRIX.read_text())["odoo_python_matrix"]["17.0"]
@@ -487,14 +505,14 @@ def test_suggest_reads_the_range_from_the_checkout_not_the_table(tmp_path):
     assert "3.11-3.13" in res.stdout and "release.py" in res.stdout
     assert "(%s-%s" % (table["min"], table["max"]) not in res.stdout
     # the table's editorial pick is honoured while it lies inside the source range
-    assert "Recommended Python for Odoo 17.0: %s" % table["recommended"] in res.stdout
+    assert _recommended(res.stdout, "17.0") == table["recommended"]
 
 
 @requires_bash
 def test_suggest_recommends_the_source_minimum_when_the_table_pick_is_out_of_range(tmp_path):
     core = _core(tmp_path, min_py=(3, 40), max_py=(3, 41))
     res = _run([STEP45, "suggest", "17.0"], _env(tmp_path, _catalog_with_core(tmp_path, core)))
-    assert "Recommended Python for Odoo 17.0: 3.40" in res.stdout
+    assert _recommended(res.stdout, "17.0") == "3.40"
 
 
 @requires_bash
@@ -502,15 +520,15 @@ def test_suggest_covers_a_series_the_table_does_not_know(tmp_path):
     core = _core(tmp_path, min_py=(3, 13), max_py=(3, 15))
     res = _run([STEP45, "suggest", "99.0"],
                _env(tmp_path, _catalog_with_core(tmp_path, core, series="99.0")))
-    assert "3.13-3.15" in res.stdout and "Recommended Python for Odoo 99.0: 3.13" in res.stdout
+    assert "3.13-3.15" in res.stdout and _recommended(res.stdout, "99.0") == "3.13"
 
 
 @requires_bash
 def test_suggest_falls_back_to_the_table_only_without_a_readable_checkout(tmp_path):
     table = json.loads(MATRIX.read_text())["odoo_python_matrix"]["17.0"]
     res = _run([STEP45, "suggest", "17.0"], _env(tmp_path, _catalog_with_core(tmp_path, None)))
-    assert "fallback table" in res.stdout
-    assert "Recommended Python for Odoo 17.0: %s" % table["recommended"] in res.stdout
+    assert "%s-%s" % (table["min"], table["max"]) in res.stdout and "release.py" not in res.stdout
+    assert _recommended(res.stdout, "17.0") == table["recommended"]
 
 
 @requires_bash
@@ -526,7 +544,8 @@ def test_step40_python_hint_is_read_from_the_spec_checkout(tmp_path):
     res = _run([STEP40, "apply"], env, cwd=project)
     assert res.returncode == 0, res.stderr
     text = catalog.read_text()
-    assert "suggested Python for 17.0: 3.40 (supported 3.40-3.41" in text, text
+    (hint,) = [ln for ln in text.splitlines() if ln.startswith('python = ""')]
+    assert "3.40-3.41" in hint and re.search(r": 3\.40\b", hint), hint
 
 
 @requires_bash
@@ -550,7 +569,8 @@ def test_record_env_warns_when_the_venv_python_is_outside_the_source_range(tmp_p
     env = _env(tmp_path, catalog)
     env["ODOO_AI_PG_PROBE_TIMEOUT"] = "2"
     res = _run([STEP45, "record-env", "--series", "17.0"], env)
-    assert "Python 3.9, outside the range Odoo 17.0 declares" in res.stderr, res.stderr
+    for named in ("3.9", "3.40-3.41", "create-venv --series 17.0"):
+        assert named in res.stderr, "the warning names %s: %s" % (named, res.stderr)
     row = tomllib.loads(catalog.read_text())["instance"][0]
     assert row["python"] == str(venv_py) and row["odoo_root"] == str(core), (
         "the warning is advisory: verified facts are still recorded")
@@ -558,10 +578,9 @@ def test_record_env_warns_when_the_venv_python_is_outside_the_source_range(tmp_p
 
 # ============================================================ create-venv --tool pip interpreter selection
 #
-# Defect this guards: `create-venv --tool pip` used to try `python$pyver` and, the
-# moment that exact binary was missing, silently fall back to bare `python3` -
-# whatever version that happened to be - building (and RECORDING) a venv with the
-# wrong interpreter. It must instead look for another interpreter still inside the
+# `create-venv --tool pip` must never answer a missing `python$pyver` with bare
+# `python3`, whatever version that happens to be, and build (and RECORD) a venv
+# with the wrong interpreter. It looks for another interpreter still inside the
 # series' declared range (PATH, pyenv, an already-installed uv-managed python - never
 # fetched) and say which it picked, or refuse with NEEDS_CONTEXT (exit 3, like the
 # Python 2 path) and record nothing.
@@ -601,7 +620,7 @@ exec {real_py3} "$@"
 
 
 @requires_bash
-def test_create_venv_pip_refuses_rather_than_fall_back_to_an_out_of_range_python3(tmp_path, path_farm):
+def test_create_venv_pip_refuses_rather_than_fall_back_to_an_out_of_range_python3(tmp_path):
     """No interpreter anywhere is inside the checkout's declared range (3.40-3.41,
     unreachable on a real host - the same exotic pair other tests in this file use to
     guarantee a real host's ambient `python3` is NOT in range): refuse, build nothing,
@@ -611,7 +630,6 @@ def test_create_venv_pip_refuses_rather_than_fall_back_to_an_out_of_range_python
     catalog = _write(tmp_path / "instances.toml",
                      '[[instance]]\nseries = "17.0"\naddons_path = ["%s"]\n' % (core / "addons"))
     env = _env(tmp_path, catalog)
-    env["PATH"] = farm_path(path_farm())
     env["ODOO_AI_PG_PROBE_TIMEOUT"] = "2"
     venv_path = tmp_path / "venv"
     res = _run([STEP45, "create-venv", "--series", "17.0", "--tool", "pip",
@@ -638,7 +656,7 @@ def test_create_venv_pip_locates_an_in_range_interpreter_instead_of_a_silent_wro
     stub.write_text(_pip_range_python_stub(real_python3()), encoding="utf-8")
     stub.chmod(0o755)
     env = _env(tmp_path, catalog)
-    env["PATH"] = farm_path(path_farm(), own_bin)
+    env["PATH"] = farm_path(path_farm(drop=_HOST_PG), own_bin)
     env["ODOO_AI_PG_PROBE_TIMEOUT"] = "2"
     venv_path = tmp_path / "venv"
     res = _run([STEP45, "create-venv", "--series", "17.0", "--tool", "pip",
@@ -652,11 +670,10 @@ def test_create_venv_pip_locates_an_in_range_interpreter_instead_of_a_silent_wro
 
 # ------------------------------------------------ no source upper bound: never claim one
 #
-# Defect this guards: with a checkout that declares only a MINIMUM (setup.py `>=3.6`, the
-# 11.0-14.0 shape), the pip interpreter search used to start at min+20 and walk DOWN, so
-# it picked the NEWEST installed python (3.14 for 13.0) and said it was "inside Odoo's
-# supported range". The source says nothing of the kind. The search must start at the
-# recommended version and go UP (oldest acceptable first), say that no upper bound is
+# With a checkout that declares only a MINIMUM (setup.py `>=3.6`, the 11.0-14.0 shape), a
+# search walking down from a high guess would pick the NEWEST installed python and call it
+# supported; the source says nothing of the kind. The search starts at the
+# recommended version and goes UP (oldest acceptable first), say that no upper bound is
 # declared, and treat the fallback table's editorial max - when it has one - as a soft cap.
 
 def _poisoned_python_stub(marker: Path) -> str:
@@ -687,7 +704,7 @@ def _open_range_world(tmp_path: Path, path_farm, series: str, good: list[str], b
         stub.chmod(0o755)
     env = _env(tmp_path, catalog)
     # uv and pyenv would otherwise offer the host's own interpreters ahead of the stubs.
-    env["PATH"] = farm_path(path_farm(drop=("uv", "uvx") + drop), own_bin)
+    env["PATH"] = farm_path(path_farm(drop=_HOST_PG + ("uv", "uvx") + drop), own_bin)
     env["PYENV_ROOT"] = str(tmp_path / "no-pyenv")
     env["ODOO_AI_PG_PROBE_TIMEOUT"] = "2"
     return core, catalog, env, marker
@@ -746,10 +763,9 @@ def test_create_venv_pip_uses_an_interpreter_above_the_soft_cap_only_with_a_warn
 
 # ------------------------------------------------ record-env selects its row before probing
 #
-# Defect this guards: `record-env --series S` with no --profile on a series whose rows are all
-# profiled read one of them anyway, printed its DB_AUTH / CREATEDB preflight lines and only then
-# refused to record - facts for a row nobody selected. And with a profiled row listed BEFORE the
-# unprofiled one, it read the profiled row's python and recorded it onto the unprofiled row.
+# `record-env --series S` with no --profile selects its row before it reads or probes anything:
+# on a series whose rows are all profiled it refuses with no DB_AUTH / CREATEDB facts for a row
+# nobody selected, and a profiled row listed BEFORE the unprofiled one never lends it its python.
 
 def _stub_venv_python(path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)

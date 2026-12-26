@@ -31,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from odoo_local_mcp_harness import McpClient, hermetic_env, structured  # noqa: E402
 from test_allocator_liveness_v3 import ALLOC, World  # noqa: E402
 from test_odoo_local_mcp_lease import Session  # noqa: E402
+from test_allocator_parked_tree_identity import _parked, _tree  # noqa: E402,F401
 
 SERIES = "17.0"
 RUN = "run-own"
@@ -64,21 +65,6 @@ def world(tmp_path):
         yield w
     finally:
         w.close()
-
-
-def _tree(world, name):
-    path = world.tmp / name / "addons"
-    path.mkdir(parents=True)
-    return path
-
-
-def _parked(world, env, tree, run_id):
-    p, out = world.acquire(env, "--no-create", "--addons-path-override", str(tree), run_id=run_id)
-    assert p.returncode == 0, p.stderr
-    token = out["ALLOC_TOKEN"]
-    p = world.run(env, "park", token, "--run-id", run_id)
-    assert p.returncode == 0, p.stderr
-    return token
 
 
 def _query(world, env, tree, *extra):

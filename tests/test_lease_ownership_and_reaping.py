@@ -19,7 +19,6 @@ These assert on OBSERVABLE behavior (exit code, stdout markers, the actual
 psql/dropdb subprocess invocations recorded by a stub) - never on internals.
 """
 
-import importlib.util
 import os
 import socket
 import subprocess
@@ -30,44 +29,23 @@ from pathlib import Path
 
 import pytest
 
+from conftest import load_module
+
+from test_allocator import _env, _with_ownership  # noqa: E402,F401
+
 ROOT = Path(__file__).resolve().parent.parent
 ALLOC = ROOT / "plugins" / "odoo-ai-agents" / "scripts" / "lib" / "allocator.py"
 
 
 def _import_allocator():
-    spec = importlib.util.spec_from_file_location("allocator_under_test_reaping", ALLOC)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("allocator_under_test_reaping", ALLOC)
 
-
-_OWNERSHIP_FLAGS = ("--run-id", "--session", "--allow-unowned")
-
-
-def _with_ownership(args):
-    """`acquire` REFUSES a lease with no owner (exit 10) - an ownerless lease cannot be released by
-    ownership, cannot be correlated to the subagent holding it, and is invisible to its own run's
-    audit. Cases in this file exercise other allocator behaviour and genuinely want an ownerless
-    lease, so they take the documented opt-out. Injected in ONE place rather than at ~50 call
-    sites, and only when the case named no ownership flag itself - so a case that DOES care about
-    ownership still says so by passing its own --run-id."""
-    if args and args[0] == "acquire" and not any(a in _OWNERSHIP_FLAGS for a in args):
-        return (*args, "--allow-unowned")
-    return args
 
 def _run(env, *args, cwd=None):
     return subprocess.run(
         [sys.executable, str(ALLOC), *_with_ownership(args)],
         capture_output=True, text=True, env=env, cwd=cwd,
     )
-
-
-def _base_env(home: Path, toml: Path) -> dict:
-    e = dict(os.environ)
-    e["ODOO_AI_HOME"] = str(home)
-    e["ODOO_AI_INSTANCES"] = str(toml)
-    e["HOME"] = str(home)
-    return e
 
 
 # --------------------------------------------------------------------------- #
@@ -125,7 +103,7 @@ def test_acquire_refuses_to_default_addons_path_from_a_mismatched_worktree(tmp_p
     home.mkdir()
     toml = tmp_path / "instances.toml"
     toml.write_text(_toml_with_addons(principal), encoding="utf-8")
-    env = _base_env(home, toml)
+    env = _env(home, toml)
 
     p = _run(env, "acquire", "--series", "17.0", "--mode", "ephemeral",
               "--no-create", "--ports", "0", cwd=str(worktree))
@@ -155,7 +133,7 @@ def test_addons_path_override_bypasses_the_worktree_mismatch_refusal(tmp_path):
     home.mkdir()
     toml = tmp_path / "instances.toml"
     toml.write_text(_toml_with_addons(principal), encoding="utf-8")
-    env = _base_env(home, toml)
+    env = _env(home, toml)
 
     p = _run(env, "acquire", "--series", "17.0", "--mode", "ephemeral",
               "--no-create", "--ports", "0",
@@ -177,7 +155,7 @@ def test_acquire_from_the_principal_checkout_itself_is_not_refused(tmp_path):
     home.mkdir()
     toml = tmp_path / "instances.toml"
     toml.write_text(_toml_with_addons(principal), encoding="utf-8")
-    env = _base_env(home, toml)
+    env = _env(home, toml)
 
     p = _run(env, "acquire", "--series", "17.0", "--mode", "ephemeral",
               "--no-create", "--ports", "0", cwd=str(principal))
@@ -200,7 +178,7 @@ def test_acquire_from_an_unrelated_git_repo_is_not_refused(tmp_path):
     home.mkdir()
     toml = tmp_path / "instances.toml"
     toml.write_text(_toml_with_addons(principal), encoding="utf-8")
-    env = _base_env(home, toml)
+    env = _env(home, toml)
 
     p = _run(env, "acquire", "--series", "17.0", "--mode", "ephemeral",
               "--no-create", "--ports", "0", cwd=str(unrelated))
@@ -223,7 +201,7 @@ def test_readonly_mode_is_never_blocked_by_the_worktree_mismatch_guard(tmp_path)
     home.mkdir()
     toml = tmp_path / "instances.toml"
     toml.write_text(_toml_with_addons(principal), encoding="utf-8")
-    env = _base_env(home, toml)
+    env = _env(home, toml)
 
     p = _run(env, "acquire", "--series", "17.0", "--mode", "readonly", cwd=str(worktree))
     assert p.returncode == 0, p.stderr
@@ -654,7 +632,7 @@ def test_help_spelling_never_creates_a_lease_row_on_any_subcommand(tmp_path, sub
     home.mkdir()
     toml = tmp_path / "instances.toml"
     toml.write_text(CATALOG_TOML, encoding="utf-8")
-    env = _base_env(home, toml)
+    env = _env(home, toml)
 
     p = _run(env, subcommand, "--series", "17.0", "--mode", "ephemeral", help_token)
     assert p.returncode == 0, (

@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   the full parameter table only for a parameter its own list leaves open; the run-tests procedure
   of `odoo-instance-ops` is a file read for that operation. `odoo-instance-ops` and `odoo-planner`
   are inside the size limit of an agent body, and the planner no longer reads other agents' files.
+- Tests: the suite guards the same rules with fewer tests (7,457 -> 7,394 collected) and asserts
+  what the code decides - an exit code, an error code, a field, a path - where it asserted how a
+  message was worded. During a test session `python3` is the interpreter that runs pytest, so the
+  scripts and hooks under test run on the venv's Python on a developer machine as on CI.
 
 ### Fixed
 

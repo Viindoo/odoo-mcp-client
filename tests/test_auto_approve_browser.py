@@ -66,10 +66,6 @@ def _run(payload, env_extra=None):
     )
 
 
-def test_hook_file_present_and_executable():
-    assert HOOK.is_file(), f"missing hook: {HOOK}"
-
-
 def test_browser_headed_tool_is_allowed():
     r = _run({"tool_name": HEADED_TOOL, "hook_event_name": "PermissionRequest"})
     assert r.returncode == 0, f"hook must exit 0; stderr={r.stderr}"

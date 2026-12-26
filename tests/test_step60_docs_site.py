@@ -105,8 +105,6 @@ def machine(tmp_path, _machine_template):
     return _machine_in(tmp_path, _machine_template)
 
 
-
-
 def _run(machine, *args):
     env = {**os.environ, "ODOO_AI_HOME": str(machine["home"]),
            "ODOO_AI_INSTANCES": str(machine["catalog"]), "TEST_BACKUP_TS": "1700000000"}
@@ -164,9 +162,19 @@ def recorded_rich(_machine_template, tmp_path_factory):
             "show": _run(machine, "show", "--key", "docs")}
 
 
+@pytest.fixture()
+def declared(machine, recorded):
+    """`machine` with the standard row already declared: the file the module's one `record` wrote,
+    pointed at this machine's clone."""
+    text = recorded["machine"]["sites"].read_text(encoding="utf-8")
+    machine["sites"].write_text(text.replace(str(recorded["machine"]["docs"]), str(machine["docs"])),
+                                encoding="utf-8")
+    return machine
+
+
 # ---------------------------------------------------------------- check
 
-def test_check_fails_with_a_one_line_remedy_when_no_site_is_declared(machine):
+def test_check_fails_and_writes_nothing_when_no_site_is_declared(machine):
     res = _run(machine, "check")
     assert res.returncode != 0
     assert not machine["sites"].exists()
@@ -195,8 +203,8 @@ def test_check_names_what_an_incomplete_row_still_lacks(machine):
     assert "check_shot" in res.stdout
 
 
-def test_check_fails_when_the_capture_instance_left_the_catalog(machine):
-    assert _record(machine, _row(machine)).returncode == 0
+def test_check_fails_when_the_capture_instance_left_the_catalog(declared):
+    machine = declared
     machine["catalog"].write_text('[[instance]]\nseries = "17.0"\naddons_path = ["/x"]\n', encoding="utf-8")
     res = _run(machine, "check")
     assert res.returncode != 0
@@ -359,8 +367,8 @@ def test_record_adds_a_row_without_touching_another_row_or_a_comment(machine):
     assert _run(machine, "check").returncode == 0
 
 
-def test_record_replaces_the_row_of_the_same_key_and_leaves_the_others(machine):
-    assert _record(machine, _row(machine)).returncode == 0
+def test_record_replaces_the_row_of_the_same_key_and_leaves_the_others(declared):
+    machine = declared
     assert _record(machine, _row(machine, key="second", audience="partners")).returncode == 0
     before = tomllib.loads(machine["sites"].read_text(encoding="utf-8"))["site"]
     changed = _row(machine, audience="everyone")
@@ -439,13 +447,10 @@ def test_show_returns_the_row_as_json_for_a_skill_to_read(recorded):
     assert json.loads(recorded["show_one"].stdout) == row
     every = json.loads(recorded["show_all"].stdout)
     assert every == [row]
-    for series, entry in row["series"].items():
-        assert entry.get("instance"), series
 
 
-def test_show_fails_for_an_undeclared_key_and_names_the_declared_ones(machine):
-    assert _record(machine, _row(machine)).returncode == 0
-    res = _run(machine, "show", "--key", "nope")
+def test_show_fails_for_an_undeclared_key_and_names_the_declared_ones(recorded):
+    res = _run(recorded["machine"], "show", "--key", "nope")
     assert res.returncode != 0
     assert "Traceback" not in res.stderr
     assert "nope" in res.stderr
@@ -502,8 +507,8 @@ def test_a_clone_on_any_one_series_is_enough_for_every_series(machine):
     assert _run(machine, "check").returncode == 0
 
 
-def test_check_names_the_missing_clone_of_a_row_edited_by_hand(machine):
-    assert _record(machine, _row(machine)).returncode == 0
+def test_check_names_the_missing_clone_of_a_row_edited_by_hand(declared):
+    machine = declared
     text = machine["sites"].read_text(encoding="utf-8")
     machine["sites"].write_text(
         "".join(l for l in text.splitlines(keepends=True) if not l.startswith("clone =")),

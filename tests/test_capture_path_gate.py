@@ -10,7 +10,6 @@ allows with an advisory, never strands them.
 
 Each case runs the real hook script with a temporary $ODOO_AI_HOME and a temporary Claude config.
 """
-import importlib.util
 import json
 import os
 import re
@@ -18,6 +17,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
+
+from conftest import load_module
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "odoo-ai-agents"
@@ -27,15 +28,12 @@ CAPTURE_PY = PLUGIN / "scripts" / "lib" / "capture_paths.py"
 PATHS_PY = PLUGIN / "scripts" / "lib" / "paths.py"
 
 BUNDLED = "mcp__plugin_odoo-ai-agents_chrome-devtools__"
-FAMILIES = ["chrome-devtools", "chrome-devtools-headed", "playwright", "playwright-headed",
-            "pagecast", "pagecast-headed"]
+FAMILIES = load_module("browser_mcp_servers_under_test",
+                       PLUGIN / "scripts" / "lib" / "browser_mcp_servers.py").ALL_SERVERS
 
 
 def _load_capture():
-    spec = importlib.util.spec_from_file_location("capture_paths_under_test", CAPTURE_PY)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("capture_paths_under_test", CAPTURE_PY)
 
 
 @pytest.fixture
@@ -72,6 +70,16 @@ def _run(world, tool, tool_input, *, cwd="/repo", **env_over):
 
 def _denied(out):
     return bool(out) and out.get("hookSpecificOutput", {}).get("permissionDecision") == "deny"
+
+
+def _names_dir(text, path):
+    """`text` names the directory `path` itself, not only something under it."""
+    return re.search(re.escape(str(path)) + r"(?![\w/-])", text) is not None
+
+
+def _suggested_dirs(reason):
+    """The fresh adhoc run dirs a message offers as a place to write."""
+    return [Path(d) for d in re.findall(r"(\S+/visual/adhoc/[a-z0-9-]+-\d{8}-[0-9a-f]{4})", reason)]
 
 
 def _advised(out):
@@ -116,10 +124,7 @@ def test_a_relative_screenshot_path_is_denied_with_a_concrete_destination(world)
     reason = _reason(out)
     assert "<" not in reason and ">" not in reason, f"unresolved placeholder: {reason}"
     assert reason.isascii(), reason
-    m = re.search(r"Write it under (\S+?)/? \(", reason)
-    assert m, reason
-    target = Path(m.group(1))
-    assert re.fullmatch(r"[a-z0-9-]+-\d{8}-[0-9a-f]{4}", target.name), target.name
+    (target,) = _suggested_dirs(reason)
     assert target.parent == Path(_isolate_of(world, proj)) / "visual" / "adhoc"
 
 
@@ -144,8 +149,8 @@ def test_the_suggested_destination_passes_the_gate(world):
     proj = _project(world)
     reason = _reason(_run(world, BUNDLED + "take_screenshot", {"filePath": "a.png"},
                           cwd=str(proj)))
-    target = re.search(r"Write it under (\S+?)/? \(", reason).group(1)
-    assert _run(world, BUNDLED + "take_screenshot", {"filePath": target + "/a.png"},
+    (target,) = _suggested_dirs(reason)
+    assert _run(world, BUNDLED + "take_screenshot", {"filePath": str(target / "a.png")},
                 cwd=str(proj)) is None
 
 
@@ -154,12 +159,12 @@ def test_the_destination_follows_a_worktree_dir_override(world):
     override = world["tmp"] / "custom-isolate"
     reason = _reason(_run(world, BUNDLED + "take_screenshot", {"filePath": "a.png"},
                           cwd=str(proj), ODOO_AI_WORKTREE_DIR=str(override)))
-    assert f"Write it under {override / 'visual' / 'adhoc'}/" in reason, reason
+    assert [d.parent for d in _suggested_dirs(reason)] == [override / "visual" / "adhoc"], reason
     assert not override.exists(), "naming the destination must not create it"
 
 
 @pytest.mark.parametrize("tool,key,remedy", [
-    (BUNDLED + "take_screenshot", "filePath", "omit filePath to get the image inline"),
+    (BUNDLED + "take_screenshot", "filePath", "omit filePath"),
     ("mcp__playwright__browser_take_screenshot", "filename",
      "BLOCKED(state root unresolvable - cannot place evidence)"),
     ("mcp__pagecast__convert_to_gif", "webmPath",
@@ -177,7 +182,8 @@ def test_without_a_resolvable_run_dir_the_remedy_is_the_familys_way_out(world, t
     out = _run(world, tool, {key: "x.png"}, cwd=str(bare))
     assert _denied(out), out
     reason = _reason(out)
-    assert remedy in reason and "Write it under" not in reason, reason
+    assert remedy in reason and not _suggested_dirs(reason), reason
+    assert ("BLOCKED(" in reason) == remedy.startswith("BLOCKED("), reason
     assert "<" not in reason and reason.isascii(), reason
 
 
@@ -196,7 +202,7 @@ def test_a_capture_may_never_overwrite_the_lease_registry(world, tool, key):
     for target in (world["state"] / "runtime" / "leases.json", world["state"] / "visual" / "x.png"):
         out = _run(world, tool, {key: str(target)})
         assert _denied(out), (target, out)
-        assert "is outside " + str(world["state"] / "projects") in _reason(out)
+        assert _names_dir(_reason(out), world["state"] / "projects"), "the refusal names the capture area"
 
 
 def test_a_relative_path_is_denied_even_when_the_hook_runs_inside_the_state_root(world):
@@ -214,7 +220,7 @@ def test_a_relative_path_is_denied_even_when_the_hook_runs_inside_the_state_root
 def test_an_absolute_path_outside_the_state_root_is_denied(world):
     out = _run(world, BUNDLED + "take_screenshot", {"filePath": str(world["tmp"] / "repo" / "a.png")})
     assert _denied(out), out
-    assert "is outside " + str(world["state"] / "projects") in _reason(out)
+    assert _names_dir(_reason(out), world["state"] / "projects"), "the refusal names the capture area"
 
 
 def test_a_traversal_out_of_the_state_root_is_denied(world):
@@ -280,10 +286,10 @@ def test_playwright_is_sent_to_chrome_devtools_when_the_run_dir_is_unwritable_fo
                cwd=str(proj), ODOO_AI_WORKTREE_DIR=str(override))
     assert _denied(out), out
     reason = _reason(out)
-    assert "Write it under" not in reason, reason
-    assert "make this capture with chrome-devtools" in reason
+    assert not _suggested_dirs(reason), reason
+    assert "chrome-devtools" in reason, "the family that can write there is named"
     assert "BLOCKED(run dir outside the playwright capture area)" in reason
-    assert "state root unresolvable" not in reason, "the state root DID resolve here"
+    assert "BLOCKED(state root unresolvable" not in reason, "the state root DID resolve here"
     assert reason.isascii() and "<" not in reason, reason
 
 
@@ -292,10 +298,10 @@ def test_playwright_gets_a_concrete_dir_when_its_run_dir_is_in_the_capture_area(
     proj = _project(world)
     reason = _reason(_run(world, "mcp__playwright__browser_take_screenshot",
                           {"filename": "a.png"}, cwd=str(proj)))
-    target = re.search(r"Write it under (\S+?)/? \(", reason).group(1)
-    assert target.startswith(str(world["state"] / "projects")), reason
+    (target,) = _suggested_dirs(reason)
+    assert world["state"] / "projects" in target.parents, reason
     assert _run(world, "mcp__playwright__browser_take_screenshot",
-                {"filename": target + "/a.png"}, cwd=str(proj)) is None
+                {"filename": str(target / "a.png")}, cwd=str(proj)) is None
 
 
 def test_a_call_with_no_destination_is_allowed(world):
@@ -366,7 +372,7 @@ def test_an_opt_in_family_without_the_flag_is_allowed_with_a_setup_advisory(worl
     _register(world, "chrome-devtools-headed", ["-y", "chrome-devtools-mcp@1", "--isolated"])
     out = _run(world, "mcp__chrome-devtools-headed__take_screenshot", {"filePath": "a.png"})
     assert _advised(out), out
-    assert "relative" in out["systemMessage"]
+    assert "filePath='a.png'" in out["systemMessage"], "this call's destination is named"
     assert out["hookSpecificOutput"]["additionalContext"] == out["systemMessage"]
 
 
@@ -510,14 +516,14 @@ def _gate_matchers():
             if any(HOOK.name in h.get("command", "") for h in g.get("hooks", []))]
 
 
-def test_hooks_json_registers_the_gate_once_and_the_script_is_executable():
+def test_hooks_json_registers_the_gate_once():
     assert len(_gate_matchers()) == 1
-    assert HOOK.is_file() and os.access(HOOK, os.X_OK)
 
 
 @pytest.mark.parametrize("family", FAMILIES)
 @pytest.mark.parametrize("prefix", ["mcp__plugin_odoo-ai-agents_", "mcp__"])
 def test_the_matcher_reaches_every_family_in_both_namespaces(family, prefix):
+    """JSON cannot import the family list; the matcher's alternation is a literal mirror of it."""
     (matcher,) = _gate_matchers()
     assert re.fullmatch(matcher, f"{prefix}{family}__take_screenshot")
 
@@ -530,14 +536,3 @@ def test_the_matcher_reaches_every_family_in_both_namespaces(family, prefix):
 def test_the_matcher_does_not_reach_other_tools(tool):
     (matcher,) = _gate_matchers()
     assert not re.fullmatch(matcher, tool)
-
-
-def test_the_matcher_mirrors_the_family_ssot():
-    """JSON cannot import the family list; the alternation is a literal mirror of it."""
-    spec = importlib.util.spec_from_file_location(
-        "bms_for_matcher", PLUGIN / "scripts" / "lib" / "browser_mcp_servers.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    (matcher,) = _gate_matchers()
-    reached = {f for f in mod.ALL_SERVERS if re.fullmatch(matcher, f"mcp__{f}__x")}
-    assert reached == set(mod.ALL_SERVERS)

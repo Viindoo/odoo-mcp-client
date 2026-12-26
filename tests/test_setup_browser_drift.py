@@ -8,6 +8,7 @@ Everything runs against temp configs, a temp $ODOO_AI_HOME and a stub `claude` C
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -110,56 +111,55 @@ def test_the_resolved_spec_carries_the_state_root(world):
     assert _spec(world, "pagecast") == pagecast
 
 
-def test_check_reports_missing_families(world):
-    assert _step(world, STEP12, "check").returncode == 1
-
-
 def test_check_passes_when_every_family_is_registered_as_specified(world):
     _write_claude_config(world, {s: dict(_spec(world, s), type="stdio") for s in OPTIN})
     res = _step(world, STEP12, "check")
     assert res.returncode == 0, res.stdout + res.stderr
 
 
-def test_check_reports_a_registration_from_before_the_state_root_flags(world):
+def _nothing_registered(world):
+    pass
+
+
+def _one_entry_from_before_the_state_root_flags(world):
     servers = {s: dict(_spec(world, s), type="stdio") for s in OPTIN}
     servers["playwright"] = {"type": "stdio", "command": "npx",
                              "args": ["-y", "@playwright/mcp@0", "--caps=devtools", "--headless",
                                       "--isolated"], "env": {}}
     _write_claude_config(world, servers)
-    assert _step(world, STEP12, "check").returncode == 1
 
 
-def test_check_reports_a_moved_state_root(world):
+def _state_root_moved_since_registration(world):
     _write_claude_config(world, {s: dict(_spec(world, s), type="stdio") for s in OPTIN})
     world["env"]["ODOO_AI_HOME"] = str(world["tmp"] / "moved")
+
+
+@pytest.mark.parametrize("register", [
+    _nothing_registered, _one_entry_from_before_the_state_root_flags, _state_root_moved_since_registration,
+], ids=["nothing-registered", "an-entry-without-the-state-root-flags", "the-state-root-moved"])
+def test_check_reports_a_registration_that_is_missing_or_not_this_machines_spec(world, register):
+    register(world)
     assert _step(world, STEP12, "check").returncode == 1
 
 
-def test_apply_removes_then_re_adds_only_the_drifted_family(world):
-    servers = {s: dict(_spec(world, s), type="stdio") for s in OPTIN}
+def test_apply_re_adds_only_the_drifted_family_and_adds_the_missing_one(world):
+    """A drifted entry is removed then re-added; a missing family is added with its env and without
+    a remove; a family registered as specified is not touched."""
+    servers = {s: dict(_spec(world, s), type="stdio") for s in OPTIN if s != "pagecast"}
     servers["chrome-devtools-headed"] = {"type": "stdio", "command": "npx",
                                          "args": ["-y", "chrome-devtools-mcp@1", "--isolated"]}
     _write_claude_config(world, servers)
     res = _step(world, STEP12, "apply")
     assert res.returncode == 0, res.stdout + res.stderr
-    want = _spec(world, "chrome-devtools-headed")
+    drifted, missing = _spec(world, "chrome-devtools-headed"), _spec(world, "pagecast")
+    # The name precedes -e: --env takes several KEY=VALUE pairs and would swallow a later name.
     assert _claude_calls(world) == [
         ["mcp", "remove", "--scope", "user", "chrome-devtools-headed"],
-        ["mcp", "add", "--scope", "user", "chrome-devtools-headed", "--", "npx", *want["args"]],
+        ["mcp", "add", "--scope", "user", "chrome-devtools-headed", "--", "npx", *drifted["args"]],
+        ["mcp", "add", "--scope", "user", "pagecast",
+         "-e", f"RECORDING_OUTPUT_DIR={missing['env']['RECORDING_OUTPUT_DIR']}",
+         "--", "npx", *missing["args"]],
     ]
-
-
-def test_apply_adds_a_missing_family_with_its_env_and_without_a_remove(world):
-    servers = {s: dict(_spec(world, s), type="stdio") for s in OPTIN if s != "pagecast"}
-    _write_claude_config(world, servers)
-    res = _step(world, STEP12, "apply")
-    assert res.returncode == 0, res.stdout + res.stderr
-    want = _spec(world, "pagecast")
-    # The name precedes -e: --env takes several KEY=VALUE pairs and would swallow a later name.
-    assert _claude_calls(world) == [[
-        "mcp", "add", "--scope", "user", "pagecast",
-        "-e", f"RECORDING_OUTPUT_DIR={want['env']['RECORDING_OUTPUT_DIR']}",
-        "--", "npx", *want["args"]]]
 
 
 def _failing_add_stub(world, *, restore_fails=False):
@@ -300,7 +300,8 @@ def test_an_unreadable_config_is_reported_as_unchecked_never_as_no_drift(world):
     res = _session_start_probe(world)
     assert res.returncode == 0
     assert "gemini" in res.stderr, res.stderr
-    assert "outdated" not in res.stderr, res.stderr
+    # A drifted registration is listed as <runtime>:<server>; none may be.
+    assert not re.search(r"\b(claude|codex|gemini):", res.stderr), res.stderr
 
 
 def _drift_without_tomllib(world, codex):

@@ -56,11 +56,7 @@ MUST_BE_ALLOWED = tuple(
     f"{_PREFIX}_odoo-media__{t}" for t in (
         "media_info", "speech_synthesize", "speech_transcribe", "speech_voices", "speech_probe",
         "youtube_check", "youtube_describe", "youtube_captions", "youtube_status"))
-HUMAN_DECIDED = (f"{_PREFIX}_odoo-local__lease_gc", f"{_PREFIX}_odoo-media__youtube_upload",
-                 f"{_PREFIX}_odoo-media__youtube_set_privacy", f"{_PREFIX}_odoo-media__youtube_delete")
 LOCAL_TOOL_RULES = MUST_BE_ALLOWED
-
-EXCLUDED_SUBPATHS = ("bin/", "venvs/", "node_tools/", "setup-scripts/", "runtime/", "instances.toml")
 
 
 def _run(subcmd, settings_path, odoo_ai_home, env_extra=None, stdin_devnull=True):
@@ -118,10 +114,7 @@ def test_describe_returns_nonempty_one_liner(settings, odoo_ai_home):
 
 _OSM_PLUGIN_RULE = "mcp__plugin_odoo-semantic-mcp_odoo-semantic"
 _OSM_SHORT_RULE = "mcp__odoo-semantic"
-
-
-def _is_osm_rule(a):
-    return any(a == p or a.startswith(p + "__") for p in (_OSM_PLUGIN_RULE, _OSM_SHORT_RULE))
+_OSM_OWNER_COMMAND = "/odoo-semantic-mcp:connect"
 
 
 def _retired_rules(root):
@@ -136,10 +129,6 @@ def _install_script(root):
     script = Path(root) / "scripts" / "lib" / "resolve_project_dir.sh"
     script.parent.mkdir(parents=True, exist_ok=True)
     script.write_text("#!/usr/bin/env bash\n", encoding="utf-8")
-
-
-def _file_rules(allow):
-    return [a for a in allow if a.startswith("Write(") or a.startswith("Edit(")]
 
 
 # ---------------------------------------------------------------------------
@@ -177,7 +166,7 @@ def test_check_fails_before_apply_and_points_at_the_odoo_semantic_owner(before_a
     r = before_apply.check
     assert r.returncode == 1, f"check must exit 1 before apply; stdout={r.stdout} stderr={r.stderr}"
     combined = r.stdout + r.stderr
-    assert _OSM_PLUGIN_RULE in combined and "connect" in combined.lower(), (
+    assert _OSM_PLUGIN_RULE in combined and _OSM_OWNER_COMMAND in combined, (
         "check should report the plugin-form Odoo Semantic rule's absence and point at the connect "
         f"command that owns it; got: {combined!r}"
     )
@@ -193,18 +182,25 @@ def test_apply_is_idempotent(applied):
     assert applied.allow_second == applied.allow, "second apply changed the allow-list (not idempotent)"
 
 
-def test_exact_rules_written_to_the_file_named_by_claude_settings(applied):
-    """Exactly the 2 state-root rules that cover a REAL write path plus the routine local-server
-    tool rules, no more, no fewer - written to the path named by $CLAUDE_SETTINGS and nowhere else
-    (not a sibling settings file, not ~/.claude.json)."""
-    expected = {
+def test_apply_writes_exactly_the_state_root_and_routine_tool_rules_once_each(applied):
+    """The 2 state-root rules that cover a REAL write path (plan and worklog both resolve nested
+    under `projects/**`) plus the routine local-server tool rules, each once - written to the path
+    named by $CLAUDE_SETTINGS and nowhere else (not a sibling settings file, not ~/.claude.json).
+
+    Being the whole list, this is the safety boundary: no Edit over `bin/`, `venvs/`,
+    `node_tools/`, `setup-scripts/`, `runtime/`, `instances.toml` or the whole state root; no
+    `Write(<path>)` rule (Claude Code matches path rules on `Edit(path)` only, and warns at every
+    launch); no Bash rule; no Odoo Semantic rule (its owner is odoo-semantic-mcp's connect
+    command); no rule for lease_gc or the outward YouTube steps (a human decides them), and no
+    blanket server rule."""
+    expected = [
         *LOCAL_TOOL_RULES,
         # `//<abs-path>` = one extra leading slash over the already-absolute $ODOO_AI_HOME, the
         # Claude Code path-permission marker for an ABSOLUTE (not project-relative) match.
         f"Read(/{applied.home}/**)",
         f"Edit(/{applied.home}/projects/**)",
-    }
-    assert set(applied.allow) == expected, f"expected exactly {expected}, got {applied.allow}"
+    ]
+    assert sorted(applied.allow) == sorted(expected), f"expected exactly {expected}, got {applied.allow}"
     assert json.loads(applied.decoy.read_text(encoding="utf-8")) == {}, (
         "must not write to any settings file other than the one named by $CLAUDE_SETTINGS"
     )
@@ -222,61 +218,6 @@ def test_writes_only_permissions_allow(applied):
         f"must never write additionalDirectories; got {applied.data.get('additionalDirectories')}"
     )
     assert "allow" in perms and perms["allow"], "must write permissions.allow[]"
-
-
-def test_never_writes_an_odoo_semantic_rule(applied):
-    assert not any(_is_osm_rule(a) for a in applied.allow), (
-        f"must never write an Odoo Semantic rule (owned by odoo-semantic-mcp connect.md step 5); "
-        f"allow={applied.allow}"
-    )
-
-
-def test_rules_exclude_dangerous_subpaths(applied):
-    """Hard safety boundary: the file-editing path rules must never grant blanket access to
-    bin/, venvs/, node_tools/, setup-scripts/, runtime/, or instances.toml under the state
-    root - each is deferred-code-execution-adjacent, not scratch data.
-
-    The filter stays deliberately wide (`Write(` OR `Edit(`) so this boundary still binds a
-    stray `Write(<path>)` rule if one is ever re-added."""
-    write_edit_rules = _file_rules(applied.allow)
-    assert write_edit_rules, "apply must write at least one file-editing path rule"
-    for rule in write_edit_rules:
-        for excluded in EXCLUDED_SUBPATHS:
-            assert excluded not in rule, (
-                f"Write/Edit rule {rule!r} must not cover excluded subpath {excluded!r} - the "
-                f"hard safety contract of step 32."
-            )
-    # And the whole allow-list, not just Write/Edit, must never wildcard the entire state root
-    # (that would implicitly re-admit the excluded subpaths via a broader match).
-    assert not any(a in (f"Write(/{applied.home}/**)", f"Edit(/{applied.home}/**)") for a in applied.allow), (
-        "must never grant a blanket Write/Edit over the whole state root"
-    )
-
-
-def test_rules_scoped_to_projects_only(applied):
-    """File-editing path rules cover ONLY `projects/**`: both the plan (SHARE) and the
-    per-worktree worklog (ISOLATE) resolve NESTED under it, so a rule scoped anywhere else would
-    never cover a real write path."""
-    for rule in _file_rules(applied.allow):
-        assert "/projects/**" in rule, (
-            f"every file-editing path rule must scope to projects/** (the plan and worklog both "
-            f"resolve nested under it); got {rule!r}"
-        )
-
-
-def test_no_bash_rule_is_written(applied):
-    """The plugin grants no Bash rule: nothing an agent runs through the Bash tool needs one, and
-    a rule nobody uses is clutter in the user's settings file."""
-    offenders = [a for a in applied.allow if a.startswith("Bash(") or "resolve_project_dir" in a]
-    assert not offenders, f"step 32 must never write a Bash rule; offenders: {offenders}"
-
-
-def test_no_write_path_rule_is_ever_written(applied):
-    """Claude Code matches PATH rules on `Edit(path)` only: a `Write(<path>)` rule matches nothing
-    AND makes the CLI print a warning at every launch - and since the SessionStart hook re-applies
-    this step whenever `check` fails, deleting it by hand would bring it back. Never write one."""
-    offenders = [a for a in applied.allow if a.startswith("Write(")]
-    assert not offenders, f"step 32 must never write a Write(<path>) rule; offenders: {offenders}"
 
 
 @pytest.mark.parametrize("rule", [
@@ -302,16 +243,6 @@ def test_refuses_invalid_json(settings, odoo_ai_home):
     )
 
 
-def test_every_routine_tool_of_both_local_servers_is_granted_and_the_human_decided_ones_are_not(applied):
-    """Lease, instance, job, catalog, speech and read-only YouTube tools are granted as exact rules;
-    lease_gc and the outward YouTube steps are not, and no blanket server rule is written."""
-    mcp = [a for a in applied.allow if a.startswith("mcp__")]
-    assert set(MUST_BE_ALLOWED) <= set(mcp), f"missing: {set(MUST_BE_ALLOWED) - set(mcp)}"
-    assert not set(HUMAN_DECIDED) & set(mcp), f"human-decided tool granted: {mcp}"
-    assert not any(a in (f"{_PREFIX}_odoo-local", f"{_PREFIX}_odoo-media") or a.endswith("__*") for a in mcp)
-    assert len(mcp) == len(set(mcp)), "a rule was written twice"
-
-
 LOCAL_SERVER_RULE = f"{_PREFIX}_odoo-local"
 MEDIA_SERVER_RULE = f"{_PREFIX}_odoo-media"
 
@@ -333,30 +264,23 @@ def test_another_plugins_rules_survive_apply(settings, odoo_ai_home, plugin_root
     others = ["mcp__plugin_other_odoo-local__lease_release", "mcp__plugin_other_odoo-local"]
     settings.write_text(json.dumps({"permissions": {"allow": others}}), encoding="utf-8")
 
-    allow, _ = _apply_and_check(settings, odoo_ai_home, plugin_root)
+    _apply_from(plugin_root, settings, odoo_ai_home)
+    allow = _allow(settings)
     assert all(o in allow for o in others), f"another plugin's rules must stay; got {allow}"
     assert all(g in allow for g in LOCAL_TOOL_RULES)
 
 
 @pytest.mark.parametrize("missing", [r for r in LOCAL_TOOL_RULES if r.rsplit("__", 1)[1] in (
     "lease_acquire", "lease_park", "instance_expose", "job_wait", "speech_synthesize")])
-def test_check_fails_while_a_local_tool_rule_is_missing(settings, odoo_ai_home, plugin_root, missing):
-    """Everything but one local-server tool rule is present: check reports the step
+def test_check_fails_while_a_local_tool_rule_is_missing(applied, settings, missing):
+    """Everything an apply leaves but one local-server tool rule is present: check reports the step
     incomplete."""
-    _apply_and_check(settings, odoo_ai_home, plugin_root)
-    data = json.loads(settings.read_text(encoding="utf-8"))
+    data = json.loads(applied.settings.read_text(encoding="utf-8"))
     data["permissions"]["allow"].remove(missing)
     settings.write_text(json.dumps(data), encoding="utf-8")
 
-    r = _run("check", settings, odoo_ai_home, env_extra={"CLAUDE_PLUGIN_ROOT": str(plugin_root)})
+    r = _run("check", settings, applied.home)
     assert r.returncode == 1, f"check must exit 1; stderr={r.stderr}"
-
-
-def test_opt_out_writes_nothing(settings, odoo_ai_home):
-    before = settings.read_text(encoding="utf-8")
-    r = _run("apply", settings, odoo_ai_home, env_extra={"ODOO_AI_NO_AUTO_PERMS": "1"})
-    assert r.returncode == 0, f"opt-out must still exit 0; stderr={r.stderr}"
-    assert settings.read_text(encoding="utf-8") == before, "opt-out must not modify settings"
 
 
 # ---------------------------------------------------------------------------
@@ -535,7 +459,7 @@ def test_an_older_versions_start_changes_nothing_a_newer_version_wrote(settings,
     assert _backups(settings) == backups, "a start with nothing to change must not write"
 
 
-def test_opt_out_removes_nothing(settings, odoo_ai_home, tmp_path):
+def test_opt_out_neither_adds_a_rule_nor_removes_one(settings, odoo_ai_home, tmp_path):
     (own,) = _versions(tmp_path, "4.20.0")
     settings.write_text(json.dumps({"permissions": {"allow": _retired_rules(own)}}), encoding="utf-8")
     before = settings.read_bytes()
@@ -628,7 +552,8 @@ def test_a_relative_double_star_is_not_coverage_so_the_rules_are_added(
     forms: the conservative direction is to still add the rule rather than guess."""
     settings.write_text(json.dumps({"permissions": {"allow": ["Read(**)", "Edit(**)"]}}), encoding="utf-8")
 
-    allow, _ = _apply_and_check(settings, odoo_ai_home, plugin_root)
+    _apply_from(plugin_root, settings, odoo_ai_home)
+    allow = _allow(settings)
     assert f"Read(/{odoo_ai_home}/**)" in allow, f"bare relative Read(**) is not coverage; got {allow}"
     assert f"Edit(/{odoo_ai_home}/projects/**)" in allow, f"bare relative Edit(**) is not coverage; got {allow}"
 

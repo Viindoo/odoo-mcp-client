@@ -4,11 +4,8 @@
 tier going red - that is loud, and someone acts on it. It is a tier that skips ITSELF while its
 siblings print their clean lines, so the run as a whole reads as "nothing to report".
 
-That is not hypothetical. A module declaring the short manifest version `0.3.1` made the resolver
-derive the series `0.3`, no checkout could declare it, and the JS eslint oracle never executed -
-while Tier 2 printed `no issues` directly underneath and the verdict blamed an unresolved
-"toolchain" that was in fact installed and fine. Every visible line was true; the run still read
-as clean.
+Every line of such a run can be true and the run still read as clean: the JS eslint oracle never
+executes (no checkout declares the series) while Tier 2 prints its clean line directly underneath.
 
 So the observable contract these tests protect:
 
@@ -18,12 +15,13 @@ So the observable contract these tests protect:
 - a tier's own clean line never phrases itself as the run's verdict;
 - a tier claims a scan only when it actually scanned something.
 
-Tests assert on the printed contract and the exit code - never on which internal branch ran - so
-a correct refactor cannot break them, and each fails for the right reason.
+Tests read the decisions the run prints - the exit code, each ledger row's state, the verdict token,
+the severity and location of a finding - never its sentences, and never which internal branch ran.
 
 Run with: python3 -m pytest tests/test_verify_frontend_gate_ledger.py -v
 """
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -34,7 +32,13 @@ PLUGIN = ROOT / "plugins" / "odoo-ai-agents"
 SCRIPT = PLUGIN / "scripts" / "verify-frontend.sh"
 
 EXIT_PASS = 0
+EXIT_FAIL = 1
 EXIT_CANNOT_VERIFY = 2
+
+PYTHON_TIER = "Tier 1 Python (ruff)"
+JS_TIER = "Tier 1 JS (eslint oracle)"
+STATIC_TIER = "Tier 2 static OWL/SCSS"
+REFS_TIER = "Tier 2 refs/scheme checks"
 
 
 def _make_repo(base: Path, branch: str = "18.0") -> Path:
@@ -74,6 +78,20 @@ def _run(repo: Path, git_base: Path, *targets: Path):
     )
 
 
+def _out(res):
+    return res.stdout + res.stderr
+
+
+def _ledger(out):
+    """The per-tier ledger as {tier: state}, the state reduced to DID NOT RUN, RAN or n/a."""
+    rows = re.findall(r"^ +(Tier [^:]+?) *: (DID NOT RUN|RAN\b|n/a)", out, re.M)
+    return dict(rows)
+
+
+def _findings(out, severity):
+    return [ln for ln in out.splitlines() if ln.strip().startswith("[%s]" % severity)]
+
+
 @pytest.fixture
 def tree(tmp_path):
     git_base = tmp_path / "git"
@@ -91,12 +109,10 @@ def test_an_unrun_js_gate_is_named_in_the_ledger(tree):
     """
     git_base, repo = tree
     res = _run(repo, git_base, repo / "my_module" / "static" / "src" / "widget.js")
-    out = res.stdout + res.stderr
+    out = _out(res)
 
     assert res.returncode == EXIT_CANNOT_VERIFY, f"expected CANNOT-VERIFY. Output:\n{out}"
-    assert "Gate ledger" in out, f"every run must print the per-tier ledger. Output:\n{out}"
-    ledger = [ln for ln in out.splitlines() if "Tier 1 JS" in ln]
-    assert ledger and "DID NOT RUN" in ledger[0], (
+    assert _ledger(out).get(JS_TIER) == "DID NOT RUN", (
         f"the unrun JS oracle must be reported as DID NOT RUN. Output:\n{out}"
     )
 
@@ -104,42 +120,41 @@ def test_an_unrun_js_gate_is_named_in_the_ledger(tree):
 def test_the_verdict_names_which_gate_did_not_run(tree):
     """Behaviour: the CANNOT-VERIFY line names the gate that did not run.
 
-    The verdict used to assert a single fixed cause ("JS lint toolchain unresolved") for every
-    CANNOT-VERIFY. Here the toolchain is irrelevant - no checkout declares the series - so a
-    fixed cause sends the reader to fix something that was never broken.
+    Here the toolchain is irrelevant - no checkout declares the series - so a verdict that asserts
+    one fixed cause sends the reader to fix something that is not broken.
 
     Fails if the verdict cannot say which gate is missing.
     """
     git_base, repo = tree
     res = _run(repo, git_base, repo / "my_module" / "static" / "src" / "widget.js")
-    out = res.stdout + res.stderr
+    out = _out(res)
 
     verdict = [ln for ln in out.splitlines() if "RESULT: CANNOT-VERIFY" in ln]
-    assert verdict, f"expected a CANNOT-VERIFY verdict. Output:\n{out}"
-    assert "did NOT run" in verdict[0] and "Tier 1 JS" in verdict[0], (
+    assert res.returncode == EXIT_CANNOT_VERIFY and len(verdict) == 1, (
+        f"expected one CANNOT-VERIFY verdict. Output:\n{out}")
+    assert "Tier 1 JS" in verdict[0], (
         f"the verdict must name the gate that did not run. Verdict: {verdict[0]!r}"
-    )
-    assert "DO NOT treat as pass" in verdict[0], (
-        f"the verdict must keep its not-a-pass warning. Verdict: {verdict[0]!r}"
     )
 
 
 def test_a_clean_tier_line_does_not_speak_for_the_whole_run(tree):
-    """Behaviour: Tier 2's clean line is scoped to Tier 2.
+    """Behaviour: a tier's clean line is scoped to that tier.
 
-    A bare `no issues` sitting under a gate that never ran is what made a skipped run read as a
-    clean one. The line must carry its own scope so it cannot be quoted as the verdict.
+    A bare `no issues` sitting under a gate that never ran reads as a clean run. The line carries
+    its own scope so it cannot be quoted as the verdict.
 
-    Fails if Tier 2 announces itself clean without saying what it covers.
+    Fails if a clean line does not say which tier it covers.
     """
     git_base, repo = tree
     res = _run(repo, git_base, repo / "my_module" / "static" / "src" / "widget.js")
-    out = res.stdout + res.stderr
+    out = _out(res)
 
-    clean = [ln for ln in out.splitlines() if "Tier 2 static scan" in ln]
-    assert clean, f"Tier 2 must report its own outcome. Output:\n{out}"
-    assert "Tier 2 only" in clean[0], (
-        f"Tier 2's clean line must scope itself to Tier 2. Line: {clean[0]!r}"
+    clean = [ln for ln in out.splitlines() if "no issues" in ln]
+    # The static scan's own clean line says it covers its tier alone; no field carries that.
+    scan = [ln for ln in clean if "Tier 2 static scan" in ln]
+    assert scan and "Tier 2 only" in scan[0], f"Tier 2's clean line must scope itself. Output:\n{out}"
+    assert all("Tier 2" in ln for ln in clean), (
+        f"a clean line must name the tier it speaks for. Lines: {clean!r}"
     )
 
 
@@ -147,22 +162,19 @@ def test_a_python_only_change_never_claims_a_static_scan(tree):
     """Behaviour: with no .js/.xml/.scss file in scope, Tier 2 reports not-applicable - it does
     not claim to have scanned.
 
-    The file list was spliced as `("${OWL_FILES[@]:-}" "${SCSS_FILES[@]:-}")`, which contributes
-    one EMPTY STRING per empty source array. The list was therefore never length 0, so a
-    Python-only change took the scan branch, scanned nothing, and reported itself clean.
+    Two empty source arrays spliced with a `:-` default yield two empty strings, a file list that
+    is never empty: a Python-only change then takes the scan branch and reports itself clean.
 
     Fails if Tier 2 claims a run over an empty file set.
     """
     git_base, repo = tree
     res = _run(repo, git_base, repo / "my_module" / "models.py")
-    out = res.stdout + res.stderr
+    out = _out(res)
 
-    ledger = [ln for ln in out.splitlines() if "Tier 2 static" in ln]
-    assert ledger, f"the ledger must carry a Tier 2 row. Output:\n{out}"
-    assert "RAN" not in ledger[0], (
-        f"Tier 2 must not claim a scan with no scannable file in scope. Row: {ledger[0]!r}"
+    assert _ledger(out).get(STATIC_TIER) == "n/a", (
+        f"Tier 2 must not claim a scan with no scannable file in scope. Output:\n{out}"
     )
-    assert "Tier 2 static scan: no issues" not in out, (
+    assert "Tier 2 static scan" not in out, (
         f"an empty scan must not be reported as a clean scan. Output:\n{out}"
     )
 
@@ -176,19 +188,17 @@ def test_the_ledger_is_printed_even_when_the_run_passes(tree):
     Fails if the ledger only appears on non-zero exits.
     """
     git_base, repo = tree
-    # No JS/SCSS in scope and no eslint needed -> the run can reach a PASS.
+    # No JS/SCSS in scope and no eslint needed -> the run passes, with ruff or without it.
     res = _run(repo, git_base, repo / "my_module" / "models.py")
-    out = res.stdout + res.stderr
+    out = _out(res)
 
-    assert "Gate ledger" in out, f"the ledger must print on every run. Output:\n{out}"
-    if res.returncode == EXIT_PASS:
-        assert "Tier 1 JS (eslint oracle) : n/a" in out, (
-            f"a tier with nothing in scope must say so rather than stay silent. Output:\n{out}"
-        )
-
-
-def _out(res):
-    return res.stdout + res.stderr
+    assert res.returncode == EXIT_PASS, out
+    ledger = _ledger(out)
+    assert set(ledger) >= {PYTHON_TIER, JS_TIER, STATIC_TIER, REFS_TIER}, (
+        f"the ledger must print on every run. Output:\n{out}")
+    assert ledger[JS_TIER] == "n/a", (
+        f"a tier with nothing in scope must say so rather than stay silent. Output:\n{out}"
+    )
 
 
 def test_the_ledger_names_the_import_and_xpath_checks(tree):
@@ -199,14 +209,10 @@ def test_the_ledger_names_the_import_and_xpath_checks(tree):
     """
     git_base, repo = tree
     out = _out(_run(repo, git_base, repo / "my_module" / "static" / "src" / "widget.js"))
-    row = [ln for ln in out.splitlines() if "Tier 2 refs/scheme checks :" in ln]
-    assert row and "RAN" in row[0], f"JS in scope must run the reference checks. Output:\n{out}"
+    assert _ledger(out).get(REFS_TIER) == "RAN", f"JS in scope must run the reference checks. Output:\n{out}"
 
     out = _out(_run(repo, git_base, repo / "my_module" / "models.py"))
-    row = [ln for ln in out.splitlines() if "Tier 2 refs/scheme checks :" in ln]
-    assert row and "n/a" in row[0], (
-        f"no JS/XML in scope must read n/a, not RAN. Output:\n{out}"
-    )
+    assert _ledger(out).get(REFS_TIER) == "n/a", f"no JS/XML in scope must read n/a, not RAN. Output:\n{out}"
 
 
 def test_a_new_import_that_does_not_resolve_fails_the_whole_run(tree):
@@ -223,13 +229,14 @@ def test_a_new_import_that_does_not_resolve_fails_the_whole_run(tree):
     res = _run(repo, git_base, bad)
     out = _out(res)
 
-    assert res.returncode == 1, f"a dangling import must FAIL the run. Output:\n{out}"
-    assert "@my_module/not_there does not resolve" in out, f"Output:\n{out}"
+    assert res.returncode == EXIT_FAIL, f"a dangling import must FAIL the run. Output:\n{out}"
+    assert any("broken.js:2" in ln and "@my_module/not_there" in ln for ln in _findings(out, "BLOCK")), (
+        f"the finding must name the file, line and import. Output:\n{out}")
 
 
 def test_a_stylesheet_only_change_runs_the_colour_scheme_check_in_the_same_ledger_row(tree):
-    """Behaviour: a change that touches only a stylesheet is no longer outside the reference
-    row - a literal colour it adds is counted as a WARN and the row says it ran.
+    """Behaviour: a change that touches only a stylesheet is inside the reference row - a
+    literal colour it adds is counted as a WARN and the row says it ran.
 
     Fails if a stylesheet-only change leaves the row n/a, or its findings are not counted.
     """
@@ -238,7 +245,7 @@ def test_a_stylesheet_only_change_runs_the_colour_scheme_check_in_the_same_ledge
     sheet.write_text(".o_panel {\n    background-color: #ffffff;\n}\n", encoding="utf-8")
     out = _out(_run(repo, git_base, sheet))
 
-    row = [ln for ln in out.splitlines() if "Tier 2 refs/scheme checks :" in ln]
-    assert row and "RAN" in row[0], f"a stylesheet in scope must run the row. Output:\n{out}"
-    assert "panel.scss:2" in out and "[WARN ]" in out, f"Output:\n{out}"
-    assert "WARN  issues        : 0" not in out, f"the finding must be counted. Output:\n{out}"
+    assert _ledger(out).get(REFS_TIER) == "RAN", f"a stylesheet in scope must run the row. Output:\n{out}"
+    assert any("panel.scss:2" in ln for ln in _findings(out, "WARN ")), f"Output:\n{out}"
+    counted = re.search(r"^ *WARN +issues *: (\d+)$", out, re.M)
+    assert counted and int(counted.group(1)) > 0, f"the finding must be counted. Output:\n{out}"

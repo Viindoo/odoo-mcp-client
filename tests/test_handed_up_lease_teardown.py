@@ -63,16 +63,6 @@ def test_a_coder_that_released_the_handed_up_lease_may_end_and_hand_back(tmp_pat
     _passed(_run_gate(tmp_path, lines, report, ledger=ledger))
 
 
-def test_a_coder_that_forwards_the_handed_up_lease_to_its_caller_may_end_and_hand_back(
-        tmp_path, ledger):
-    tok = ledger.acquire("run-R")
-    lines = [_brief("build the node"), *_child_hands_up(tok)]
-    report = _report("NEEDS_NEXT", handle_tok=tok)
-    out = _stop_blocked(tmp_path, ledger, lines, report)
-    assert out is None or out.get("decision") != "block"
-    _passed(_run_gate(tmp_path, lines, report, ledger=ledger))
-
-
 def test_a_child_echoing_a_handle_the_coder_was_given_does_not_make_it_the_coders(
         tmp_path, ledger):
     """The lease arrived DOWN in the coder's brief; the child reports it unchanged. Holding the
@@ -133,8 +123,9 @@ def test_a_record_with_non_object_fields_never_frees_a_coder_from_a_handed_up_le
 @pytest.mark.parametrize("shape", ["a string", "an array", "a number"])
 def test_a_forwarded_handed_up_lease_passes_whatever_shape_other_results_have(
         tmp_path, ledger, shape):
-    """The mirror: the coder forwards the handed-up lease in its closed fence, so both gates pass -
-    the odd record adds no block."""
+    """The coder forwards the handed-up lease to its caller in its closed fence, so it may end its
+    turn and hand back: both gates pass, and a structured result that is not an object adds no
+    block."""
     tok = ledger.acquire("run-R")
     lines = [_brief("build the node"), *_odd_result_call(ODD_STRUCTURED_RESULTS[shape]),
              *_child_hands_up(tok)]

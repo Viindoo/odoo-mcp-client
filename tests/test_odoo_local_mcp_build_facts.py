@@ -51,8 +51,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import odoo_tree_fixtures as trees  # noqa: E402
 from odoo_local_mcp_harness import McpClient  # noqa: E402
-from test_odoo_local_mcp_instance import (RUN, SERIES, _build, _declare_series, _err,  # noqa: E402,F401
-                                          _lease, _ok, _registry, _wait, client, world)
+from test_odoo_local_mcp_instance import (RUN, SERIES, _build, _conf_text, _declare_series,  # noqa: E402,F401
+                                          _done, _err, _job_ended, _lease, _ok, _record_build,
+                                          _registry, _wait, client, world)
 
 BUILD_SERIES = ("8.0", "10.0", "11.0", "16.0", "17.0", "18.0", "19.0", "20.0")
 # Where the checkout declares --with-demo (demo opt-in) both states have a command-line spelling;
@@ -128,7 +129,7 @@ def test_a_build_carries_load_languages_and_the_series_demo_flag(world, series):
         lease = _lease(c, world, series=series)
         for demo in ("on", "off") if series in DEMO_OFF_SERIES else ("on",):
             job = _ok(_build(c, world, lease["token"], demo=demo, languages=["vi_VN", "en_US"]))
-            assert _wait(c, job["job_id"])["result"] == "success"
+            assert _done(c, job)["result"] == "success"
             assert job["server_wide_modules"] == expected_load
             assert job["languages"] == ["en_US", "vi_VN"], "en_US first, never twice"
             argv = _odoo_calls(world)[-1]
@@ -158,7 +159,7 @@ def test_no_operator_config_file_reaches_any_build(world, tmp_path):
         lease = _lease(c, world, ports=1)
         for over in ({"op": "init", "demo": "on"}, {"op": "update"},
                      {"op": "test", "test_mode": "reuse", "test_tags": "/my_mod"}):
-            _wait(c, _ok(_build(c, world, lease["token"], **over))["job_id"])
+            _job_ended(_ok(_build(c, world, lease["token"], **over)))
     calls = _odoo_calls(world)
     assert len(calls) == 3
     envs = world["rc_env"].read_text().splitlines()
@@ -181,7 +182,7 @@ def test_the_server_wide_set_is_what_the_catalog_declares_and_never_guessed(clie
     _checkout(world, SERIES)
     lease = _lease(client, world)
     job = _ok(_build(client, world, lease["token"]))
-    _wait(client, job["job_id"])
+    _job_ended(job)
     (argv,) = _odoo_calls(world)
     assert _flags(argv, "--load=") == [] and job["server_wide_modules"] == []
     assert _flags(argv, "--load-language") == ["--load-language=en_US"], "nothing declared: no --load"
@@ -197,7 +198,7 @@ def test_the_server_wide_set_is_what_the_catalog_declares_and_never_guessed(clie
     reg.write_text(json.dumps(doc), encoding="utf-8")
     job = _ok(_build(client, world, lease["token"]))
     assert job["server_wide_modules"] == ["base", "web", "to_base"]
-    _wait(client, job["job_id"])  # the checkout is read by the build: let it finish before editing it
+    _job_ended(job)  # the checkout is read by the build: let it finish before editing it
 
     # Declared modules with an unreadable core default are refused, and nothing is started.
     _drop_core_load(world)
@@ -239,7 +240,7 @@ def test_the_demo_argument_is_required_for_init_and_refused_everywhere_else(clie
                       encoding="utf-8")
     for over in ({"op": "init", "demo": "off"}, {"op": "test", "test_tags": "/my_mod"}):
         err = _err(_build(client, world, lease["token"], **over))
-        assert err["code"] == "ODOO_SOURCE_FACT_UNKNOWN" and "demo" in err["message"], over
+        assert err["code"] == "ODOO_SOURCE_FACT_UNKNOWN" and "--with-demo" in err["diagnostics"]["fact"], over
         assert "odoo_root" in err["remedy"]
     assert _jobs(world) == [] and _odoo_calls(world) == [], "every refusal came before anything started"
 
@@ -265,7 +266,7 @@ def test_the_demo_a_test_build_runs_with_and_refuses_follows_the_leases_checkout
         assert job["demo"] == default
         row = next(r for r in _registry(world) if r["token"] == lease["token"])
         assert row["built"]["demo"] is (default == "on"), "recorded on the lease"
-        done = _wait(c, job["job_id"])
+        done = _done(c, job)
         assert done["demo"] == default
         (argv,) = _odoo_calls(world)
         flag = ({"on": DEMO_ON_FLAG, "off": DEMO_OFF_FLAG}[default].get(checkout)
@@ -275,7 +276,7 @@ def test_the_demo_a_test_build_runs_with_and_refuses_follows_the_leases_checkout
         assert lines == ["[options]"] + (DEMO_ON_CONF.get(checkout, []) if default == "on" else [])
 
         init = _ok(_build(c, world, lease["token"], demo="on"))
-        assert _wait(c, init["job_id"])["instance_handle"]["demo"] is True, (
+        assert _done(c, init)["instance_handle"]["demo"] is True, (
             "the build's demo is recorded on the lease")
         res = _build(c, world, lease["token"], op="test", test_mode="reuse", test_tags="/my_mod")
         if default == "off":
@@ -305,14 +306,6 @@ def _edit_row(world, token, **fields):
     reg.write_text(json.dumps(doc), encoding="utf-8")
 
 
-def _record_languages(world, token, languages):
-    """Record proven languages on a lease the way job_wait does (allocator record-build)."""
-    import subprocess
-    alloc = Path(__file__).resolve().parent.parent / "plugins" / "odoo-ai-agents" / "scripts" / "lib" / "allocator.py"
-    subprocess.run([sys.executable, str(alloc), "record-build", token, "--languages", ",".join(languages)],
-                   env=world["env"](), check=True, capture_output=True, timeout=60)
-
-
 def test_demo_and_languages_are_facts_of_the_database_every_lease_on_it_sees(world):
     """The provider built the database with demo on its own lease; the consumer takes an exclusive
     lease on the same database. Demo data is a fact of the DATABASE, so the consumer's fresh lease -
@@ -323,12 +316,12 @@ def test_demo_and_languages_are_facts_of_the_database_every_lease_on_it_sees(wor
     with McpClient(world["env"](), world["work"]) as c:
         c.initialize()
         provider = _lease(c, world, series="19.0")
-        _wait(c, _ok(_build(c, world, provider["token"], demo="on", languages=["vi_VN"]))["job_id"])
-        later = _wait(c, _ok(_build(c, world, provider["token"], demo="off"))["job_id"])
+        _job_ended(_ok(_build(c, world, provider["token"], demo="on", languages=["vi_VN"])))
+        later = _done(c, _ok(_build(c, world, provider["token"], demo="off")))
         assert later["instance_handle"]["demo"] is True, "demo once loaded stays on the handle"
         assert next(r for r in _registry(world) if r["token"] == provider["token"])["built"]["demo"] is True
 
-        _record_languages(world, provider["token"], ["en_US", "vi_VN"])
+        _record_build(world, provider["token"], "--languages", "en_US,vi_VN")
         acquired = _ok(c.call("lease_acquire", {"series": "19.0", "run_id": RUN, "mode": "exclusive",
                                                 "db_name": provider["db_name"], "no_create": True,
                                                 "ports": 1, "cwd": str(world["work"])}))
@@ -342,7 +335,7 @@ def test_demo_and_languages_are_facts_of_the_database_every_lease_on_it_sees(wor
         # The handle of a lease taken on that database learns what the database holds.
         assert acquired["instance_handle"]["demo"] is True
         assert acquired["instance_handle"]["languages_loaded"] == ["en_US", "vi_VN"]
-        done = _wait(c, _ok(_build(c, world, consumer["token"], op="update"))["job_id"])
+        done = _done(c, _ok(_build(c, world, consumer["token"], op="update")))
         assert done["instance_handle"]["demo"] is True
         assert done["instance_handle"]["languages_loaded"] == ["en_US", "vi_VN"]
 
@@ -354,7 +347,7 @@ def test_demo_and_languages_are_facts_of_the_database_every_lease_on_it_sees(wor
 
         # A database built without demo by another lease is not refused.
         plain = _lease(c, world, series="19.0")
-        _wait(c, _ok(_build(c, world, plain["token"], demo="off"))["job_id"])
+        _job_ended(_ok(_build(c, world, plain["token"], demo="off")))
         reader = _second_lease_on(c, world, plain["db_name"], "19.0")
         _ok(_build(c, world, reader["token"], op="test", test_mode="reuse", test_tags="/my_mod"))
 
@@ -408,7 +401,7 @@ def test_job_wait_reports_proven_languages_warnings_and_a_real_handle(world):
         c.initialize()
         lease = _lease(c, world, profile="std_17")
         job = _ok(_build(c, world, lease["token"], languages=["vi_VN", "xx_XX"]))
-        done = _wait(c, job["job_id"])
+        done = _done(c, job)
         assert done["result"] == "success"
         assert done["languages_loaded"] == ["en_US", "vi_VN"]
         assert done["languages_failed"] == ["xx_XX"], "a language with no load evidence is not loaded"
@@ -417,7 +410,8 @@ def test_job_wait_reports_proven_languages_warnings_and_a_real_handle(world):
         assert 'server_wide.include ["viin_brand"]' in wide, (
             "the warning names the per-call route as well as the catalog route")
         assert "17.0:std_17" in wide and "refresh --version 17.0 --profile std_17" in wide, wide
-        assert any("my_mod" in w and "WITHOUT demo" in w for w in done["warnings"])
+        assert sum("my_mod" in w for w in done["warnings"]) == 1, "the module whose demo data failed"
+        assert len(done["warnings"]) == 2, "the server-wide warning and the missing-demo warning"
         handle = done["instance_handle"]
         assert handle["demo"] is False and handle["languages_loaded"] == ["en_US", "vi_VN"]
         assert handle["lease_token"] == lease["token"]
@@ -426,7 +420,7 @@ def test_job_wait_reports_proven_languages_warnings_and_a_real_handle(world):
 
         # A clean build has no warnings.
         world["behavior"].write_text('echo "odoo.modules.loading: Modules loaded."\nexit 0\n', encoding="utf-8")
-        clean = _wait(c, _ok(_build(c, world, lease["token"]))["job_id"])
+        clean = _done(c, _ok(_build(c, world, lease["token"])))
         assert clean["warnings"] == [] and clean["languages_loaded"] == ["en_US"]
 
         # A running build reports nothing yet; a failed one proves no en_US.
@@ -466,8 +460,7 @@ def test_a_test_builds_proven_languages_are_read_from_the_modules_loading_not_th
 
         def test_build(behavior, **over):
             world["behavior"].write_text(behavior, encoding="utf-8")
-            return _wait(c, _ok(_build(c, world, lease["token"], op="test", test_tags="/my_mod",
-                                       **over))["job_id"])
+            return _done(c, _ok(_build(c, world, lease["token"], op="test", test_tags="/my_mod", **over)))
 
         for suite, result in (
                 ('echo "odoo.tests.result: 1 failed, 0 error(s) of 3 tests when loading database"\nexit 1\n',
@@ -524,8 +517,7 @@ def test_job_wait_names_a_missing_optional_test_import_with_its_remedy(client, w
         'echo "INFO 1 insttest odoo.tests.result: 0 failed, 0 error(s) of 3 tests"\nexit 0\n' % dist,
         encoding="utf-8")
     lease = _lease(client, world, ports=1)
-    done = _wait(client, _ok(_build(client, world, lease["token"], op="test",
-                                    test_tags="/my_mod"))["job_id"])
+    done = _done(client, _ok(_build(client, world, lease["token"], op="test", test_tags="/my_mod")))
     assert done["summary"]["TEST_DEPS_MISSING"] == dist
     assert done["summary"]["TEST_DEPS_SKIPPED"] == dist
     (warning,) = [w for w in done["warnings"] if dist in w]
@@ -537,19 +529,14 @@ def test_job_wait_names_a_missing_optional_test_import_with_its_remedy(client, w
         'echo "odoo.modules.loading: Modules loaded."\n'
         'echo "INFO 1 insttest odoo.tests.result: 0 failed, 0 error(s) of 3 tests"\nexit 0\n',
         encoding="utf-8")
-    done = _wait(client, _ok(_build(client, world, lease["token"], op="test",
-                                    test_tags="/my_mod"))["job_id"])
+    done = _done(client, _ok(_build(client, world, lease["token"], op="test", test_tags="/my_mod")))
     assert done["summary"]["TEST_DEPS_MISSING"] == ""
-    assert not [w for w in done["warnings"] if "test framework" in w]
+    assert done["warnings"] == []
 
 
 # --------------------------------------------------------------------------- #
 # instance_serve
 # --------------------------------------------------------------------------- #
-def _served_conf(world):
-    return "\n".join(p.read_text() for p in (world["home"] / "conf").glob("*.conf"))
-
-
 def _no_conf_written(world):
     return not (world["home"] / "conf").is_dir() or not list((world["home"] / "conf").glob("*.conf"))
 
@@ -590,7 +577,7 @@ def test_serving_writes_the_resolved_and_the_adjusted_server_wide_set_into_the_c
     out = _ok(client.call("instance_serve", {"lease_token": lease["token"], "cwd": str(world["work"])},
                           timeout=120))
     assert out["served_server_wide_modules"] == ["base", "web", "to_base", "viin_brand"]
-    assert "server_wide_modules = base,web,to_base,viin_brand" in _served_conf(world)
+    assert "server_wide_modules = base,web,to_base,viin_brand" in _conf_text(world)
     _ok(client.call("lease_release", {"lease_token": lease["token"], "run_id": RUN}))
     for conf in (world["home"] / "conf").glob("*.conf"):
         conf.unlink()
@@ -606,7 +593,7 @@ def test_serving_writes_the_resolved_and_the_adjusted_server_wide_set_into_the_c
     assert first["state"] == "launched"
     assert first["served_server_wide_modules"] == ["base", "web", "to_base", "my_wide"]
     assert first["server_wide_adjustment"] == {"exclude": ["viin_brand"], "include": ["my_wide"]}
-    assert "server_wide_modules = base,web,to_base,my_wide" in _served_conf(world)
+    assert "server_wide_modules = base,web,to_base,my_wide" in _conf_text(world)
     again = _ok(client.call("instance_serve", dict(serve, server_wide=wide), timeout=120))
     assert again["state"] == "attached" and again["server_pid"] == first["server_pid"]
     plain = _ok(client.call("instance_serve", serve, timeout=120))
@@ -658,18 +645,18 @@ def test_exclude_leaves_a_declared_module_out_for_that_build_only(client, world)
     _declared_world(world)
     lease = _lease(client, world)
     job = _ok(_build(client, world, lease["token"], server_wide={"exclude": ["viin_brand"]}))
-    done = _wait(client, job["job_id"])
+    done = _done(client, job)
     assert _load_of_last_build(world) == ["--load=base,web,to_base"]
     assert job["server_wide_modules"] == done["server_wide_modules"] == ["base", "web", "to_base"]
     assert done["server_wide_adjustment"] == {"exclude": ["viin_brand"], "include": []}
     nxt = _ok(_build(client, world, lease["token"], op="update"))
     assert nxt["server_wide_adjustment"] is None
-    _wait(client, nxt["job_id"])
+    _job_ended(nxt)
     assert _load_of_last_build(world) == ["--load=base,web,to_base,viin_brand"]
     row = next(r for r in _registry(world) if r["token"] == lease["token"])
     assert row["server_wide_modules"] == DECLARED, "the lease keeps the catalog's set"
     # With an adjustment --load is always passed, so the core modules must be in it.
-    _wait(client, _ok(_build(client, world, lease["token"], server_wide={"exclude": DECLARED}))["job_id"])
+    _job_ended(_ok(_build(client, world, lease["token"], server_wide={"exclude": DECLARED})))
     assert _load_of_last_build(world) == ["--load=base,web"]
 
 
@@ -682,16 +669,17 @@ def test_include_adds_a_module_and_every_bad_adjustment_is_refused_before_anythi
     lease = _lease(client, world)
     job = _ok(_build(client, world, lease["token"],
                      server_wide={"include": ["my_wide", "core_wide", "web"]}))
-    _wait(client, job["job_id"])
+    _job_ended(job)
     assert _load_of_last_build(world) == ["--load=base,web,to_base,viin_brand,my_wide,core_wide"], (
         "core first; an include already in the set is a no-op")
     calls_before = len(_odoo_calls(world))
     jobs_before = len(_jobs(world))
 
-    for exclude, named in ((["web"], "core"), (["viin_brnd"], "not in the declared")):
+    for exclude, reason in ((["web"], "core"), (["viin_brnd"], "not-declared")):
         err = _err(_build(client, world, lease["token"], server_wide={"exclude": exclude}))
         assert err["code"] == "INVALID_ARGUMENTS", err
-        assert "arguments.server_wide.exclude" in err["message"] and named in err["message"], err
+        assert "arguments.server_wide.exclude" in err["message"], err
+        assert err["diagnostics"]["reason"] == reason and err["diagnostics"]["modules"] == exclude, err
     err = _err(_build(client, world, lease["token"],
                       server_wide={"exclude": ["to_base"], "include": ["to_base"]}))
     assert err["code"] == "INVALID_ARGUMENTS" and "arguments.server_wide" in err["message"]
@@ -722,7 +710,7 @@ def test_conf_options_land_in_the_generated_conf_and_the_tools_own_keys_are_refu
                      conf_options={"lint_scope_repo": "a/src", "lint_strict": True, "lint_level": 2}))
     assert job["conf_options"] == {"lint_level": "2", "lint_scope_repo": "a/src",
                                    "lint_strict": "True"}
-    done = _wait(client, job["job_id"])
+    done = _done(client, job)
     assert done["result"] == "success", done
     ((_conf, lines),) = _run_confs(world)
     assert lines[0] == "[options]"
@@ -775,7 +763,7 @@ def test_skip_auto_install_is_passed_where_the_checkout_declares_it_and_reported
     lease = _lease(client, world)
     job = _ok(_build(client, world, lease["token"], skip_auto_install=True, **over))
     assert job["skip_auto_install"] == "applied"
-    done = _wait(client, job["job_id"])
+    done = _done(client, job)
     assert done["result"] == "success", done
     assert done["skip_auto_install"] == "applied", "job_wait states the fact the build ran with"
     (argv,) = _odoo_calls(world)
@@ -788,7 +776,7 @@ def test_a_build_never_skips_auto_install_unless_asked(client, world):
     for over in ({}, {"skip_auto_install": False}):
         job = _ok(_build(client, world, lease["token"], **over))
         assert job["skip_auto_install"] is None, over
-        assert _wait(client, job["job_id"])["skip_auto_install"] is None, over
+        assert _done(client, job)["skip_auto_install"] is None, over
     calls = _odoo_calls(world)
     assert len(calls) == 2 and not [a for argv in calls for a in argv if a.startswith("--skip")]
 
@@ -798,7 +786,7 @@ def test_skip_auto_install_on_a_series_that_declares_no_such_option_runs_without
     lease = _lease(client, world)  # the fixture checkout declares no --skip-auto-install
     job = _ok(_build(client, world, lease["token"], skip_auto_install=True))
     assert job["skip_auto_install"] == "unavailable"
-    done = _wait(client, job["job_id"])
+    done = _done(client, job)
     assert done["result"] == "success", done
     assert done["skip_auto_install"] == "unavailable"
     (argv,) = _odoo_calls(world)
@@ -845,7 +833,7 @@ def test_a_long_flag_the_checkout_declares_reaches_odoo_bin_by_name_or_accepted_
     # the declared name, a prefix Odoo's parser accepts, and a plain value token
     extra = ["--workers=2", "--log-lev=debug", "debug"]
     job = _ok(_build(client, world, lease["token"], extra_args=extra))
-    assert _wait(client, job["job_id"])["result"] == "success"
+    assert _done(client, job)["result"] == "success"
     (argv,) = _odoo_calls(world)
     assert argv[-len(extra):] == extra
 
@@ -859,7 +847,7 @@ def test_a_flag_the_checkout_declares_through_a_wrapper_call_reaches_odoo_bin(cl
     lease = _lease(client, world, series="19.0")
     extra = ["--workers=2", "--wor=3"]
     job = _ok(_build(client, world, lease["token"], extra_args=extra))
-    assert _wait(client, job["job_id"])["result"] == "success"
+    assert _done(client, job)["result"] == "success"
     (argv,) = _odoo_calls(world)
     assert argv[-len(extra):] == extra
     # the table is complete there (wrapped options and the flag-less wrapper all read), so a flag
@@ -877,7 +865,7 @@ def test_a_checkout_whose_options_cannot_all_be_read_never_has_a_flag_called_und
                       '        group.add_option(SOME_FLAG, dest="opaque")\n', encoding="utf-8")
     lease = _lease(client, world)
     job = _ok(_build(client, world, lease["token"], extra_args=["--opaque-option=1"]))
-    assert _wait(client, job["job_id"])["result"] == "success"
+    assert _done(client, job)["result"] == "success"
     (argv,) = _odoo_calls(world)
     assert argv[-1] == "--opaque-option=1"
     err = _err(_build(client, world, lease["token"], extra_args=["--database=other"]))

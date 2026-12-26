@@ -26,6 +26,8 @@ from odoo_local_mcp_harness import (
 pkg = import_package()
 from odoo_local import cli, errors, protocol  # noqa: E402
 
+from conftest import oldest_parse_version  # noqa: E402
+
 PLUGIN_VERSION = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())["version"]
 
 
@@ -35,10 +37,14 @@ def server(tmp_path):
         yield client
 
 
-@pytest.fixture
-def ready(server):
-    server.initialize()
-    return server
+@pytest.fixture(scope="module")
+def ready(tmp_path_factory):
+    """One initialized server for the cases that leave it unchanged: a protocol refusal, a
+    listing or a read-only call."""
+    root = tmp_path_factory.mktemp("ready")
+    with McpClient(hermetic_env(root / "home"), root) as client:
+        client.initialize()
+        yield client
 
 
 # --------------------------------------------------------------------------- #
@@ -186,6 +192,7 @@ def test_registry_refuses_duplicates_and_missing_description():
     ("project_dir", {"axis": "share"}, "arguments.cwd"),
     ("catalog_locate", {"path": ""}, "arguments.path"),
     ("repo_facts", {"path": "/", "status_paths": "x"}, "arguments.status_paths"),
+    ("series_detect", {"path": "relative/dir"}, "arguments.path"),
 ])
 def test_invalid_arguments_are_a_tool_error_naming_the_field(ready, tool, args, field):
     result = ready.call(tool, args)
@@ -195,11 +202,6 @@ def test_invalid_arguments_are_a_tool_error_naming_the_field(ready, tool, args, 
     assert err["message"].startswith(field), err["message"]
     assert err["remedy"] == errors.SERVER_CODES["INVALID_ARGUMENTS"]
     assert isinstance(err["diagnostics"], dict)
-
-
-def test_relative_path_is_rejected_by_name(ready):
-    err = structured(ready.call("series_detect", {"path": "relative/dir"}))["error"]
-    assert err["code"] == "INVALID_ARGUMENTS" and "arguments.path" in err["message"]
 
 
 def test_success_result_carries_structured_content_and_matching_text(ready):
@@ -495,7 +497,7 @@ def test_port_pool_exhausted_remedy_branches_on_the_allocator_reason():
 
     holders_present = errors.remedy_for("PORT_POOL_EXHAUSTED", {"fields": {"holders": [{"token": "t1"}]}})
     assert holders_present == entry["default"]
-    assert "release" in holders_present.lower()
+    assert "lease_release" in holders_present
     # Holders of other runs cannot be released by the caller: the remedy names the catalog key
     # that gives the pool more ports, so the agent can tell the user about it.
     assert "port_pool_size" in holders_present
@@ -507,8 +509,7 @@ def test_port_pool_exhausted_remedy_branches_on_the_allocator_reason():
                                      {"fields": {"reason": "ports-busy-outside-registry", "holders": []}})
     assert busy_outside == entry["reasons"]["ports-busy-outside-registry"]
     assert busy_outside != entry["default"]
-    assert "outside the lease registry" in busy_outside
-    assert "release or park a lease" not in busy_outside
+    assert "lease_release" not in busy_outside and "lease_park" not in busy_outside
 
 
 def test_venv_missing_remedy_names_an_absolute_doc_path():
@@ -670,16 +671,6 @@ def test_degraded_mode_reports_python_too_old_with_remedy():
     thread.join(10)
 
 
-def _oldest_parse_version():
-    for minor in range(4, 9):
-        try:
-            ast.parse("x = 1", feature_version=(3, minor))
-            return (3, minor)
-        except ValueError:
-            continue
-    return (3, 8)
-
-
 @pytest.mark.parametrize("path", sorted(PACKAGE.glob("*.py")) + [SERVER], ids=lambda p: p.name)
 def test_server_sources_parse_as_python_3_8(path):
     ast.parse(path.read_text(), filename=str(path), feature_version=(3, 8))
@@ -688,7 +679,7 @@ def test_server_sources_parse_as_python_3_8(path):
 @pytest.mark.parametrize("path", [SERVER, PACKAGE / "errors.py", PACKAGE / "__init__.py"], ids=lambda p: p.name)
 def test_degraded_mode_files_parse_on_the_oldest_supported_grammar(path):
     # These run BEFORE the version gate, so they must parse on interpreters below the floor.
-    ast.parse(path.read_text(), filename=str(path), feature_version=_oldest_parse_version())
+    ast.parse(path.read_text(), filename=str(path), feature_version=oldest_parse_version())
     tree = ast.parse(path.read_text())
     assert not any(isinstance(n, ast.JoinedStr) for n in ast.walk(tree)), "f-string in %s" % path.name
 
@@ -720,8 +711,8 @@ def test_short_calls_answer_promptly_while_more_long_waits_than_workers_block():
 
 
 def test_a_lease_mutation_answers_promptly_while_forty_long_waits_block():
-    """The live starvation: 32 job_waits filled a bounded long pool and a lease_release queued 39s
-    behind them. A long call runs on a thread of its own, so it never waits for another to end."""
+    """A long call runs on a thread of its own, so it never waits for another to end: a
+    lease_release is not queued behind any number of blocked job_waits."""
     release = threading.Event()
     reg = protocol.ToolRegistry()
     empty = {"type": "object", "properties": {}, "additionalProperties": False}
@@ -751,16 +742,10 @@ def test_a_lease_mutation_answers_promptly_while_forty_long_waits_block():
 def test_the_tools_that_can_block_or_probe_run_on_the_long_lane():
     registry = protocol.build_registry(protocol.ServerContext("t", cli.Anchor(1, None, None, "test"), PLUGIN))
     long_tools = {n for n in registry.names() if registry.get(n).long_running}
+    # repo_facts is here because one call runs 8+ git processes of up to 20s each.
     assert {"job_wait", "lease_release", "lease_park", "lease_gc", "instance_serve", "lease_acquire",
-            "instance_status", "db_preflight", "lease_find"} <= long_tools
+            "instance_status", "db_preflight", "lease_find", "repo_facts"} <= long_tools
     assert not long_tools & {"lease_list", "catalog_read", "server_info"}
-
-
-def test_repo_facts_makes_several_bounded_git_calls_so_it_runs_on_the_long_lane():
-    """One call runs 8+ git processes of up to 20s each; on the short pool it would queue behind,
-    and hold up, every quick call."""
-    registry = protocol.build_registry(protocol.ServerContext("t", cli.Anchor(1, None, None, "test"), PLUGIN))
-    assert registry.get("repo_facts").long_running
 
 
 # --------------------------------------------------------------------------- #

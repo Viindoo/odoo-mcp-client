@@ -27,6 +27,7 @@ and deterministic on any host (it does NOT touch the network or the real
 machine's package state). Stdlib + bash only, so it runs wherever pytest +
 bash do.
 """
+import importlib.util
 import json
 import os
 import re
@@ -57,42 +58,26 @@ LIB = (
     / "browser-mcp-servers.sh"
 )
 
-def _ssot_value(cmd: str) -> str:
-    """One value from the launch SSOT (scripts/lib/browser_mcp_servers.py) - never hardcoded
-    here, so a pin bump needs no test edit."""
-    res = subprocess.run([sys.executable, str(LIB.parent / "browser_mcp_servers.py"), cmd],
-                         capture_output=True, text=True)
-    assert res.returncode == 0, res.stderr
-    return res.stdout.strip()
+def _ssot_module():
+    """The launch SSOT (scripts/lib/browser_mcp_servers.py), loaded in this process."""
+    spec = importlib.util.spec_from_file_location("bms_for_browser_deps",
+                                                  LIB.parent / "browser_mcp_servers.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
-# The playwright whose Chromium pagecast launches - and this step installs.
-PIN = _ssot_value("browser-playwright-version")
+SSOT = _ssot_module()
+# Read from the SSOT, never hardcoded here, so a pin bump needs no test edit. PIN is the playwright
+# whose Chromium pagecast launches - and this step installs.
+PIN = SSOT.browser_playwright_version()
+MCP_PKG_PINS = [SSOT.pin(server) for server in ("chrome-devtools", "playwright", "pagecast")]
+# The narrated-video recorder's own copy of the playwright library, at the Chromium pin.
+RECORDER_LIB_PIN = "playwright@" + PIN
 
 requires_bash = pytest.mark.skipif(
     shutil.which("bash") is None, reason="bash not available"
 )
-
-
-def _mcp_pin(var: str) -> str:
-    """Read one pin var out of the shared SSOT lib (never hardcode the pinned
-    package strings here - that would duplicate the SSOT and drift on bump)."""
-    assert LIB.is_file(), f"missing SSOT lib: {LIB}"
-    res = subprocess.run(
-        ["bash", "-c", f'. "{LIB}"; printf "%s" "${{{var}}}"'],
-        capture_output=True, text=True,
-    )
-    assert res.returncode == 0, res.stderr
-    return res.stdout
-
-
-MCP_PKG_PINS = [
-    _mcp_pin("BROWSER_MCP_CHROME_PIN"),
-    _mcp_pin("BROWSER_MCP_PLAYWRIGHT_PIN"),
-    _mcp_pin("BROWSER_MCP_PAGECAST_PIN"),
-]
-# The narrated-video recorder's own copy of the playwright library, at the Chromium pin.
-RECORDER_LIB_PIN = "playwright@" + _mcp_pin("BROWSER_MCP_BROWSER_PLAYWRIGHT_VERSION")
 
 
 # ---------------------------------------------------------------------------
@@ -177,16 +162,6 @@ def test_the_chromium_installed_is_the_one_pagecast_launches(tmp_path, override)
 # ---------------------------------------------------------------------------
 # contract: subcommands behave
 # ---------------------------------------------------------------------------
-@requires_bash
-def test_describe_is_nonblank():
-    res = subprocess.run(
-        ["bash", str(SCRIPT), "describe"],
-        capture_output=True, text=True,
-    )
-    assert res.returncode == 0
-    assert res.stdout.strip(), "describe must print a one-liner"
-
-
 @requires_bash
 def test_unknown_subcommand_is_usage_error():
     res = subprocess.run(
@@ -329,6 +304,8 @@ def _apt_stub_bin(
     )
     # ffmpeg present so its guidance does not muddy assertions.
     _write_stub(bind / "ffmpeg", "exit 0\n")
+    # A `claude` CLI that records every call.
+    _write_stub(bind / "claude", f'echo "$@" >> "{tmp_path / "claude.log"}"\nexit 0\n')
 
     if sudo_nopasswd:
         log = str(sudo_log) if sudo_log else "/dev/null"
@@ -380,15 +357,6 @@ def _macos_stub_bin(tmp_path: Path, *, sudo_log: Path, apt_log: Path):
 # "chrome") launch the INSTALLED Google Chrome from fixed locations and fail to start without it;
 # Playwright's Chromium (installed above, for pagecast) does not satisfy them.
 # ---------------------------------------------------------------------------
-def _ssot_module():
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("bms_for_chrome",
-                                                  LIB.parent / "browser_mcp_servers.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
 @pytest.mark.parametrize("platform,environ,expected", [
     ("linux", {}, "/opt/google/chrome/chrome"),
     ("darwin", {}, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
@@ -398,16 +366,14 @@ def _ssot_module():
     ("win32", {}, "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"),
 ])
 def test_chrome_is_found_where_the_browser_servers_look_for_it(platform, environ, expected):
-    mod = _ssot_module()
-    assert expected in mod.chrome_locations(environ, platform)
-    assert mod.find_chrome(environ, platform, exists=lambda p: p == expected) == expected
-    assert mod.find_chrome(environ, platform, exists=lambda p: False) is None
+    assert expected in SSOT.chrome_locations(environ, platform)
+    assert SSOT.find_chrome(environ, platform, exists=lambda p: p == expected) == expected
+    assert SSOT.find_chrome(environ, platform, exists=lambda p: False) is None
 
 
 def test_a_chrome_on_path_elsewhere_does_not_count():
     """Neither server consults PATH: a google-chrome binary in /usr/local/bin starts nothing."""
-    mod = _ssot_module()
-    assert mod.find_chrome({}, "linux", exists=lambda p: p == "/usr/local/bin/google-chrome") is None
+    assert SSOT.find_chrome({}, "linux", exists=lambda p: p == "/usr/local/bin/google-chrome") is None
 
 
 def _chrome_env(tmp_path: Path, present: bool) -> dict:
@@ -469,7 +435,7 @@ def _scenario(factory, name, verb, *, chrome=None, extra_env=None, macos=False, 
     res = _run_step(bind, verb, extra)
     return SimpleNamespace(
         res=res, out=res.stdout + res.stderr, tmp=tmp, bind=bind, sudo_log=sudo_log,
-        npm_log=npm_log, apt_log=apt_log, npx_log=tmp / "npx.log",
+        npm_log=npm_log, apt_log=apt_log, npx_log=tmp / "npx.log", claude_log=tmp / "claude.log",
     )
 
 
@@ -538,11 +504,6 @@ def test_apply_skips_system_deps_when_libs_already_present(everything_present):
     assert "install-deps" not in sc.out and not any("install-deps" in ln for ln in _lines(sc.sudo_log))
 
 
-@requires_bash
-def test_a_verified_chromium_is_recorded_for_the_pinned_playwright_by_apply(everything_present):
-    _assert_recorded(everything_present.tmp)
-
-
 # --- apt Linux, the system libs install fails ----------------------------------------------
 @requires_bash
 def test_apply_fails_when_auto_system_deps_install_fails(tmp_path_factory):
@@ -558,19 +519,6 @@ def test_apply_fails_when_auto_system_deps_install_fails(tmp_path_factory):
 def preinstall(tmp_path_factory):
     return _scenario(tmp_path_factory, "preinstall", "apply", chrome=True,
                      sudo_nopasswd=True, libs_present=True, mcp_cached=False)
-
-
-@pytest.fixture(scope="module")
-def preinstall_with_claude_on_path(tmp_path_factory):
-    """The same pre-install, with a `claude` CLI on PATH that records every call."""
-    tmp = tmp_path_factory.mktemp("preinstall-claude")
-    bind = _apt_stub_bin(tmp, sudo_nopasswd=True, libs_present=True, mcp_cached=False,
-                         npm_log=tmp / "npm.log")
-    claude_log = tmp / "claude.log"
-    _write_stub(bind / "claude", f'echo "$@" >> "{claude_log}"\nexit 0\n')
-    res = _run_step(bind, "apply", _chrome_env(tmp, present=True))
-    return SimpleNamespace(res=res, out=res.stdout + res.stderr, claude_log=claude_log,
-                           npm_log=tmp / "npm.log", npx_log=tmp / "npx.log", tmp=tmp)
 
 
 def test_apply_preinstalls_each_pinned_package_once_without_running_it(preinstall):
@@ -595,10 +543,10 @@ def test_apply_installs_the_recorder_library_once_under_the_state_root(preinstal
     assert "--ignore-scripts" in recorder[0], recorder
 
 
-def test_apply_never_registers_an_mcp_server(preinstall_with_claude_on_path):
+def test_apply_never_registers_an_mcp_server(preinstall):
     """Registering is steps 10/12's job: this step stays disk-only, so the `claude` CLI is never
     called even though one is on PATH."""
-    sc = preinstall_with_claude_on_path
+    sc = preinstall
     assert sc.res.returncode == 0, sc.out
     assert _real_installs(sc.npm_log), "premise: the pre-install ran"
     assert not sc.claude_log.exists(), sc.claude_log.read_text()
@@ -706,18 +654,16 @@ def test_apply_installs_the_pinned_chromium_when_its_revision_is_missing(chromiu
     assert all(f"playwright@{PIN}" in ln for ln in calls if " install" in ln), calls
 
 
-def _assert_recorded(tmp):
+@requires_bash
+@pytest.mark.parametrize("scenario", ["everything_present", "verified_check"], ids=["apply", "check"])
+def test_a_verified_chromium_is_recorded_for_the_pinned_playwright(request, scenario):
+    tmp = request.getfixturevalue(scenario).tmp
     record = _record(tmp)
     assert record is not None, "a verified Chromium must be recorded"
     assert record["playwright"] == PIN
     listed = [line.split("Install location:", 1)[1].strip()
               for line in _pw_dry_run(tmp).splitlines() if "Install location:" in line]
     assert record["locations"] == listed
-
-
-@requires_bash
-def test_a_verified_chromium_is_recorded_for_the_pinned_playwright_by_check(verified_check):
-    _assert_recorded(verified_check.tmp)
 
 
 @requires_bash

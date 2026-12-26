@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -107,7 +108,7 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
     """Serves the fixture files, plus `/stream`: an event stream that stays open until the client leaves."""
 
     def do_GET(self):
-        if self.path.startswith(("/web/login", "/slow.html")):
+        if self.path.startswith(("/web/login", "/slow.html")) and not self.server.quick:
             time.sleep(SLOW_S)  # a sign-in or language page that takes a while, as a real web client does
         if self.path != "/stream":
             return super().do_GET()
@@ -131,8 +132,18 @@ def _tone(path):
         w.writeframes(b"".join(struct.pack("<h", int(3000 * math.sin(i / 8))) for i in range(16000)))
 
 
+def _serve(root, quick):
+    """A server of the fixture pages; `quick` answers the sign-in and language pages at once."""
+    handler = functools.partial(_Handler, directory=str(root))
+    handler.log_message = lambda *a, **k: None
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    server.quick = quick
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
 @pytest.fixture(scope="module")
-def site(tmp_path_factory):
+def site_root(tmp_path_factory):
     root = tmp_path_factory.mktemp("site")
     (root / "index.html").write_text(INDEX, encoding="utf-8")
     (root / "key.html").write_text(KEY_PAGE, encoding="utf-8")
@@ -149,10 +160,19 @@ def site(tmp_path_factory):
     (root / "late.html").write_text(LATE_PAGE, encoding="utf-8")
     (root / "detail.html").write_text(DETAIL_PAGE, encoding="utf-8")
     _tone(root / "tone.wav")
-    handler = functools.partial(_Handler, directory=str(root))
-    handler.log_message = lambda *a, **k: None
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return root
+
+
+@pytest.fixture(scope="module")
+def site(site_root):
+    server = _serve(site_root, quick=False)
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+
+
+@pytest.fixture(scope="module")
+def quick_site(site_root):
+    server = _serve(site_root, quick=True)
     yield f"http://127.0.0.1:{server.server_port}"
     server.shutdown()
 
@@ -253,8 +273,6 @@ def _unmet_started(request, site, tmp_path_factory):
     """The two scenes that sit out the recorder's whole default selector wait (30 s) - a click on, and a
     `wait_for` of, a selector that never appears - start together at the top of the module and run while
     the other tests do, so the module pays that wait once, in the background."""
-    from concurrent.futures import ThreadPoolExecutor
-
     if not any(i.name in _UNMET_TESTS for i in request.session.items if i.module is request.module):
         yield None
         return
@@ -293,6 +311,8 @@ def test_an_unmet_selector_exits_3_naming_the_step(unmet_waits):
 
 
 def test_ui_user_signs_in_off_camera_and_the_clip_starts_at_the_scene(tmp_path, site):
+    # the sign-in submits the form that holds the login field: an earlier form of the page has a hidden submit
+    # control, so the first submit control of the page is not the sign-in's
     actions = [{"do": "goto", "url": "/home.html"}, {"do": "expect_text", "selector": "#who", "name": "who"},
                {"do": "hold", "seconds": 1}]
     proc = _run("record", "--script", str(_scene(tmp_path, site, actions, ui_user="admin")),
@@ -306,31 +326,21 @@ def test_ui_user_signs_in_off_camera_and_the_clip_starts_at_the_scene(tmp_path, 
     assert events[0]["kind"] == "load" and events[0]["start"] < 0.5, events
 
 
-def test_the_sign_in_submits_the_form_that_holds_the_login_field(tmp_path, site):
-    # an earlier form of the page has a hidden submit control; the first submit control of the page is not the sign-in's
-    actions = [{"do": "goto", "url": "/home.html"}, {"do": "expect_text", "selector": "#who", "name": "who"},
-               {"do": "hold", "seconds": 1}]
-    proc = _run("record", "--script", str(_scene(tmp_path, site, actions, ui_user="admin")),
-                "--out-dir", str(tmp_path / "out"))
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert _kv(proc.stdout)["TEXT_who"] == "admin.same"
-
-
 LANGUAGE_TAKE = [{"do": "goto", "url": "/home.html"}, {"do": "expect_text", "selector": "#lang", "name": "lang"},
                  {"do": "hold", "seconds": 1}]
 LANGUAGE_SWITCH = [{"do": "goto", "url": "/lang.html"}, {"do": "click", "selector": "#save"}]
 
 
-def test_a_user_already_in_the_target_language_skips_the_language_switch_and_the_take_goes_on(tmp_path, site):
+def test_a_user_already_in_the_target_language_skips_the_language_switch_and_the_take_goes_on(tmp_path, quick_site):
     # the preferences page has no save control for a user whose language is already vi_VN
-    scene = _scene(tmp_path, site, LANGUAGE_TAKE, lang="vi_VN", ui_user="vi_user", language_switch=LANGUAGE_SWITCH)
+    scene = _scene(tmp_path, quick_site, LANGUAGE_TAKE, lang="vi_VN", ui_user="vi_user", language_switch=LANGUAGE_SWITCH)
     proc = _run("record", "--script", str(scene), "--out-dir", str(tmp_path / "out"))
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert _kv(proc.stdout)["TEXT_lang"] == "vi_VN"
 
 
-def test_a_user_in_another_language_gets_the_language_switch_before_the_take(tmp_path, site):
-    scene = _scene(tmp_path, site, LANGUAGE_TAKE, lang="vi_VN", ui_user="admin", language_switch=LANGUAGE_SWITCH)
+def test_a_user_in_another_language_gets_the_language_switch_before_the_take(tmp_path, quick_site):
+    scene = _scene(tmp_path, quick_site, LANGUAGE_TAKE, lang="vi_VN", ui_user="admin", language_switch=LANGUAGE_SWITCH)
     proc = _run("record", "--script", str(scene), "--out-dir", str(tmp_path / "out"))
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert _kv(proc.stdout)["TEXT_lang"] == "vi_VN"   # only the switch's save click makes the admin's language vi_VN
@@ -433,7 +443,6 @@ def test_an_event_time_and_the_video_time_of_the_frame_it_causes_share_one_clock
 @needs_ffmpeg
 @pytest.mark.parametrize("viewport, scale, pixels", [
     ([1280, 720], 1, (1280, 720)),
-    ([640, 360], 2, (1280, 720)),
     ([800, 600], 1.5, (1200, 900)),
 ])
 def test_the_clip_is_the_viewport_times_the_device_scale_factor_in_pixels(tmp_path, site, viewport, scale, pixels):
@@ -450,7 +459,8 @@ def test_a_high_density_take_keeps_real_device_pixels(tmp_path, site):
                    viewport=[640, 360], device_scale_factor=2)
     proc = _run("record", "--script", str(scene), "--out-dir", str(tmp_path / "out"))
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    width, _height = _video_size(tmp_path / "out" / "s1.webm")
+    width, height = _video_size(tmp_path / "out" / "s1.webm")
+    assert (width, height) == (1280, 720)   # the viewport times the factor
     frame = subprocess.run(["ffmpeg", "-v", "error", "-ss", "1.2", "-i", str(tmp_path / "out" / "s1.webm"),
                             "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
                            capture_output=True, timeout=60).stdout
@@ -460,9 +470,17 @@ def test_a_high_density_take_keeps_real_device_pixels(tmp_path, site):
 
 
 def test_an_unusable_viewport_or_scale_factor_exits_4(tmp_path, site):
-    for extra in ({"viewport": [1280]}, {"viewport": [0, 720]}, {"device_scale_factor": "2"},
-                  {"device_scale_factor": 0}):
-        scene = _scene(tmp_path, site, [{"do": "goto", "url": "/index.html"}], **extra)
-        proc = _run("record", "--script", str(scene), "--out-dir", str(tmp_path / "out"))
-        assert proc.returncode == 4, (extra, proc.stdout + proc.stderr)
-        assert not list((tmp_path / "out").glob("*.webm"))
+    extras = ({"viewport": [1280]}, {"viewport": [0, 720]}, {"device_scale_factor": "2"},
+              {"device_scale_factor": 0})
+
+    def take(numbered):
+        number, extra = numbered
+        work = tmp_path / str(number)
+        work.mkdir()
+        scene = _scene(work, site, [{"do": "goto", "url": "/index.html"}], **extra)
+        return _run("record", "--script", str(scene), "--out-dir", str(work / "out"))
+
+    with ThreadPoolExecutor(len(extras)) as pool:
+        for extra, proc in zip(extras, pool.map(take, enumerate(extras))):
+            assert proc.returncode == 4, (extra, proc.stdout + proc.stderr)
+    assert not list(tmp_path.glob("*/out/*.webm"))

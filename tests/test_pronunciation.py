@@ -104,15 +104,15 @@ def test_the_registry_wins_over_a_storyboard_map_and_the_map_may_only_add(tmp_pa
 
 def test_registry_cli_round_trip_and_missing_terms(tmp_path):
     reg = tmp_path / "pronunciation.json"
-    import subprocess, sys as _sys
-    cli = [_sys.executable, str(LIB / "pronunciation.py"), "registry"]
+    cli = [sys.executable, str(LIB / "pronunciation.py"), "registry"]
     assert subprocess.run(cli + ["add", "--lang", "vi_VN", "--written", "Viindoo", "--spoken", "Vinn đu", "--group", "brand",
                                  "--registry-file", str(reg)], capture_output=True, text=True).returncode == 0
     listed = subprocess.run(cli + ["list", "--registry-file", str(reg)], capture_output=True, text=True).stdout
     assert "Viindoo\tVinn đu\trespell\tbrand\tunconfirmed" in listed
     assert subprocess.run(cli + ["confirm", "--lang", "vi_VN", "--written", "Viindoo", "--registry-file", str(reg)],
                           capture_output=True, text=True).returncode == 0
-    assert "confirmed" in subprocess.run(cli + ["list", "--registry-file", str(reg)], capture_output=True, text=True).stdout.split("\t")[-1]
+    listed = subprocess.run(cli + ["list", "--registry-file", str(reg)], capture_output=True, text=True).stdout
+    assert listed.rstrip("\n").split("\t")[-1] == "confirmed", listed
     text = tmp_path / "n.txt"
     text.write_text("Viindoo AI dùng Anthropic Claude và Mistral. Click Save. Trợ lý AI của Google Gemini.", encoding="utf-8")
     out = subprocess.run(cli + ["missing", "--lang", "vi_VN", "--text", str(text), "--registry-file", str(reg)],

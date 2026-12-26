@@ -21,17 +21,12 @@ UPLOAD = LIB / "youtube_upload.py"
 sys.path.insert(0, str(LIB))
 import youtube_config  # noqa: E402
 import youtube_oauth  # noqa: E402
+from test_author_profile_setup import home  # noqa: E402,F401
 
 ENV = {"YOUTUBE_CLIENT_ID": "id.apps", "YOUTUBE_CLIENT_SECRET": "GOCSPX-fake-value-0001",
        "YOUTUBE_REFRESH_TOKEN_DOCS": "1//fake-refresh-value-0001"}
 DOCS = {"slot": "docs", "channel": "Acme docs", "privacy": "unlisted", "default_language": "vi"}
 MARKETING = {"slot": "marketing", "channel": "Acme"}
-
-
-@pytest.fixture()
-def home(tmp_path):
-    (tmp_path / "state").mkdir()
-    return tmp_path / "state"
 
 
 def _env(home, extra=None):

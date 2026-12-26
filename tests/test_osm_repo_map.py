@@ -3,12 +3,13 @@
 All tests are CPU-only: no network, no I/O, no external dependencies.
 """
 
-import importlib.util
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+from conftest import load_module
 
 # ---------------------------------------------------------------------------
 # Module loading (mirror the pattern used in test_setup_instances.py)
@@ -19,14 +20,7 @@ LIB = ROOT / "plugins" / "odoo-ai-agents" / "scripts" / "lib"
 OSM_REPO_MAP = LIB / "osm_repo_map.py"
 
 
-def _load_module(name, path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-osm = _load_module("osm_repo_map", OSM_REPO_MAP)
+osm = load_module("osm_repo_map", OSM_REPO_MAP)
 
 
 # ---------------------------------------------------------------------------

@@ -26,6 +26,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import process_running
 from odoo_local_mcp_harness import LIB_DIR, PLUGIN, McpClient, hermetic_env, structured
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -51,21 +52,6 @@ def _stub(path: Path, body: str) -> Path:
     path.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8")
     path.chmod(0o755)
     return path
-
-
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    # A zombie still answers kill(0); count it as gone.
-    try:
-        with open("/proc/%d/stat" % pid) as fh:
-            return fh.read().rsplit(")", 1)[1].split()[0] != "Z"
-    except OSError:
-        return True
 
 
 # --------------------------------------------------------------------------- #
@@ -158,7 +144,9 @@ def world(tmp_path):
     def env(**extra):
         values = dict(ODOO_AI_SESSION_ANCHOR=anchor, CLAUDE_CODE_SESSION_ID="sess-inst",
                       ODOO_BIN=str(odoo_bin), PATH="%s:%s" % (bindir, os.environ.get("PATH", "")),
-                      SPINUP_TIMEOUT="10")
+                      # No launch waits on this host's free memory (tests/test_memory_admission.py
+                      # sets its own reserve).
+                      SPINUP_TIMEOUT="10", ODOO_AI_MEMORY_RESERVE="0")
         values.update(extra)
         return hermetic_env(home, **values)
 
@@ -220,6 +208,27 @@ def _wait(c, job_id, timeout_s=60):
     return _ok(c.call("job_wait", {"job_id": job_id, "timeout_s": timeout_s}, timeout=timeout_s + 30))
 
 
+def _job_ended(job):
+    """Block until the process of a build or export job has ended."""
+    deadline = time.monotonic() + 60
+    while process_running(job["pid"]) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not process_running(job["pid"]), "job %s did not end" % job["job_id"]
+
+
+def _done(c, job):
+    """job_wait's answer for a job that has ended: asked any earlier, job_wait looks only once a
+    second. What job_wait answers while the job runs is asserted through _wait."""
+    _job_ended(job)
+    return _wait(c, job["job_id"])
+
+
+def _record_build(world, token, *args):
+    """What a finished build leaves on the lease (allocator record-build, the verb job_wait uses)."""
+    subprocess.run([sys.executable, str(LIB_DIR / "allocator.py"), "record-build", token, *args],
+                   env=world["env"](), check=True, capture_output=True, timeout=60)
+
+
 def _registry(world):
     return json.loads((world["home"] / "runtime" / "leases.json").read_text())["leases"]
 
@@ -234,7 +243,7 @@ def test_build_runs_against_the_leases_coordinates_and_succeeds(client, world):
     assert time.monotonic() - started < 15, "instance_build must return before the build finishes"
     assert "instance_handle" not in job, (
         "a handle read at the start states the database BEFORE the build changed it")
-    done = _wait(client, job["job_id"])
+    done = _done(client, job)
     assert done["result"] == "success", done
     assert done["instance_handle"]["log_path"] == job["log_path"]
     assert done["exit_code"] == 0 and done["state"] == "exited"
@@ -259,14 +268,14 @@ def test_a_builds_verdict_is_its_exit_code_and_the_markers_the_script_reads(clie
     world["behavior"].write_text(
         'echo "odoo.modules.loading: invalid module names, ignored: my_mod"\n'
         'echo "odoo.modules.loading: Modules loaded."\nexit 0\n', encoding="utf-8")
-    done = _wait(client, _ok(_build(client, world, lease["token"]))["job_id"])
+    done = _done(client, _ok(_build(client, world, lease["token"])))
     assert done["result"] == "failure" and done["exit_code"] != 0, ("a skipped module", done)
 
     world["behavior"].write_text(
         'echo "odoo.modules.loading: Modules loaded."\n'
         'echo "odoo.tests.result: 1 failed, 0 error(s) of 3 tests when loading database"\nexit 1\n',
         encoding="utf-8")
-    done = _wait(client, _ok(_build(client, world, lease["token"], op="test", test_tags="/my_mod"))["job_id"])
+    done = _done(client, _ok(_build(client, world, lease["token"], op="test", test_tags="/my_mod")))
     assert done["result"] == "failure" and done["test_result"] == "failed", ("a failing test run", done)
     assert done["summary"].get("TEST_TAGS_USED") == "/my_mod"
     assert "--test-tags /my_mod" in world["calls"].read_text()
@@ -292,14 +301,14 @@ def test_a_test_runs_summary_states_from_structured_fields_whether_a_browser_sui
             'echo "odoo.tests.stats: my_module: 2409 tests 907.85s 380231 queries"\n'
             'echo "odoo.tests.result: 0 failed, 0 error(s) of 1369 tests when loading database"\n')
     world["behavior"].write_text(base + "exit 0\n", encoding="utf-8")
-    done = _wait(client, _ok(_build(client, world, lease["token"], op="test", test_tags="/my_mod"))["job_id"])
+    done = _done(client, _ok(_build(client, world, lease["token"], op="test", test_tags="/my_mod")))
     assert done["test_result"] == "passed" and done["summary"]["JS_RESULT"] == "absent", done["summary"]
     assert done["summary"]["TESTS_RUN"] == "1369", done["summary"]
 
     world["behavior"].write_text(
         base + 'echo "odoo.addons.web.tests.test_js.WebSuite.browser: QUnit test suite done."\nexit 0\n',
         encoding="utf-8")
-    done = _wait(client, _ok(_build(client, world, lease["token"], op="test", test_tags="/web:WebSuite"))["job_id"])
+    done = _done(client, _ok(_build(client, world, lease["token"], op="test", test_tags="/web:WebSuite")))
     assert done["summary"]["JS_RESULT"] == "passed" and done["summary"]["JS_RUNS"] == "1", done["summary"]
 
 
@@ -332,7 +341,7 @@ def test_release_stops_a_build_still_running_on_the_lease(client, world):
     assert [j["job_id"] for j in out["stopped_jobs"] if j["stopped"]] == [job["job_id"]]
     done = _wait(client, job["job_id"], timeout_s=5)
     assert done["result"] in ("lost", "failure"), done
-    assert not _alive(job["pid"])
+    assert not process_running(job["pid"])
 
 
 def test_build_argument_contract(client, world):
@@ -396,7 +405,7 @@ def test_the_tool_hands_the_script_the_leases_facts_not_the_agents(world, tmp_pa
         lease = _lease(c, world, ports=1)
         job = _ok(_build(c, world, lease["token"], op="test", modules=["a", "b"], test_mode="reuse",
                          log_mode="debug", extra_args=["--log-level=warn", "--workers=0"]))
-        done = _wait(c, job["job_id"])
+        done = _done(c, job)
         seen = json.loads(record.read_text())
         argv, pairs = last_pairs()
         assert argv[0] == "test"
@@ -426,7 +435,7 @@ def test_the_tool_hands_the_script_the_leases_facts_not_the_agents(world, tmp_pa
         toml = world["home"] / "instances.toml"
         toml.write_text(toml.read_text() + 'odoo_root = "%s"\n' % core, encoding="utf-8")
         lease = _lease(c, world)
-        _wait(c, _ok(_build(c, world, lease["token"]))["job_id"])
+        _job_ended(_ok(_build(c, world, lease["token"])))
         assert last_pairs()[1].get("--odoo-root") == str(core)
         _ok(c.call("lease_release", {"lease_token": lease["token"], "run_id": RUN}))
 
@@ -437,7 +446,7 @@ def test_the_tool_hands_the_script_the_leases_facts_not_the_agents(world, tmp_pa
                               ("19.0", "gevent_port")):
             _declare_series(world, SERIES, checkout=checkout)
             lease = _lease(c, world, ports=2)
-            _wait(c, _ok(_build(c, world, lease["token"], op="test", test_tags="/x"))["job_id"])
+            _job_ended(_ok(_build(c, world, lease["token"], op="test", test_tags="/x")))
             pairs = last_pairs()[1]
             assert pairs["--gevent-port"] == str(lease["ports"][1]), checkout
             assert pairs["--gevent-port-key"] == key, checkout
@@ -504,8 +513,7 @@ def test_a_test_build_binds_the_leases_port_and_states_loopback_as_its_series_sp
     with McpClient(world["env"](), world["work"]) as c:
         c.initialize()
         lease = _lease(c, world, series=series, ports=1)
-        job = _ok(_build(c, world, lease["token"], op="test", test_tags="/my_mod"))
-        _wait(c, job["job_id"])
+        _job_ended(_ok(_build(c, world, lease["token"], op="test", test_tags="/my_mod")))
     assert _odoo_bin_port_flags(world) == [(flag, str(lease["ports"][0]))]
     assert _interface_flags(world) == ([("--http-interface", "127.0.0.1")] if series == "19.0" else [])
 
@@ -515,9 +523,8 @@ def test_a_two_port_lease_builds_with_both_ports_and_a_caller_chosen_listen_addr
     caller who wants another address) comes after the loopback the build states and wins."""
     _declare_series(world, "19.0")
     lease = _lease(client, world, series="19.0", ports=2)
-    job = _ok(_build(client, world, lease["token"], op="test", test_tags="/my_mod",
-                     extra_args=["--http-interface=0.0.0.0"]))
-    _wait(client, job["job_id"])
+    _job_ended(_ok(_build(client, world, lease["token"], op="test", test_tags="/my_mod",
+                          extra_args=["--http-interface=0.0.0.0"])))
     assert _odoo_bin_port_flags(world) == [("--http-port", str(lease["ports"][0])),
                                            ("--gevent-port", str(lease["ports"][1]))]
     words = world["calls"].read_text().split()
@@ -550,7 +557,7 @@ def test_a_leases_server_is_launched_bound_reported_and_stopped_by_the_release(c
     assert out["http_port"] == port and out["url"] == "http://localhost:%d" % port
     assert out["served_addons_path"] == [str(world["addons"])]
     pid = out["server_pid"]
-    assert isinstance(pid, int) and _alive(pid)
+    assert isinstance(pid, int) and process_running(pid)
     row = next(lz for lz in _registry(world) if lz["token"] == lease["token"])
     assert row["owner"]["pid"] == pid, "the launched server is bound onto the lease"
     handle = out["instance_handle"]
@@ -587,9 +594,9 @@ def test_a_leases_server_is_launched_bound_reported_and_stopped_by_the_release(c
     # Releasing the lease stops that server.
     _ok(client.call("lease_release", {"lease_token": lease["token"], "run_id": RUN}))
     deadline = time.monotonic() + 15
-    while _alive(pid) and time.monotonic() < deadline:
+    while process_running(pid) and time.monotonic() < deadline:
         time.sleep(0.2)
-    assert not _alive(pid)
+    assert not process_running(pid)
 
 
 def _listener_argv(world):
@@ -599,14 +606,13 @@ def _listener_argv(world):
 
 
 def _set_dev_shape(world, shape):
-    """Rewrite the checkout's --dev declaration: "value" keeps the fixture's, "flag" makes it a
-    boolean switch, "none" removes it."""
+    """Rewrite the checkout's value-taking --dev declaration: "flag" makes it a boolean switch,
+    "none" removes it."""
     config = next((world["odoo_bin"].parent).glob("*/tools/config.py"))
     text = config.read_text(encoding="utf-8")
     declared = "group.add_option('--dev', dest='dev_mode', type=\"string\")"
     assert declared in text, "the fixture declares a value-taking --dev"
-    replacement = {"value": declared, "flag": "group.add_option('--dev', dest='dev_mode', action='store_true')",
-                   "none": ""}[shape]
+    replacement = {"flag": "group.add_option('--dev', dest='dev_mode', action='store_true')", "none": ""}[shape]
     config.write_text(text.replace(declared, replacement), encoding="utf-8")
 
 
@@ -627,7 +633,7 @@ def test_a_leases_server_runs_without_developer_features_unless_asked(client, wo
     out = _ok(client.call("instance_serve", {"lease_token": dev["token"], "developer_server": True,
                                              "cwd": str(world["work"])}, timeout=120))
     assert out["state"] == "launched" and out["developer_server"] is True
-    assert "--dev=reload,qweb,xml" in _listener_argv(world)[-1]
+    assert _listener_argv(world)[-1].endswith(" --dev=reload,qweb,xml"), _listener_argv(world)[-1]
 
     # An attach launches nothing: the result reports what the running server was started with.
     again = _ok(client.call("instance_serve", {"lease_token": dev["token"], "cwd": str(world["work"])},
@@ -645,15 +651,14 @@ def test_a_leases_server_runs_without_developer_features_unless_asked(client, wo
     assert len(_listener_argv(world)) == 2
 
 
-@pytest.mark.parametrize("shape,expected", [("flag", " --dev"), ("value", " --dev=reload,qweb,xml")])
-def test_the_developer_server_flag_follows_the_shape_the_checkout_declares(client, world, shape, expected):
-    _set_dev_shape(world, shape)
+def test_a_checkout_declaring_dev_as_a_switch_gets_the_developer_server_with_a_bare_dev(client, world):
+    _set_dev_shape(world, "flag")
     lease = _lease(client, world, ports=1)
     out = _ok(client.call("instance_serve", {"lease_token": lease["token"], "developer_server": True,
                                              "cwd": str(world["work"])}, timeout=120))
     assert out["developer_server"] is True
     launch = _listener_argv(world)[-1]
-    assert launch.endswith(expected), launch
+    assert launch.endswith(" --dev"), launch
 
 
 def test_a_developer_server_is_refused_where_the_checkout_has_no_dev_option(client, world):
@@ -826,7 +831,9 @@ def test_spinup_reports_a_refused_shared_registration(world, tmp_path):
         facts = dict(ln.split("=", 1) for ln in proc.stdout.splitlines() if "=" in ln and ln[:1].isupper())
         assert facts["SHARED_LEASE_TOKEN"] == ""
         assert facts["SHARED_LEASE_ERROR"] == "acquire-exit-2"
-        assert "shared lease was NOT registered" in proc.stderr
+        (diag,) = world["home"].rglob("allocator-stderr.log")
+        assert "allocator: refused" in diag.read_text(encoding="utf-8")
+        assert str(diag) in proc.stderr, "the warning on stderr says where the allocator's reason is"
         assert facts["SERVE_STATE"] == "launched" and facts["SERVER_PID"]
     finally:
         pid = next((ln.split("=", 1)[1] for ln in proc.stdout.splitlines()
@@ -989,7 +996,7 @@ def _serve_and_park(client, world):
                             timeout=120))
     _ok(client.call("lease_park", {"lease_token": lease["token"], "run_id": RUN}))
     deadline = time.monotonic() + 15
-    while _alive(first["server_pid"]) and time.monotonic() < deadline:
+    while process_running(first["server_pid"]) and time.monotonic() < deadline:
         time.sleep(0.2)
     return lease
 

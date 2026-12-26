@@ -20,6 +20,8 @@ import pytest
 
 from odoo_local_mcp_harness import McpClient, hermetic_env, structured
 
+from test_odoo_local_mcp_catalog import home  # noqa: E402,F401
+
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "odoo-ai-agents"
 LIB = PLUGIN / "scripts" / "lib"
@@ -69,13 +71,6 @@ def _key(source):
 
 def _record(share):
     return (Path(share) / RECORD).read_text()
-
-
-@pytest.fixture
-def home(tmp_path):
-    h = tmp_path / "home"
-    h.mkdir()
-    return h
 
 
 # --------------------------------------------------------------------------- #

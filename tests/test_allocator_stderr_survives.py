@@ -65,11 +65,9 @@ LIB = PLUGIN / "scripts" / "lib"
 # The interlocked harness - reused, never re-implemented (see this module's
 # docstring), along with the two sentinels its pid interlock permits.
 import odoo_tree_fixtures as trees  # noqa: E402
-from test_allocator_signal_ownership import (  # noqa: E402
-    DEAD_PID,
-    FOREIGN_HOST,
-    Harness,
-)
+from test_allocator_signal_ownership import DEAD_PID, FOREIGN_HOST, Harness, harness  # noqa: E402,F401
+
+from conftest import write_stub  # noqa: E402
 
 requires_bash = pytest.mark.skipif(
     shutil.which("bash") is None, reason="bash not available"
@@ -205,15 +203,6 @@ def _wait_for_leases_reclaimed(home: Path, timeout_s: float = 30.0):
         time.sleep(0.05)
         leases = _leases(home)
     return leases
-
-
-@pytest.fixture
-def harness(tmp_path):
-    h = Harness(tmp_path)
-    try:
-        yield h
-    finally:
-        h.reap()
 
 
 # --------------------------------------------------------------------------- #
@@ -376,14 +365,14 @@ def _spinup_sandbox(tmp_path: Path):
     fake_addons = tmp_path / "fake-core" / "addons"
     fake_addons.mkdir(parents=True, exist_ok=True)
     fake_bin = tmp_path / "fake-core" / "odoo-bin"
-    _stub(fake_bin, 'echo "Odoo Server 17.0"\n')
+    write_stub(fake_bin, 'echo "Odoo Server 17.0"\n')
     trees.write_checkout(fake_bin.parent, "17.0", with_addons=False)
 
     launch_log = tmp_path / "odoo-launch.log"
     py_bin_dir = tmp_path / "fake-py-bin"
     py_bin_dir.mkdir(exist_ok=True)
     fake_py = py_bin_dir / "python"
-    _stub(fake_py, (
+    write_stub(fake_py, (
         'if [[ "$2" == "--version" ]]; then echo "Odoo Server 17.0"; exit 0; fi\n'
         f'echo "launched $*" >> "{launch_log}"\n'
         'exec sleep 15\n'
@@ -406,12 +395,12 @@ def _spinup_sandbox(tmp_path: Path):
     bind = tmp_path / "bin50"
     bind.mkdir(exist_ok=True)
     counter = tmp_path / "curl.count"
-    _stub(bind / "curl", (
+    write_stub(bind / "curl", (
         f'n="$(cat "{counter}" 2>/dev/null || echo 0)"\n'
         f'echo $((n + 1)) > "{counter}"\n'
         'if [[ "$n" -ge 1 ]]; then echo "200"; else echo "000"; fi\n'
     ))
-    _stub(bind / "pg_isready", "exit 0\n")
+    write_stub(bind / "pg_isready", "exit 0\n")
 
     home = tmp_path / "home"
     env = dict(os.environ)
@@ -423,11 +412,6 @@ def _spinup_sandbox(tmp_path: Path):
     env["ODOO_BIN"] = str(fake_bin)
     env.pop("ODOO_PG_PASSWORD", None)
     return env, home, launch_log
-
-
-def _stub(path: Path, body: str) -> None:
-    path.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8")
-    path.chmod(0o755)
 
 
 def _kill_spinup_server(home: Path):

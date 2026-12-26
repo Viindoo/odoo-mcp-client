@@ -25,11 +25,26 @@ This file intentionally contains the ONLY symlink-farm-building loop in the
 suite; every call site consumes it through `path_farm` / `farm_path` instead
 of re-implementing it.
 
+## The interpreter behind `python3`
+
+A `python3` started from the ambient PATH - by a test, or by a script or hook it runs - is the
+interpreter that runs pytest (`.venv` under `make`), so the code under test runs on one version on
+every host, never on whatever the host's `python3` happens to be. The session puts a directory
+holding only that `python3` first on PATH. It is a command that execs the interpreter, not a
+symlink: a link outside the venv starts the base interpreter without the venv's `pyvenv.cfg`, which
+is not the same interpreter. A test that builds its own PATH from scratch chooses its own `python3`.
+
 ## Stop / SubagentStop hook output and transcript helpers
 
 `model_context` reads the text a Stop / SubagentStop hook hands the MODEL and
 `handback_records` builds a delivered SubagentHandback, so the hook test files
 share one reading of the channel contract instead of a copy each.
+
+## Helpers more than one test file uses
+
+Loading a script as a module, writing a stub command, reading `KEY=VALUE` output and the like have
+one definition each, under "Shared helpers" below. A helper that belongs to one family of tests is
+defined in that family's file and imported by its siblings.
 
 ## The serial set (timing-sensitive tests)
 
@@ -43,10 +58,16 @@ A plain `python -m pytest tests/` still runs everything in one process and needs
 
 from __future__ import annotations
 
+import ast
+import atexit
+import importlib.util
 import os
+import shlex
 import signal
 import shutil
 import subprocess
+import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Callable, Iterable
@@ -75,6 +96,13 @@ scrub_ambient_values(os.environ)
 # loaded machine would wait for its stub builds, so the wait is off unless a test sets it itself.
 os.environ["ODOO_AI_MEMORY_RESERVE"] = "0"
 
+# A commit starts git's maintenance in the background, and that process holds lock files in the
+# repository for a moment after the commit returns. A repository a fixture builds once and tests
+# copy would then be copied while it changes. No git a test starts runs maintenance.
+os.environ.update(GIT_CONFIG_COUNT="2",
+                  GIT_CONFIG_KEY_0="maintenance.auto", GIT_CONFIG_VALUE_0="false",
+                  GIT_CONFIG_KEY_1="gc.auto", GIT_CONFIG_VALUE_1="0")
+
 # Keyed by the frozen drop-set, so two callers asking for the SAME exclusions
 # share the SAME farm within a session, and two callers with DIFFERENT
 # exclusions never collide on one directory. Module-level (not fixture-local)
@@ -83,17 +111,16 @@ os.environ["ODOO_AI_MEMORY_RESERVE"] = "0"
 _FARM_CACHE: dict[frozenset, Path] = {}
 
 
-# Interpreters a version manager (pyenv, asdf, rbenv, mise) commonly SHIMS. A shim
+# Interpreter names a version manager (pyenv, asdf, rbenv, mise) commonly SHIMS. A shim
 # is an ordinary executable, so the farm loop symlinks the shim rather than the
 # interpreter it dispatches to - and a shim resolves its target by re-searching
 # PATH with its own shims directory removed. Under a farm-only PATH there is
-# nothing left for it to find, so the farm's `python3` exits 127 with
-# "pyenv: python3: command not found". Nothing asserts on that, so the farm looks
-# complete while every script that shells out to `python3` silently produces
+# nothing left for it to find, so the farm's interpreter exits 127 with
+# "pyenv: <name>: command not found". Nothing asserts on that, so the farm looks
+# complete while every script that shells out to it silently produces
 # nothing - and a setup step that suppresses its interpreter's stderr then reports
-# a downstream symptom instead of the missing interpreter. Measured on a pyenv host
-# with `pyenv version` = system: 57 tests across three files failed this way, all of
-# them green in CI, where no version manager is installed.
+# a downstream symptom instead of the missing interpreter. `python3` is the session's
+# own command (see "The interpreter behind `python3`"); `python` is the host's.
 _SHIM_PRONE = ("python3", "python")
 
 
@@ -141,24 +168,28 @@ def _resolve_concrete(name: str) -> Path | None:
 
 
 def real_python3() -> str:
-    """The CONCRETE `python3` a test may hand to a stub that re-execs it.
+    """The interpreter a test hands to a `python3` stub that re-execs it: the one running this
+    session. An absolute path to it, so a stub named `python3` on PATH never re-execs itself."""
+    return sys.executable
 
-    `shutil.which("python3")` is the wrong answer on any host running a version
-    manager: it returns the SHIM, and a shim resolves its target by re-searching
-    PATH with its own shims directory removed. A test that puts its own `python3`
-    stub on PATH - which several do, to record what a step asked - then gets an
-    exec loop: stub -> shim -> PATH search -> the same stub, forever. Measured on
-    a pyenv host: two tests in `test_step45_50_harden.py` hung until their
-    subprocess timeout fired, on every run, while CI stayed green because no
-    version manager is installed there.
 
-    Falls back to `shutil.which` and then to the conventional absolute path, so a
-    host with no resolvable interpreter behaves exactly as it did before.
-    """
-    concrete = _concrete_interpreter("python3")
-    if concrete is not None:
-        return str(concrete)
-    return shutil.which("python3") or "/usr/bin/python3"
+def _put_the_session_interpreter_on_path() -> None:
+    """Put a directory holding only `python3`, a command that execs the interpreter running this
+    session, first on PATH."""
+    command = '#!/bin/sh\nexec %s "$@"\n' % shlex.quote(sys.executable)
+    found = shutil.which("python3")
+    if found is not None and Path(found).read_bytes() == command.encode():
+        return  # inherited from the process that started this one, e.g. by an xdist worker
+    directory = tempfile.mkdtemp(prefix="odoo-ai-tests-python3-")
+    atexit.register(shutil.rmtree, directory, True)
+    python3 = Path(directory) / "python3"
+    python3.write_text(command, encoding="utf-8")
+    python3.chmod(0o755)
+    os.environ["PATH"] = directory + os.pathsep + os.environ.get("PATH", "")
+
+
+# At import, so a module that reads PATH at collection time already sees the interpreter.
+_put_the_session_interpreter_on_path()
 
 
 def _relink_version_manager_shims(farm: Path, drop: frozenset) -> None:
@@ -336,41 +367,34 @@ def run_and_reap(cmd, *, timeout=None, **kwargs) -> subprocess.CompletedProcess:
 def _reap_processes_left_under_basetemp(tmp_path_factory: "pytest.TempPathFactory"):
     """Session-end backstop: kill anything still running out of this session's temp tree.
 
-    One `/proc` scan at the very end, not per test - a per-test scan over thousands of tests
-    would cost more than the leak it prevents. Scoped by cmdline match on this session's own
-    basetemp, so it can never reach a process that belongs to somebody else.
+    One listing of the process table at the very end, not per test - a per-test scan over
+    thousands of tests would cost more than the leak it prevents. `ps` gives the listing on every
+    system. Scoped by a match on this session's own basetemp, so it can never reach a process
+    that belongs to somebody else.
     """
     yield
     try:
         base = str(tmp_path_factory.getbasetemp().resolve())
     except (OSError, AttributeError):
         return
-    if not Path("/proc").is_dir():
-        return
+    listing = subprocess.run(["ps", "-A", "-ww", "-o", "pid=,args="], capture_output=True, text=True).stdout
     # Our OWN process group is excluded, and that is not a nicety: pytest's command line carries
     # `--basetemp=<path>`, so the first version of this sweep matched the runner itself and killed
     # the group it was running in. A sweep that can reach its own caller is a worse defect than
     # the leak it cleans up.
     own_pgid = os.getpgrp()
     own_pid = os.getpid()
-    for entry in Path("/proc").iterdir():
-        if not entry.name.isdigit():
+    for line in listing.splitlines():
+        pid_text, _, command_line = line.strip().partition(" ")
+        if not pid_text.isdigit():
+            continue
+        # The command line must START with the basetemp: the program being run lives there. An
+        # argument that names the basetemp does not count - pytest's own command line carries
+        # `--basetemp=<path>`, and a match there would kill the runner.
+        if not command_line.lstrip().startswith(base):
             continue
         try:
-            raw = (entry / "cmdline").read_bytes()
-        except (OSError, PermissionError):
-            continue
-        # argv[0] ONLY - the program being RUN, never the whole command line. Matching anywhere
-        # in the command line looked equivalent and was not: pytest's own invocation carries
-        # `--basetemp=<path>`, and so does the shell that typed it, so the first two versions of
-        # this sweep killed the runner and its wrapper instead of the leak. A process whose
-        # EXECUTABLE lives under this session's temp tree is, by construction, something the
-        # session created and nobody else can own.
-        argv0 = raw.split(b"\0", 1)[0].decode("utf-8", "replace")
-        if not argv0.startswith(base):
-            continue
-        try:
-            pid = int(entry.name)
+            pid = int(pid_text)
             if pid == own_pid:
                 continue
             pgid = os.getpgid(pid)
@@ -482,6 +506,142 @@ def brief_record(text: str = "Do the task and report.") -> str:
 
 
 # ---------------------------------------------------------------------------
+# Shared helpers
+# ---------------------------------------------------------------------------
+_PLUGIN = Path(__file__).resolve().parent.parent / "plugins" / "odoo-ai-agents"
+
+
+def load_module(name: str, path, *, register: bool = False):
+    """Execute the Python file at `path` as a module called `name` and return it. `register` puts
+    it in `sys.modules` first, which a module that looks itself up there needs (dataclasses)."""
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    if register:
+        sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def local_mcp_servers() -> frozenset:
+    """`LOCAL_SERVERS` of scripts/lib/plugin_mcp_servers.py - the SSOT for which bundled
+    .mcp.json servers are local (Claude Code only)."""
+    return load_module("plugin_mcp_servers", _PLUGIN / "scripts" / "lib" / "plugin_mcp_servers.py").LOCAL_SERVERS
+
+
+def write_stub(path: Path, body: str) -> Path:
+    """Write `body` as an executable bash script at `path`, creating its directory."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+def frontmatter(text: str) -> dict:
+    """Return the dict of top-level keys in the leading --- ... --- block.
+
+    Handles both inline scalars (``key: value``) and YAML block scalars
+    (``key: >`` / ``key: |`` followed by indented lines).
+    """
+    lines = text.splitlines()
+    assert lines and lines[0].strip() == "---", "file must start with '---' frontmatter"
+    keys = {}
+    i = 1
+    while i < len(lines):
+        line = lines[i]
+        if line.strip() == "---":
+            return keys
+        # only capture top-level (unindented) "key: value" pairs
+        if line and not line[0].isspace() and ":" in line:
+            k, _, v = line.partition(":")
+            v = v.strip()
+            if v in (">", "|", ">-", "|-", ">+", "|+", ""):
+                # block scalar (or empty): gather following indented lines
+                body = []
+                j = i + 1
+                while j < len(lines) and lines[j].strip() != "---" and (
+                    lines[j].strip() == "" or lines[j][:1].isspace()
+                ):
+                    body.append(lines[j].strip())
+                    j += 1
+                v = " ".join(b for b in body if b).strip()
+                i = j
+                keys[k.strip()] = v
+                continue
+            keys[k.strip()] = v
+        i += 1
+    raise AssertionError("frontmatter not closed with '---'")
+
+
+def parse_kv(stdout: str) -> dict:
+    """{KEY: value} of the `KEY=VALUE` lines, each value verbatim."""
+    return dict(line.split("=", 1) for line in stdout.splitlines() if "=" in line)
+
+
+def parse_kv_stripped(stdout: str) -> dict:
+    """{KEY: value} of the `KEY=VALUE` lines, key and value stripped of surrounding space."""
+    return {key.strip(): value.strip() for key, value in parse_kv(stdout).items()}
+
+
+def parse_shell_kv(stdout: str) -> dict:
+    """{KEY: value} of shell-quoted `KEY=VALUE` lines: the value as a shell would read it."""
+    out = {}
+    for line in stdout.splitlines():
+        if "=" not in line:
+            continue
+        key, _, raw = line.partition("=")
+        vals = shlex.split(raw)
+        out[key] = vals[0] if vals else ""
+    return out
+
+
+def oldest_parse_version() -> tuple:
+    """The oldest grammar this interpreter's `ast.parse(feature_version=...)` accepts."""
+    for minor in range(4, 9):
+        try:
+            ast.parse("x = 1", feature_version=(3, minor))
+            return (3, minor)
+        except ValueError:
+            continue
+    return (3, 8)
+
+
+def process_alive(pid: int) -> bool:
+    """True while a process with `pid` exists (a zombie included)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def process_running(pid: int) -> bool:
+    """True while `pid` runs. A process that has ended and that its parent has not reaped yet (a
+    zombie) is not running. The state comes from `ps` on every system, so the answer a test gets
+    on Linux is the one it gets on macOS."""
+    if not process_alive(pid):
+        return False
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return bool(state) and not state.startswith("Z")
+
+
+def process_command_line(pid: int) -> str:
+    """The whole command line of `pid`, empty when there is no such process; from `ps` on every system."""
+    return subprocess.run(["ps", "-ww", "-o", "args=", "-p", str(pid)], capture_output=True, text=True).stdout
+
+
+def run_image_script(script: Path, args, *, block_pillow: bool = False) -> subprocess.CompletedProcess:
+    """Run an image script with `args`; `block_pillow` runs it where `import PIL` fails."""
+    args = [str(a) for a in args]
+    if block_pillow:
+        code = ("import sys, runpy; sys.modules['PIL'] = None; sys.argv = [%r] + %r; "
+                "runpy.run_path(%r, run_name='__main__')" % (script.name, args, str(script)))
+        cmd = [sys.executable, "-c", code]
+    else:
+        cmd = [sys.executable, str(script)] + args
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+
+
+# ---------------------------------------------------------------------------
 # The serial set: tests that assert "finishes well inside a time bound" (or drive a real browser
 # with long waits) and so are reliable only when the machine is not loaded by parallel workers.
 #
@@ -501,7 +661,6 @@ SERIAL_TESTS = (
     "tests/test_video_recorder.py::test_network_idle_ignores_the_long_lived_bus_connection_of_a_web_client",
     "tests/test_video_recorder.py::test_ui_user_signs_in_off_camera_and_the_clip_starts_at_the_scene",
     "tests/test_video_recorder.py::test_language_switch_runs_off_camera_before_the_take",
-    "tests/test_video_recorder.py::test_the_sign_in_submits_the_form_that_holds_the_login_field",
     "tests/test_video_recorder.py::test_a_user_already_in_the_target_language_skips_the_language_switch_and_the_take_goes_on",
     "tests/test_video_recorder.py::test_a_user_in_another_language_gets_the_language_switch_before_the_take",
     # Compares an event time with the frame it causes (0.1 s) in a real browser.

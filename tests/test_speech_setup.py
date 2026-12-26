@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from test_author_profile_setup import home  # noqa: E402,F401
+
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "odoo-ai-agents"
 STEP = PLUGIN / "scripts" / "setup-steps" / "70-speech.sh"
@@ -23,12 +25,6 @@ GOOD = {"tts": {"provider": "openai", "base_url": "https://api.openai.com/v1", "
                 "auth": "bearer", "response_format": "wav",
                 "voices": {"vi_VN": "voice-vi", "en_US": "voice-en"}},
         "stt": {"base_url": "https://api.openai.com/v1", "model": "whisper-1", "auth": "bearer"}}
-
-
-@pytest.fixture()
-def home(tmp_path):
-    (tmp_path / "state").mkdir()
-    return tmp_path / "state"
 
 
 def _step(home, *args, env=None):

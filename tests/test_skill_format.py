@@ -7,47 +7,13 @@ from pathlib import Path
 
 import pytest
 
+from conftest import frontmatter
+
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS_PLUGIN = ROOT / "plugins" / "odoo-ai-agents"
 SKILL_FILES = sorted((SKILLS_PLUGIN / "skills").glob("*/SKILL.md"))
 AGENT_FILES = sorted((SKILLS_PLUGIN / "agents").glob("*.md"))
 COMMAND_FILES = sorted((SKILLS_PLUGIN / "commands").glob("*.md"))
-
-
-def _frontmatter(text):
-    """Return the dict of top-level keys in the leading --- ... --- block.
-
-    Handles both inline scalars (``key: value``) and YAML block scalars
-    (``key: >`` / ``key: |`` followed by indented lines).
-    """
-    lines = text.splitlines()
-    assert lines and lines[0].strip() == "---", "file must start with '---' frontmatter"
-    keys = {}
-    i = 1
-    while i < len(lines):
-        line = lines[i]
-        if line.strip() == "---":
-            return keys
-        # only capture top-level (unindented) "key: value" pairs
-        if line and not line[0].isspace() and ":" in line:
-            k, _, v = line.partition(":")
-            v = v.strip()
-            if v in (">", "|", ">-", "|-", ">+", "|+", ""):
-                # block scalar (or empty): gather following indented lines
-                body = []
-                j = i + 1
-                while j < len(lines) and lines[j].strip() != "---" and (
-                    lines[j].strip() == "" or lines[j][:1].isspace()
-                ):
-                    body.append(lines[j].strip())
-                    j += 1
-                v = " ".join(b for b in body if b).strip()
-                i = j
-                keys[k.strip()] = v
-                continue
-            keys[k.strip()] = v
-        i += 1
-    raise AssertionError("frontmatter not closed with '---'")
 
 
 def _fm_list(text, key="tools"):
@@ -95,7 +61,7 @@ def test_at_least_3_agents():
 @pytest.mark.parametrize("agent", AGENT_FILES, ids=lambda p: p.stem)
 def test_agent_frontmatter(agent):
     text = agent.read_text(encoding="utf-8")
-    fm = _frontmatter(text)
+    fm = frontmatter(text)
     assert fm.get("name"), f"{agent.stem}: missing 'name'"
     assert fm.get("description"), f"{agent.stem}: missing 'description'"
     assert fm.get("model"), f"{agent.stem}: missing 'model'"
@@ -129,7 +95,7 @@ def test_at_least_41_skills():
 @pytest.mark.parametrize("skill", SKILL_FILES, ids=lambda p: p.parent.name)
 def test_skill_frontmatter(skill):
     text = skill.read_text(encoding="utf-8")
-    fm = _frontmatter(text)
+    fm = frontmatter(text)
     assert fm.get("name"), f"{skill.parent.name}: missing 'name'"
     assert fm.get("description"), f"{skill.parent.name}: missing 'description'"
     # directory name should match the declared skill name
@@ -147,7 +113,7 @@ def test_skill_frontmatter(skill):
 @pytest.mark.parametrize("skill", SKILL_FILES, ids=lambda p: p.parent.name)
 def test_skill_description_no_trailing_punctuation(skill):
     """Skill descriptions must not end in . ! ? - Anthropic plugin marketplace style."""
-    fm = _frontmatter(skill.read_text(encoding="utf-8"))
+    fm = frontmatter(skill.read_text(encoding="utf-8"))
     desc = fm.get("description", "").rstrip()
     assert desc and desc[-1] not in ".!?", (
         f"{skill.parent.name}: description must not end with '.', '!', or '?' "
@@ -158,7 +124,7 @@ def test_skill_description_no_trailing_punctuation(skill):
 @pytest.mark.parametrize("agent", AGENT_FILES, ids=lambda p: p.stem)
 def test_agent_description_no_trailing_punctuation(agent):
     """Agent descriptions must not end in . ! ? - Anthropic plugin marketplace style."""
-    fm = _frontmatter(agent.read_text(encoding="utf-8"))
+    fm = frontmatter(agent.read_text(encoding="utf-8"))
     desc = fm.get("description", "").rstrip()
     assert desc and desc[-1] not in ".!?", (
         f"{agent.stem}: description must not end with '.', '!', or '?' "
@@ -198,12 +164,12 @@ def _assert_argument_hint(raw, label):
 @pytest.mark.parametrize("skill", SKILL_FILES, ids=lambda p: p.parent.name)
 def test_skill_argument_hint(skill):
     """Every skill advertises its arguments via a double-quoted argument-hint."""
-    raw = _frontmatter(skill.read_text(encoding="utf-8")).get("argument-hint")
+    raw = frontmatter(skill.read_text(encoding="utf-8")).get("argument-hint")
     _assert_argument_hint(raw, skill.parent.name)
 
 
 @pytest.mark.parametrize("command", COMMAND_FILES, ids=lambda p: p.stem)
 def test_command_argument_hint(command):
     """Every command advertises its arguments via a double-quoted argument-hint."""
-    raw = _frontmatter(command.read_text(encoding="utf-8")).get("argument-hint")
+    raw = frontmatter(command.read_text(encoding="utf-8")).get("argument-hint")
     _assert_argument_hint(raw, command.stem)

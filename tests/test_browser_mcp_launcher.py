@@ -11,7 +11,6 @@ Every test runs the launcher against a stub `npx` that records its argv and envi
 temporary $ODOO_AI_HOME - no network, no browser, no machine-specific path.
 """
 import ast
-import importlib.util
 import json
 import os
 import re
@@ -21,6 +20,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+
+from conftest import load_module, oldest_parse_version
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "odoo-ai-agents"
@@ -35,15 +36,8 @@ EXACT_VERSION = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 posix_only = pytest.mark.skipif(os.name == "nt", reason="stub npx is a POSIX script")
 
 
-def _load(name, path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-ssot = _load("browser_mcp_servers_under_test", SSOT_PY)
-launcher = _load("browser_mcp_launch_under_test", LAUNCHER)
+ssot = load_module("browser_mcp_servers_under_test", SSOT_PY)
+launcher = load_module("browser_mcp_launch_under_test", LAUNCHER)
 
 FAMILIES = list(ssot.ALL_SERVERS)
 
@@ -330,20 +324,10 @@ def test_generated_codex_manifest_pins_are_exact():
 # --------------------------------------------------------------------------- #
 # grammar: these files run before any interpreter check
 # --------------------------------------------------------------------------- #
-def _oldest_parse_version():
-    for minor in range(4, 9):
-        try:
-            ast.parse("x = 1", feature_version=(3, minor))
-            return (3, minor)
-        except ValueError:
-            continue
-    return (3, 8)
-
-
 @pytest.mark.parametrize("path", [LAUNCHER, SSOT_PY, CAPTURE_PY], ids=lambda p: p.name)
 def test_pre_version_check_files_parse_on_the_oldest_grammar(path):
     text = path.read_text(encoding="utf-8")
-    ast.parse(text, filename=str(path), feature_version=_oldest_parse_version())
+    ast.parse(text, filename=str(path), feature_version=oldest_parse_version())
     tree = ast.parse(text)
     assert not any(isinstance(n, ast.JoinedStr) for n in ast.walk(tree)), f"f-string in {path.name}"
     assert not any(isinstance(n, ast.AnnAssign) or (isinstance(n, ast.FunctionDef) and (

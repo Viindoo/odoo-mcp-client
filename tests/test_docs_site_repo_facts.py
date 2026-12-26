@@ -21,6 +21,7 @@ LIB = ROOT / "plugins" / "odoo-ai-agents" / "scripts" / "lib"
 sys.path.insert(0, str(LIB))
 
 from docs_site import repo_facts  # noqa: E402
+from test_docs_site_python import write  # noqa: E402,F401
 
 SCRIPT = LIB / "docs_site" / "repo_facts.py"
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git is not available")
@@ -43,13 +44,6 @@ def git(repo, *args, when=None):
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
                     "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args],
                    cwd=str(repo), env=env, check=True, capture_output=True, timeout=60)
-
-
-def write(repo, rel, text):
-    path = Path(repo) / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-    return path
 
 
 def commit(repo, message, when="2024-01-01T00:00:00"):
@@ -126,16 +120,14 @@ def test_languages_are_gathered_from_makefile_conf_and_locale_dirs_without_sourc
     assert langs["all"] == ["en", "fr", "vi"]
 
 
-def test_figure_language_filename_defaults_to_sphinxs_when_conf_py_is_silent(tmp_path):
-    write(tmp_path, "conf.py", "project = 'x'\n")
-    fig = collect(tmp_path)["figure_language_filename"]
-    assert fig == {"value": "{root}.{language}{ext}", "source": "sphinx-default"}
-
-
-def test_figure_language_filename_set_in_conf_py_wins_over_the_default(tmp_path):
-    write(tmp_path, "conf.py", "figure_language_filename = '{path}{basename}-{language}{ext}'\n")
-    fig = collect(tmp_path)["figure_language_filename"]
-    assert fig == {"value": "{path}{basename}-{language}{ext}", "source": "conf.py"}
+@pytest.mark.parametrize("conf, value, source", [
+    pytest.param("project = 'x'\n", "{root}.{language}{ext}", "sphinx-default", id="conf-silent"),
+    pytest.param("figure_language_filename = '{path}{basename}-{language}{ext}'\n",
+                 "{path}{basename}-{language}{ext}", "conf.py", id="conf-sets-it"),
+])
+def test_figure_language_filename_is_conf_pys_else_sphinxs_default(tmp_path, conf, value, source):
+    write(tmp_path, "conf.py", conf)
+    assert collect(tmp_path)["figure_language_filename"] == {"value": value, "source": source}
 
 
 # ----------------------------------------------------------------------------- gettext hazards

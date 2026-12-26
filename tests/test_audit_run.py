@@ -35,7 +35,6 @@ asserting the verdict, so none of them can pass vacuously.
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import pathlib
 import re
@@ -43,6 +42,8 @@ import subprocess
 import sys
 
 import pytest
+
+from conftest import load_module
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPT = REPO_ROOT / "scripts" / "audit-run.py"
@@ -60,10 +61,7 @@ def _load_audit_module():
     script's internals in place of running it: every behavioral assertion in this file still goes
     through the CLI via `_run`/`_run_file`.
     """
-    spec = importlib.util.spec_from_file_location("audit_run_under_test", SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return load_module("audit_run_under_test", SCRIPT)
 
 
 def _run(fixture_name: str, *extra: str) -> subprocess.CompletedProcess:

@@ -12,7 +12,6 @@ CPU-only: no PostgreSQL, no Odoo, no network. Uses the real library modules.
 """
 
 import hashlib
-import importlib.util
 import json
 import os
 import re
@@ -25,6 +24,8 @@ from shutil import which
 
 import pytest
 
+from conftest import load_module
+
 ROOT = Path(__file__).resolve().parent.parent
 LIB = ROOT / "plugins" / "odoo-ai-agents" / "scripts" / "lib"
 CONFIG_MERGE = LIB / "config_merge.py"
@@ -34,14 +35,7 @@ STEP50 = ROOT / "plugins" / "odoo-ai-agents" / "scripts" / "setup-steps" / "50-i
 DISCOVER = LIB / "discover_odoo.sh"
 
 
-def _load_module(name, path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-io = _load_module("instances_io", INSTANCES_IO)
+io = load_module("instances_io", INSTANCES_IO)
 
 
 def _append_instance(toml_path, series, body):
@@ -723,38 +717,37 @@ def test_attach_guard_allows_a_live_port_with_no_recorded_identity_yet(tmp_path)
     )
 
 
-@pytest.mark.skipif(which("bash") is None, reason="bash not available")
-def test_attach_guard_allows_a_live_port_with_matching_recorded_identity(tmp_path):
-    """A marker recorded for THIS project's own addons_path must be treated as
-    a genuine re-attach, not a collision (the guard must not false-positive)."""
+def _check_port_with_recorded_identity(tmp_path: Path, token: str, addons_path: list):
+    """`50-instance-spinup.sh check` on a port that answers 200 and carries the identity marker
+    `token`, for a catalog row declaring `addons_path` on that port."""
     home = tmp_path / "home"
-    home.mkdir()
     identity_dir = home / "runtime" / "identity"
     identity_dir.mkdir(parents=True)
-    my_token = _identity_token_py("/repos/mine")
-    (identity_dir / "8069.token").write_text(
-        f"{my_token}\nodoo_17_0_mine\n", encoding="utf-8"
-    )
-
+    (identity_dir / "8069.token").write_text(f"{token}\nodoo_17_0_mine\n", encoding="utf-8")
     toml = tmp_path / "instances.toml"
     toml.write_text(
-        '[[instance]]\nseries = "17.0"\naddons_path = ["/repos/mine"]\n'
+        f'[[instance]]\nseries = "17.0"\naddons_path = {json.dumps(addons_path)}\n'
         'http_port = 8069\ndb_name = "odoo_17_0_mine"\n',
         encoding="utf-8",
     )
-
     bindir = tmp_path / "fakebin"
     _write_curl_stub_always_200(bindir)
-
     env = dict(os.environ)
     env["ODOO_AI_HOME"] = str(home)
     env["ODOO_AI_INSTANCES"] = str(toml)
     env["PATH"] = f"{bindir}{os.pathsep}{env.get('PATH', '')}"
-
-    proc = subprocess.run(
+    return subprocess.run(
         ["bash", str(STEP50), "check", "--version", "17.0"],
         capture_output=True, text=True, env=env,
     )
+
+
+@pytest.mark.skipif(which("bash") is None, reason="bash not available")
+def test_attach_guard_allows_a_live_port_with_matching_recorded_identity(tmp_path):
+    """A marker recorded for THIS project's own addons_path must be treated as
+    a genuine re-attach, not a collision (the guard must not false-positive)."""
+    proc = _check_port_with_recorded_identity(
+        tmp_path, _identity_token_py("/repos/mine"), ["/repos/mine"])
     assert proc.returncode == 0, (
         f"a matching recorded identity must be treated as 'up', not a "
         f"collision; stdout={proc.stdout!r} stderr={proc.stderr!r}"
@@ -785,35 +778,9 @@ def test_attach_guard_recognizes_a_pre_fix_colon_joined_identity_marker(tmp_path
     exercise this: with no separator character present, the colon-joined and
     comma-joined forms are byte-identical strings, so the separator-format
     regression (and this regression guard) is invisible with only one path."""
-    home = tmp_path / "home"
-    home.mkdir()
-    identity_dir = home / "runtime" / "identity"
-    identity_dir.mkdir(parents=True)
-    legacy_token = _identity_token_legacy_py("/repos/custom:/repos/core/addons")
-    (identity_dir / "8069.token").write_text(
-        f"{legacy_token}\nodoo_17_0_mine\n", encoding="utf-8"
-    )
-
-    toml = tmp_path / "instances.toml"
-    toml.write_text(
-        '[[instance]]\nseries = "17.0"\n'
-        'addons_path = ["/repos/custom", "/repos/core/addons"]\n'
-        'http_port = 8069\ndb_name = "odoo_17_0_mine"\n',
-        encoding="utf-8",
-    )
-
-    bindir = tmp_path / "fakebin"
-    _write_curl_stub_always_200(bindir)
-
-    env = dict(os.environ)
-    env["ODOO_AI_HOME"] = str(home)
-    env["ODOO_AI_INSTANCES"] = str(toml)
-    env["PATH"] = f"{bindir}{os.pathsep}{env.get('PATH', '')}"
-
-    proc = subprocess.run(
-        ["bash", str(STEP50), "check", "--version", "17.0"],
-        capture_output=True, text=True, env=env,
-    )
+    proc = _check_port_with_recorded_identity(
+        tmp_path, _identity_token_legacy_py("/repos/custom:/repos/core/addons"),
+        ["/repos/custom", "/repos/core/addons"])
     assert proc.returncode == 0, (
         "a marker written under the PRE-FIX colon-joined hash format must "
         "still be recognised as the SAME instance after the separator-"

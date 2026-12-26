@@ -17,6 +17,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from test_ensure_auto_mode import _data  # noqa: E402,F401
+
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "odoo-ai-agents"
 STEP = PLUGIN / "scripts" / "setup-steps" / "34-auto-mode.sh"
@@ -111,10 +113,6 @@ def _run(machine, sub, env_extra=None):
         env.update(env_extra)
     return subprocess.run(["bash", str(STEP), sub], env=env, stdin=subprocess.DEVNULL,
                           capture_output=True, text=True, timeout=120)
-
-
-def _data(machine):
-    return json.loads(Path(machine["settings"]).read_text(encoding="utf-8"))
 
 
 def _fork_lines(out):
@@ -293,17 +291,14 @@ def test_propose_never_prints_a_credential_from_a_remote_url(machine):
     assert "token123" not in out.stdout and "secret456" not in out.stdout
 
 
-def test_a_remote_named_as_the_push_target_by_config_is_a_fork_owner(machine, tmp_path):
+@pytest.mark.parametrize("key, value", [
+    pytest.param("remote.pushDefault", "upstream", id="named-as-push-default"),
+    pytest.param("branch.from-upstream.merge", "refs/heads/my-feature",
+                 id="a-branch-tracks-a-feature-branch-there"),
+])
+def test_a_remote_the_git_config_shows_the_user_pushing_to_is_a_fork_owner(machine, tmp_path, key, value):
     _fetch_upstream(machine["repo"], tmp_path, "bigupstream")
-    _sh(machine["repo"], "git", "config", "remote.pushDefault", "upstream")
-    out = _run(machine, "propose")
-    assert "bigupstream" in " ".join(_fork_lines(out))
-
-
-def test_a_branch_pushed_with_upstream_tracking_to_a_feature_branch_marks_its_remote_a_fork(
-        machine, tmp_path):
-    _fetch_upstream(machine["repo"], tmp_path, "bigupstream")
-    _sh(machine["repo"], "git", "config", "branch.from-upstream.merge", "refs/heads/my-feature")
+    _sh(machine["repo"], "git", "config", key, value)
     out = _run(machine, "propose")
     assert "bigupstream" in " ".join(_fork_lines(out))
 

@@ -12,7 +12,6 @@ Contract this file protects:
   - it is `chrome-devtools`, a stdio server started by the bundled launcher with python3;
   - what the launcher resolves for it is headless, `--isolated`, and an EXACT package version.
 """
-import importlib.util
 import json
 import os
 import re
@@ -21,6 +20,8 @@ import sys
 from pathlib import Path
 
 import pytest
+
+from conftest import local_mcp_servers
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS_PLUGIN = ROOT / "plugins" / "odoo-ai-agents"
@@ -32,15 +33,6 @@ EAGER_SERVER = "chrome-devtools"
 EXACT_PIN = re.compile(r"@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 
 
-def _local_servers() -> frozenset:
-    spec = importlib.util.spec_from_file_location(
-        "plugin_mcp_servers", SKILLS_PLUGIN / "scripts" / "lib" / "plugin_mcp_servers.py"
-    )
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.LOCAL_SERVERS
-
-
 @pytest.fixture(scope="module")
 def mcp():
     assert BROWSER_MCP.is_file(), f"missing browser MCP config: {BROWSER_MCP}"
@@ -50,7 +42,7 @@ def mcp():
 
 def test_exactly_one_eager_server(mcp):
     servers = mcp.get("mcpServers", {})
-    browser_servers = set(servers) - _local_servers()
+    browser_servers = set(servers) - local_mcp_servers()
     assert browser_servers == {EAGER_SERVER}, (
         f"expected exactly one eager BROWSER server {{{EAGER_SERVER!r}}}, got {browser_servers} "
         f"(all .mcp.json keys: {set(servers)}). The other five browser families are opt-in and "
@@ -59,7 +51,7 @@ def test_exactly_one_eager_server(mcp):
 
 
 def test_local_servers_are_not_counted_as_browser_servers(mcp):
-    local = _local_servers()
+    local = local_mcp_servers()
     servers = set(mcp.get("mcpServers", {}))
     assert local & servers, (
         f"premise failed: no local server from {sorted(local)} found in .mcp.json "

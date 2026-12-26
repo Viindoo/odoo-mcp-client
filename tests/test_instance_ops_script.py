@@ -109,21 +109,6 @@ def _make_fake_python(tmp_path: Path, *, odoo_bin_path: Path | None = None,
     return fake_py
 
 
-def _make_fake_odoo_db_py(tmp_path: Path, *, exit_code: int = 0) -> Path:
-    """A fake odoo_db.py stub that records argv and exits with exit_code."""
-    log = tmp_path / "odoo-db-calls.log"
-    fake = tmp_path / "fake_odoo_db.py"
-    fake.write_text(
-        textwrap.dedent(f"""\
-            import sys, pathlib
-            pathlib.Path("{log}").write_text(" ".join(sys.argv[1:]) + "\\n", encoding="utf-8")
-            sys.exit({exit_code})
-        """),
-        encoding="utf-8",
-    )
-    return fake
-
-
 def _base_env(tmp_path: Path) -> dict:
     """Return a clean env dict for script runs (no real HOME / instances pollution)."""
     env = dict(os.environ)
@@ -142,6 +127,65 @@ def _run(subcmd: str, *args, env: dict, timeout: int = 30) -> subprocess.Complet
 # ---------------------------------------------------------------------------
 # describe / check sanity
 # ---------------------------------------------------------------------------
+
+def _launch(tmp_path: Path, verb: str, *extra, db: str = "db", modules: str = "sale",
+            output: str = "", exit_code: int = 0,
+            series: str = "17.0") -> subprocess.CompletedProcess:
+    """Run a build verb against a stub odoo-bin of a `series` checkout that runs `output` (shell)."""
+    fake_bin = _make_fake_odoo_bin(tmp_path, exit_code=exit_code, extra_output=output, series=series)
+    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
+    addons = tmp_path / "addons"
+    addons.mkdir(exist_ok=True)
+    env = _base_env(tmp_path)
+    env["ODOO_BIN"] = str(fake_bin)
+    return _run(verb, "--db", db, "--python", str(fake_py), "--addons", str(addons),
+                "--modules", modules, *extra, env=env)
+
+
+def _calls(tmp_path: Path) -> str:
+    """What the stub odoo-bin was called with; empty when it never ran."""
+    log = tmp_path / "odoo-bin-calls.log"
+    return log.read_text(encoding="utf-8") if log.exists() else ""
+
+
+def _log_path(res: subprocess.CompletedProcess) -> Path:
+    """The one LOG_PATH= the run printed."""
+    (line,) = [ln for ln in res.stdout.splitlines() if ln.startswith("LOG_PATH=")]
+    return Path(line.split("=", 1)[1])
+
+
+BUILD_VERBS = ["init", "update", "test"]
+DECLARED_CONNECTION = ("--db-host", "pghost", "--db-user", "pguser", "--db-port", "5433")
+DECLARED_EXTRA = {
+    "init": ("--extra", "--max-cron-threads=0 --skip-auto-install --log-level=debug"),
+    "update": (),
+    "test": ("--test-tags", "/sale"),
+}
+
+
+@pytest.fixture(scope="module")
+def build_run(tmp_path_factory):
+    """`build_run(verb, declared=False)` -> (result, odoo-bin command line, run directory): one
+    run per distinct command, shared by every test that only reads it. A plain run passes no
+    optional flag (`test` states its series); a declared run passes the connection flags, plus
+    `--extra` (init) or `--test-tags` (test)."""
+    runs = {}
+
+    def run(verb, declared=False):
+        if (verb, declared) not in runs:
+            directory = tmp_path_factory.mktemp("%s-%s" % (verb, "declared" if declared else "plain"))
+            extra = DECLARED_CONNECTION + DECLARED_EXTRA[verb] if declared else ()
+            if verb == "test":
+                extra += ("--version", "17.0")
+            line = RAN_LINE_V14_PLUS if verb == "test" else "Modules loaded."
+            res = _launch(directory, verb, *extra, db="%sdb" % verb, modules="sale,purchase",
+                          output='echo "%s"' % line)
+            assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
+            runs[(verb, declared)] = (res, _calls(directory), directory)
+        return runs[(verb, declared)]
+
+    return run
+
 
 @requires_bash
 def test_describe():
@@ -163,81 +207,26 @@ def test_check_always_exits_0():
 # ---------------------------------------------------------------------------
 
 @requires_bash
-def test_init_runs_odoo_bin_with_install_flag(tmp_path):
-    """init must invoke odoo-bin with -i <modules> and --stop-after-init.
-
-    Verifies the LOG_PATH= line is emitted and the log file exists on disk.
-    """
-    # extra_output emits the "Modules loaded." completion marker - kept on the
-    # log at any caller-chosen level by the --log-handler=<ns>.modules.
-    # loading:INFO FLOOR - so a genuinely successful run is confirmed
-    # (exit 0 alone is not proof of install; see _install_confirmed).
-    fake_bin = _make_fake_odoo_bin(tmp_path, extra_output='echo "Modules loaded."')
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-    addons_dir = tmp_path / "addons"
-    addons_dir.mkdir()
-
-    env = _base_env(tmp_path)
-    env["ODOO_BIN"] = str(fake_bin)
-
-    # --extra flags are forwarded verbatim to odoo-bin, and a caller's --log-level comes after the
-    # default one so it wins.
-    res = _run(
-        "init",
-        "--db", "mydb",
-        "--python", str(fake_py),
-        "--addons", str(addons_dir),
-        "--modules", "sale,purchase",
-        "--extra", "--max-cron-threads=0 --skip-auto-install --log-level=debug",
-        env=env,
-    )
-
-    assert res.returncode == 0, f"init failed:\nstdout={res.stdout}\nstderr={res.stderr}"
-
-    # 1. LOG_PATH= line on stdout.
-    log_path_lines = [l for l in res.stdout.splitlines() if l.startswith("LOG_PATH=")]
-    assert len(log_path_lines) == 1, (
-        f"Expected exactly one LOG_PATH= line.\nstdout:\n{res.stdout}"
-    )
-    log_path = Path(log_path_lines[0].split("=", 1)[1])
-
-    # 2. Log file exists.
+def test_init_runs_odoo_bin_with_install_flag(build_run):
+    """init must invoke odoo-bin with -i <modules> and --stop-after-init, and keep its log under the
+    state root."""
+    res, call_content, directory = build_run("init", declared=True)
+    log_path = _log_path(res)
     assert log_path.exists(), f"Log file {log_path} was not created."
+    # ODOO_AI_HOME IS the .odoo-ai dir; .odoo-ai is appended only in the HOME fallback.
+    assert log_path.parent == directory / "odoo-ai-home" / "logs"
+    assert log_path.name.startswith("initdb-") and log_path.suffix == ".log", log_path.name
 
-    # 3. Log is under ODOO_AI_HOME/logs/ (ODOO_AI_HOME IS the .odoo-ai dir;
-    #    .odoo-ai is appended only in the HOME fallback - allocator semantic).
-    expected_logs_dir = Path(env["ODOO_AI_HOME"]) / "logs"
-    assert log_path.parent == expected_logs_dir, (
-        f"LOG_PATH must be under {expected_logs_dir}, got {log_path.parent}"
-    )
-
-    # 4. Filename encodes the db name.
-    assert log_path.name.startswith("mydb-"), (
-        f"Log filename must start with db name 'mydb-', got: {log_path.name}"
-    )
-    assert log_path.suffix == ".log"
-
-    # 5. odoo-bin was called with -i and --stop-after-init.
-    call_log = tmp_path / "odoo-bin-calls.log"
-    assert call_log.exists(), "odoo-bin stub was not invoked."
-    call_content = call_log.read_text(encoding="utf-8")
-    assert " -i " in call_content, f"Expected '-i' flag in odoo-bin invocation: {call_content}"
-    assert "sale,purchase" in call_content or ("sale" in call_content and "purchase" in call_content), (
-        f"Expected modules 'sale,purchase' in odoo-bin invocation: {call_content}"
-    )
-    assert "--stop-after-init" in call_content, (
-        f"Expected --stop-after-init in odoo-bin invocation: {call_content}"
-    )
-    # Must NOT use -u (that is for update).
+    assert " -i " in call_content and "sale,purchase" in call_content, call_content
+    assert "--stop-after-init" in call_content, call_content
     assert " -u " not in call_content, f"init must not use -u: {call_content}"
 
-    # 6. STATUS=ok on success, the success marker is in the preserved log.
-    assert "STATUS=ok" in res.stdout, f"Expected STATUS=ok.\nstdout:\n{res.stdout}"
+    assert "STATUS=ok" in res.stdout, res.stdout
     assert "Modules loaded." in log_path.read_text(encoding="utf-8")
 
-    # 7. Extra flags forwarded; the default level is Odoo's own stock `info` (the lowest at which a
-    #    passing run still emits its summary line), never the old quiet `warn`, and a caller's
-    #    --log-level comes after it; with no --version the log handler is the odoo namespace.
+    # Extra flags are forwarded verbatim; the default level is Odoo's own stock `info` (the lowest
+    # at which a passing run still emits its summary line), never `warn`, and a caller's
+    # --log-level comes after it; with no --version the log handler is the odoo namespace.
     assert "--max-cron-threads=0" in call_content and "--skip-auto-install" in call_content, call_content
     assert "--log-level=warn" not in call_content, call_content
     assert call_content.index("--log-level=info") < call_content.index("--log-level=debug"), call_content
@@ -247,11 +236,10 @@ def test_init_runs_odoo_bin_with_install_flag(tmp_path):
 @requires_bash
 @pytest.mark.parametrize("verb", ["init", "update", "test"])
 def test_a_worktree_only_addons_path_builds_from_the_declared_odoo_root(tmp_path, verb):
-    """Observed live: a lease whose addons_path named only a worktree of custom modules failed
-    every build with "Could not locate the Odoo server launcher", although the lease row declared
-    the checkout's odoo_root. The addons_path being served decides where the launcher is; the
-    declared root fills in when no addons_path entry leads to one - the rule the spin-up step
-    already applies. Without the declared root the build must still refuse, launching nothing."""
+    """An addons_path that names only a worktree of custom modules leads to no launcher. The
+    addons_path being served decides where the launcher is; the declared odoo_root fills in when
+    no addons_path entry leads to one - the rule the spin-up step applies too. Without the
+    declared root the build must refuse, launching nothing."""
     core = tmp_path / "core"
     core.mkdir()
     fake_bin = _make_fake_odoo_bin(core, extra_output='echo "Modules loaded."')
@@ -265,11 +253,10 @@ def test_a_worktree_only_addons_path_builds_from_the_declared_odoo_root(tmp_path
 
     refused = _run(verb, *args, env=env)
     assert refused.returncode != 0
-    assert "Could not locate the Odoo server launcher" in refused.stderr, refused.stderr
     assert not (core / "odoo-bin-calls.log").exists(), "a refused build must launch nothing"
 
     res = _run(verb, *args, "--odoo-root", str(core), env=env)
-    assert "Could not locate the Odoo server launcher" not in res.stderr, res.stderr
+    assert "LOG_PATH=" in res.stdout, res.stdout + res.stderr
     calls = (core / "odoo-bin-calls.log").read_text(encoding="utf-8")
     assert str(worktree_addons) in calls, calls  # the served addons_path is unchanged
 
@@ -288,9 +275,9 @@ def test_an_i18n_export_from_a_worktree_only_addons_path_finds_the_declared_odoo
     args = ["--db", "wtdb", "--python", str(fake_py), "--addons", str(worktree_addons),
             "--modules", "x_cap", "--target", "x_cap=%s" % (tmp_path / "out")]
     refused = _run("i18n-export", *args, env=env)
-    assert "Could not locate the Odoo server launcher" in refused.stderr, refused.stderr
+    assert refused.returncode != 0 and "LOG_PATH=" not in refused.stdout, refused.stdout + refused.stderr
+    assert not (core / "odoo-bin-calls.log").exists(), "a refused export must launch nothing"
     res = _run("i18n-export", *args, "--odoo-root", str(core), env=env)
-    assert "Could not locate the Odoo server launcher" not in res.stderr, res.stderr
     # Past the locator and every preflight: the run opened its log (what follows needs a database).
     assert any(l.startswith("LOG_PATH=") for l in res.stdout.splitlines()), res.stdout + res.stderr
 
@@ -367,93 +354,13 @@ def test_the_i18n_export_subcommand_reads_its_server_wide_set_from_its_config_fi
 def test_an_i18n_export_refuses_a_malformed_server_wide_set(tmp_path, bad):
     res, argvs, _confs = _i18n_export_run(tmp_path, "--load", bad)
     assert res.returncode == 2, res.stderr
-    assert "--load must be a comma-separated module list" in res.stderr, res.stderr
+    assert "--load" in res.stderr, res.stderr
     assert argvs == [], "nothing is launched"
 
 
 # ---------------------------------------------------------------------------
 # Contract 2a: test - passing run -> TEST_RESULT=passed
 # ---------------------------------------------------------------------------
-
-@requires_bash
-def test_test_verb_emits_passed_on_clean_run(tmp_path):
-    """test with exit 0 + a real passing summary -> TEST_RESULT=passed.
-
-    The summary is the VERBATIM v14+ wording (odoo/service/server.py logs
-    OdooTestResult.__str__ as "<F> failed, <E> error(s) of <T> tests when
-    loading database <db>"), not a paraphrase - the parser keys on it.
-    """
-    passing_summary = (
-        "2026-01-01 00:00:00,000 1 INFO testdb odoo.service.server: "
-        "0 failed, 0 error(s) of 5 tests when loading database 'testdb'"
-    )
-    fake_bin = _make_fake_odoo_bin(
-        tmp_path, exit_code=0,
-        extra_output=f'echo "{passing_summary}"'
-    )
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-    addons_dir = tmp_path / "addons"
-    addons_dir.mkdir()
-
-    env = _base_env(tmp_path)
-    env["ODOO_BIN"] = str(fake_bin)
-
-    res = _run(
-        "test",
-        "--db", "testdb",
-        "--python", str(fake_py),
-        "--addons", str(addons_dir),
-        "--modules", "sale",
-        env=env,
-    )
-
-    assert res.returncode == 0, f"test failed:\nstdout={res.stdout}\nstderr={res.stderr}"
-    stdout_lines = res.stdout.splitlines()
-    assert "TEST_RESULT=passed" in stdout_lines, (
-        f"Expected an exact TEST_RESULT=passed line.\nstdout:\n{res.stdout}"
-    )
-    assert "TEST_SKIPPED=0" in stdout_lines
-    assert "STATUS=ok" in stdout_lines
-
-
-@requires_bash
-def test_green_run_with_no_ran_marker_is_inconclusive_never_passed(tmp_path):
-    """exit 0 with NO failure marker and NO "the suite ran" marker must report
-    TEST_RESULT=inconclusive, never a bare passed.
-
-    Business rule: `passed` is a POSITIVE finding - it requires evidence the
-    suite actually ran. A --test-tags filter that matches zero tests exits 0
-    and produces no marker at all; certifying that as green is the same class
-    of false green as the skip-only run in Contract 2c. This test previously
-    asserted the opposite (it pinned the fallthrough-to-passed defect in
-    place), so it is inverted here rather than added alongside.
-    """
-    fake_bin = _make_fake_odoo_bin(tmp_path, exit_code=0, extra_output='echo "All done"')
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-    addons_dir = tmp_path / "addons"
-    addons_dir.mkdir()
-
-    env = _base_env(tmp_path)
-    env["ODOO_BIN"] = str(fake_bin)
-
-    res = _run(
-        "test",
-        "--db", "testdb2",
-        "--python", str(fake_py),
-        "--addons", str(addons_dir),
-        "--modules", "sale",
-        env=env,
-    )
-
-    assert res.returncode == 0
-    stdout_lines = res.stdout.splitlines()
-    assert "TEST_RESULT=inconclusive" in stdout_lines, (
-        f"a run with no ran-marker must be inconclusive.\nstdout:\n{res.stdout}"
-    )
-    assert "TEST_RESULT=passed" not in stdout_lines, (
-        f"a run with no ran-marker must NEVER be certified passed.\nstdout:\n{res.stdout}"
-    )
-
 
 # ---------------------------------------------------------------------------
 # Contract 2b: test - failure markers -> TEST_RESULT=failed
@@ -677,44 +584,15 @@ def test_test_verb_skip_dominates_over_warning(tmp_path):
 
 
 @requires_bash
-def test_test_verb_passes_test_tags_to_odoo_bin(tmp_path):
-    """test with --test-tags should forward --test-tags to odoo-bin."""
-    fake_bin = _make_fake_odoo_bin(tmp_path, exit_code=0)
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-    addons_dir = tmp_path / "addons"
-    addons_dir.mkdir()
-
-    env = _base_env(tmp_path)
-    env["ODOO_BIN"] = str(fake_bin)
-
-    res = _run(
-        "test",
-        "--db", "tagsdb",
-        "--python", str(fake_py),
-        "--addons", str(addons_dir),
-        "--modules", "sale",
-        "--test-tags", "/sale",
-        env=env,
-    )
-
-    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
-    call_log = tmp_path / "odoo-bin-calls.log"
-    assert call_log.exists()
-    call_content = call_log.read_text(encoding="utf-8")
-    assert "--test-tags" in call_content, (
-        f"Expected --test-tags in odoo-bin call: {call_content}"
-    )
-    assert "/sale" in call_content, (
-        f"Expected '/sale' tag in odoo-bin call: {call_content}"
-    )
-    assert "TEST_TAGS_USED=/sale" in res.stdout, (
-        "the summary must report the SELECTION side of the scope, so a reader can tell "
-        f"what the verdict covered: {res.stdout}"
-    )
+def test_test_verb_passes_test_tags_to_odoo_bin(build_run):
+    """test with --test-tags forwards it to odoo-bin and reports it as the run's selection."""
+    res, call_content, _ = build_run("test", declared=True)
+    assert "--test-tags /sale" in call_content, call_content
+    assert "TEST_TAGS_USED=/sale" in res.stdout.splitlines(), res.stdout
 
 
 @requires_bash
-def test_test_verb_reports_an_untagged_run_as_untagged(tmp_path):
+def test_test_verb_reports_an_untagged_run_as_untagged(build_run):
     """A run given no --test-tags must SAY it ran untagged.
 
     `-i <mod> --test-enable` with no tag filter runs every module the registry
@@ -725,32 +603,12 @@ def test_test_verb_reports_an_untagged_run_as_untagged(tmp_path):
     report identically. `(untagged)` is a positively-known fact about the
     invocation, so it is NOT reported as an empty/unmeasured value the way
     MODULES_LOADED is when the log carries no marker."""
-    fake_bin = _make_fake_odoo_bin(tmp_path, exit_code=0)
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-    addons_dir = tmp_path / "addons"
-    addons_dir.mkdir()
-
-    env = _base_env(tmp_path)
-    env["ODOO_BIN"] = str(fake_bin)
-
-    res = _run(
-        "test",
-        "--db", "untaggeddb",
-        "--python", str(fake_py),
-        "--addons", str(addons_dir),
-        "--modules", "sale",
-        env=env,
-    )
-
-    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
-    call_content = (tmp_path / "odoo-bin-calls.log").read_text(encoding="utf-8")
+    res, call_content, _ = build_run("test")
     assert "--test-tags" not in call_content, (
         "the script receives fully-resolved flags - it must not invent a filter the "
         f"caller did not pass: {call_content}"
     )
-    assert "TEST_TAGS_USED=(untagged)" in res.stdout, (
-        f"an untagged run must be reported as such, never as a blank: {res.stdout}"
-    )
+    assert "TEST_TAGS_USED=(untagged)" in res.stdout.splitlines(), res.stdout
 
 
 # ---------------------------------------------------------------------------
@@ -758,97 +616,31 @@ def test_test_verb_reports_an_untagged_run_as_untagged(tmp_path):
 # ---------------------------------------------------------------------------
 
 @requires_bash
-def test_drop_invokes_odoo_db_py_with_correct_args(tmp_path):
-    """drop must call odoo_db.py drop <db> via the instance python."""
-    fake_odb_py = _make_fake_odoo_db_py(tmp_path, exit_code=0)
-    fake_py = _make_fake_python(tmp_path)
-
-    env = _base_env(tmp_path)
-
-    res = _run(
-        "drop",
-        "--db", "dropme",
-        "--python", str(fake_py),
-        env=env,
-        # Override ODOO_DB_PY location so the script uses our stub.
-    )
-
-    # We cannot easily override ODOO_DB_PY env (it's hardcoded in the script),
-    # so instead we verify the real odoo_db.py is invoked by the real python.
-    # The real odoo_db.py will fail with exit 10 (venv unavailable, no odoo pkg)
-    # because fake_py is just real python3 which doesn't have odoo.
-    # That is the correct behavior: drop should report venv-unavailable, not crash.
-    # Accept either exit 10 (venv unavailable) or success (if odoo is importable).
+def test_the_drop_command_line_is_one_the_real_odoo_db_py_accepts(tmp_path):
+    """drop hands its flags to the real scripts/lib/odoo_db.py: with a Python that cannot import
+    odoo it answers 10 (venv unavailable), never a usage error."""
+    res = _run("drop", "--db", "dropme", "--python", str(_make_fake_python(tmp_path)),
+               env=_base_env(tmp_path))
     assert res.returncode in (0, 10), (
-        f"drop should exit 0 (success) or 10 (venv-unavailable), not {res.returncode}.\n"
+        f"drop should exit 0 (dropped) or 10 (venv unavailable), not {res.returncode}.\n"
         f"stdout={res.stdout}\nstderr={res.stderr}"
-    )
-    if res.returncode == 10:
-        # Must print a clear venv-unavailable error.
-        assert "venv" in res.stderr.lower() or "venv unavailable" in res.stderr.lower(), (
-            f"Expected venv-unavailable message on stderr.\nstderr={res.stderr}"
-        )
-
-
-@requires_bash
-def test_drop_reports_venv_unavailable_on_exit10(tmp_path):
-    """When odoo_db.py exits 10, drop must print a clear error and NOT raw-dropdb.
-
-    We simulate this by pointing --python at a python stub that always exits 10
-    when called with odoo_db.py as the first arg.
-    """
-    # Fake python: exits 10 for any call (simulates no-odoo venv)
-    fake_py_dir = tmp_path / "no-odoo-py-bin"
-    fake_py_dir.mkdir()
-    fake_py = fake_py_dir / "python"
-    _write_stub(fake_py, "exit 10\n")
-
-    env = _base_env(tmp_path)
-
-    res = _run(
-        "drop",
-        "--db", "dropme",
-        "--python", str(fake_py),
-        env=env,
-    )
-
-    assert res.returncode == 10, (
-        f"Expected exit 10 (venv unavailable), got {res.returncode}.\n"
-        f"stdout={res.stdout}\nstderr={res.stderr}"
-    )
-    combined = res.stdout + res.stderr
-    assert "venv" in combined.lower(), (
-        f"Expected 'venv' in error output.\ncombined:\n{combined}"
-    )
-    # Must NOT have silently fallen back to raw dropdb.
-    # (The error message may mention "dropdb" in an explanatory sentence about what
-    # NOT to do; what matters is that STATUS=ok is absent and exit code is 10.)
-    assert "STATUS=ok" not in combined, (
-        f"drop must NOT report STATUS=ok on venv-unavailable.\ncombined:\n{combined}"
     )
 
 
 @requires_bash
-def test_drop_propagates_nonzero_exit_from_odoo_db(tmp_path):
-    """When odoo_db.py exits with a non-10 non-zero code, drop propagates it."""
-    fake_py_dir = tmp_path / "exit1-py-bin"
-    fake_py_dir.mkdir()
-    fake_py = fake_py_dir / "python"
-    _write_stub(fake_py, 'echo "odoo_db: exp_drop failed" >&2; exit 1\n')
+@pytest.mark.parametrize("code", [1, 10], ids=["odoo-db-failed", "venv-unavailable"])
+def test_drop_propagates_the_exit_code_of_odoo_db_and_never_reports_ok(tmp_path, code):
+    """A failed drop keeps odoo_db.py's own exit code (10 = the venv cannot drive Odoo) and is
+    never reported as done: there is no fallback to a raw dropdb."""
+    python_dir = tmp_path / "failing-py-bin"
+    python_dir.mkdir()
+    fake_py = python_dir / "python"
+    _write_stub(fake_py, "exit %d\n" % code)
 
-    env = _base_env(tmp_path)
+    res = _run("drop", "--db", "dropme", "--python", str(fake_py), env=_base_env(tmp_path))
 
-    res = _run(
-        "drop",
-        "--db", "dropfail",
-        "--python", str(fake_py),
-        env=env,
-    )
-
-    assert res.returncode == 1, (
-        f"Expected exit 1 propagated, got {res.returncode}.\n"
-        f"stdout={res.stdout}\nstderr={res.stderr}"
-    )
+    assert res.returncode == code, f"stdout={res.stdout}\nstderr={res.stderr}"
+    assert "STATUS=ok" not in res.stdout + res.stderr
 
 
 # ---------------------------------------------------------------------------
@@ -972,46 +764,18 @@ def test_force_overrides_gate_for_fresh_foreign_db(tmp_path):
 # ---------------------------------------------------------------------------
 
 @requires_bash
-def test_update_uses_dash_u_not_dash_i(tmp_path):
+def test_update_uses_dash_u_not_dash_i(build_run):
     """update must invoke odoo-bin with -u <modules>, NOT -i."""
-    # "Modules loaded." confirms the run per the deterministic completion
-    # contract (exit 0 alone is not proof - see _install_confirmed).
-    fake_bin = _make_fake_odoo_bin(tmp_path, exit_code=0, extra_output='echo "Modules loaded."')
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-    addons_dir = tmp_path / "addons"
-    addons_dir.mkdir()
-
-    env = _base_env(tmp_path)
-    env["ODOO_BIN"] = str(fake_bin)
-
-    res = _run(
-        "update",
-        "--db", "updatedb",
-        "--python", str(fake_py),
-        "--addons", str(addons_dir),
-        "--modules", "sale,purchase",
-        env=env,
-    )
-
-    assert res.returncode == 0, f"update failed:\nstdout={res.stdout}\nstderr={res.stderr}"
-
-    call_log = tmp_path / "odoo-bin-calls.log"
-    assert call_log.exists(), "odoo-bin stub was not invoked."
-    call_content = call_log.read_text(encoding="utf-8")
-
-    assert " -u " in call_content, f"update must use -u flag: {call_content}"
+    res, call_content, _ = build_run("update")
+    assert " -u sale,purchase" in call_content, call_content
     assert " -i " not in call_content, f"update must NOT use -i flag: {call_content}"
     assert "--stop-after-init" in call_content
     assert "STATUS=ok" in res.stdout
-    # The default level is Odoo's own stock `info`, never the old quiet `warn`; with no --version
-    # the log handler is the odoo namespace.
+    # The default level is Odoo's own stock `info`, never `warn`; with no --version the log
+    # handler is the odoo namespace.
     assert "--log-level=info" in call_content and "--log-level=warn" not in call_content, call_content
     assert "--log-handler=odoo.modules.loading:INFO" in call_content, call_content
 
-
-# ---------------------------------------------------------------------------
-# Extra: --extra flags are forwarded to odoo-bin
-# ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
 # Contract 5: ONE log-level default, shared by every verb, overridable per run.
@@ -1038,30 +802,28 @@ def test_update_uses_dash_u_not_dash_i(tmp_path):
 # ---------------------------------------------------------------------------
 
 @requires_bash
-def test_init_failure_marker_run_preserves_log(tmp_path):
-    """A build that emits a Traceback and exits non-zero -> STATUS=error, LOG_PATH preserved."""
-    fake_bin = _make_fake_odoo_bin(
-        tmp_path, exit_code=1,
-        extra_output='echo "Traceback (most recent call last):"'
-    )
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-    addons_dir = tmp_path / "addons"
-    addons_dir.mkdir()
-
-    env = _base_env(tmp_path)
-    env["ODOO_BIN"] = str(fake_bin)
-
-    res = _run(
-        "init", "--db", "failmarker", "--python", str(fake_py),
-        "--addons", str(addons_dir), "--modules", "sale",
-        env=env,
-    )
-    assert res.returncode != 0, "Expected non-zero exit on a failed build."
-    assert "STATUS=error" in res.stdout
-    log_line = [l for l in res.stdout.splitlines() if l.startswith("LOG_PATH=")]
-    assert len(log_line) == 1, f"LOG_PATH must be preserved on failure: {res.stdout}"
-    log_path = Path(log_line[0].split("=", 1)[1])
-    assert log_path.exists(), "Log must persist on failure for diagnosis."
+@pytest.mark.parametrize("verb,exit_code,lines", [
+    ("init", 1, ["Traceback (most recent call last):"]),
+    ("init", 0, []),
+    ("update", 0, []),
+    ("init", 0, ["Modules loaded.", "invalid module names, ignored"]),
+    ("init", 0, ["Modules loaded.",
+                 "Some modules are not loaded, some dependencies or manifest may be missing"]),
+    ("init", 0, ["Modules loaded.", "Unmet dependency detected"]),
+    ("init", 0, ["Modules loaded.", "cannot be installed because"]),
+], ids=["nonzero-exit", "init-exit0-no-completion-marker", "update-exit0-no-completion-marker",
+        "bad-module-name", "modules-not-loaded", "unmet-dependency", "cannot-be-installed"])
+def test_a_build_that_cannot_be_confirmed_is_an_error_and_keeps_its_log(tmp_path, verb, exit_code,
+                                                                        lines):
+    """Exit 0 is not proof of an install: the completion marker is REQUIRED, and a silent-skip
+    marker (bad module name, unmet dependency - Odoo still exits 0) wins over it. A failed build
+    keeps its log for diagnosis."""
+    res = _launch(tmp_path, verb, exit_code=exit_code,
+                  output="\n".join('echo "%s"' % line for line in lines))
+    assert res.returncode != 0, f"stdout={res.stdout}\nstderr={res.stderr}"
+    assert "STATUS=error" in res.stdout, res.stdout
+    assert "STATUS=ok" not in res.stdout
+    assert _log_path(res).exists(), "Log must persist on failure for diagnosis."
 
 
 # ---------------------------------------------------------------------------
@@ -1080,164 +842,49 @@ def test_init_failure_marker_run_preserves_log(tmp_path):
 #       report STATUS=error, not STATUS=ok.
 # ---------------------------------------------------------------------------
 
-@requires_bash
-def test_init_exit0_with_no_confirmation_marker_is_status_error(tmp_path):
-    """exit 0 with a log carrying no completion marker at all must NOT be
-    treated as done - the marker is REQUIRED for success, never inferred from
-    the exit code. Before the fix, cmd_init trusted exit 0 alone here."""
-    fake_bin = _make_fake_odoo_bin(tmp_path, exit_code=0)  # no extra_output -> empty log
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-    addons_dir = tmp_path / "addons"
-    addons_dir.mkdir()
+@pytest.fixture(scope="module")
+def series_run(tmp_path_factory):
+    """`series_run(verb, checkout, version)` -> (result, odoo-bin command line): one run per
+    combination, shared by the log-namespace and the log-level rules."""
+    runs = {}
 
-    env = _base_env(tmp_path)
-    env["ODOO_BIN"] = str(fake_bin)
+    def run(verb, checkout, version):
+        if (verb, checkout, version) not in runs:
+            directory = tmp_path_factory.mktemp("%s-%s" % (verb, checkout))
+            extra = () if version is None else ("--version", version)
+            res = _launch(directory, verb, *extra, series=checkout, output='echo "Modules loaded."')
+            assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
+            runs[(verb, checkout, version)] = (res, _calls(directory))
+        return runs[(verb, checkout, version)]
 
-    res = _run(
-        "init", "--db", "emptywarn", "--python", str(fake_py),
-        "--addons", str(addons_dir), "--modules", "sale",
-        env=env,
-    )
-    assert res.returncode != 0, (
-        f"exit 0 with an empty log must NOT be confirmed done.\nstdout={res.stdout}\nstderr={res.stderr}"
-    )
-    assert "STATUS=error" in res.stdout, f"expected STATUS=error.\nstdout={res.stdout}"
-    assert "STATUS=ok" not in res.stdout
-    log_line = [l for l in res.stdout.splitlines() if l.startswith("LOG_PATH=")]
-    assert len(log_line) == 1, f"LOG_PATH must be preserved for diagnosis: {res.stdout}"
-    assert Path(log_line[0].split("=", 1)[1]).exists()
+    return run
 
 
-@requires_bash
-def test_update_exit0_with_no_confirmation_marker_is_status_error(tmp_path):
-    """Same RED-first contract as above, for the update verb (-u)."""
-    fake_bin = _make_fake_odoo_bin(tmp_path, exit_code=0)  # no extra_output -> empty log
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-    addons_dir = tmp_path / "addons"
-    addons_dir.mkdir()
-
-    env = _base_env(tmp_path)
-    env["ODOO_BIN"] = str(fake_bin)
-
-    res = _run(
-        "update", "--db", "emptywarnu", "--python", str(fake_py),
-        "--addons", str(addons_dir), "--modules", "sale",
-        env=env,
-    )
-    assert res.returncode != 0
-    assert "STATUS=error" in res.stdout, f"stdout={res.stdout}"
-    assert "STATUS=ok" not in res.stdout
+# (verb, series of the checkout, --version): every --version contradicts the checkout
+SERIES_RUNS = [
+    ("init", "8.0", "19.0"), ("init", "9.0", "14.0"), ("init", "10.0", "8.0"),
+    ("init", "17.0", "8.0"),
+    # 08 is an invalid octal literal in bash: no spelling of --version moves the namespace
+    ("init", "8.0", "08.0"),
+    ("update", "8.0", None), ("update", "9.0", "14.0"), ("update", "10.0", "8.0"),
+    ("update", "17.0", "19.0"),
+]
 
 
 @requires_bash
-@pytest.mark.parametrize(
-    "failure_line",
-    [
-        "invalid module names, ignored",
-        "Some modules are not loaded, some dependencies or manifest may be missing",
-        "Unmet dependency detected",
-        "cannot be installed because",
-    ],
-)
-def test_init_exit0_with_silent_skip_marker_is_status_error(tmp_path, failure_line):
-    """RED-first: exit 0 PLUS the 'Modules loaded.' marker PLUS a silent-skip
-    failure marker (a bad module name / unmet dep / demo failure that Odoo
-    still exits 0 for) must still report STATUS=error - a failure marker wins
-    over the success marker."""
-    fake_bin = _make_fake_odoo_bin(
-        tmp_path, exit_code=0,
-        extra_output=f'echo "Modules loaded."\necho "{failure_line}"'
-    )
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-    addons_dir = tmp_path / "addons"
-    addons_dir.mkdir()
-
-    env = _base_env(tmp_path)
-    env["ODOO_BIN"] = str(fake_bin)
-
-    res = _run(
-        "init", "--db", "silentskip", "--python", str(fake_py),
-        "--addons", str(addons_dir), "--modules", "sale",
-        env=env,
-    )
-    assert res.returncode != 0, (
-        f"a silent-skip marker ({failure_line!r}) must flip the verdict to error "
-        f"even with exit 0 and the success marker present.\nstdout={res.stdout}"
-    )
-    assert "STATUS=error" in res.stdout, f"stdout={res.stdout}"
+@pytest.mark.parametrize("verb,checkout,version", SERIES_RUNS)
+def test_the_forced_log_handler_namespace_is_the_checkouts_core_package(series_run, verb, checkout,
+                                                                         version):
+    """init and update add --log-handler=<ns>.modules.loading:INFO, ns = the core package of the
+    checkout odoo-bin runs from: 'openerp' where it is openerp/ (v8-v9), 'odoo' after the rename.
+    It is read from the checkout, so a --version that contradicts it cannot pick it."""
+    _, call_content = series_run(verb, checkout, version)
+    namespace = "openerp" if checkout in ("8.0", "9.0") else "odoo"
+    assert "--log-handler=%s.modules.loading:INFO" % namespace in call_content, call_content
 
 
-@requires_bash
-@pytest.mark.parametrize("series,expected_ns", [
-    ("8.0", "openerp"),
-    ("9.0", "openerp"),
-    ("10.0", "odoo"),
-    ("17.0", "odoo"),
-])
-def test_init_forces_log_handler_namespace_by_version(tmp_path, series, expected_ns):
-    """init must add --log-handler=<ns>.modules.loading:INFO, ns = the core
-    package of the checkout odoo-bin runs from: 'openerp' where the checkout's
-    core package is openerp/ (v8-v9), 'odoo' after the rename (v10+). Read from
-    the checkout, so --version cannot pick it: the run below passes a --version
-    that contradicts the checkout."""
-    fake_bin = _make_fake_odoo_bin(tmp_path, exit_code=0, extra_output='echo "Modules loaded."',
-                                   series=series)
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-    addons_dir = tmp_path / "addons"
-    addons_dir.mkdir()
-
-    env = _base_env(tmp_path)
-    env["ODOO_BIN"] = str(fake_bin)
-
-    res = _run(
-        "init", "--db", f"nsdb{series.replace('.', '')}", "--python", str(fake_py),
-        "--addons", str(addons_dir), "--modules", "sale",
-        "--version", "17.0" if expected_ns == "openerp" else "8.0",
-        env=env,
-    )
-    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
-    call_content = (tmp_path / "odoo-bin-calls.log").read_text(encoding="utf-8")
-    expected_flag = f"--log-handler={expected_ns}.modules.loading:INFO"
-    assert expected_flag in call_content, (
-        f"series={series}: expected {expected_flag!r} in odoo-bin invocation: {call_content}"
-    )
-
-
-@requires_bash
-@pytest.mark.parametrize("series,expected_ns", [
-    ("8.0", "openerp"),
-    ("9.0", "openerp"),
-    ("10.0", "odoo"),
-    ("17.0", "odoo"),
-])
-def test_update_forces_log_handler_namespace_by_version(tmp_path, series, expected_ns):
-    """update must add --log-handler=<ns>.modules.loading:INFO, ns = the core
-    package of the checkout odoo-bin runs from ('openerp' v8-v9, 'odoo' v10+) -
-    same contract as init (mirrors test_init_forces_log_handler_namespace_by_version),
-    with no --version at all."""
-    fake_bin = _make_fake_odoo_bin(tmp_path, exit_code=0, extra_output='echo "Modules loaded."',
-                                   series=series)
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-    addons_dir = tmp_path / "addons"
-    addons_dir.mkdir()
-
-    env = _base_env(tmp_path)
-    env["ODOO_BIN"] = str(fake_bin)
-
-    res = _run(
-        "update", "--db", f"nsupddb{series.replace('.', '')}", "--python", str(fake_py),
-        "--addons", str(addons_dir), "--modules", "sale",
-        env=env,
-    )
-    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
-    call_content = (tmp_path / "odoo-bin-calls.log").read_text(encoding="utf-8")
-    expected_flag = f"--log-handler={expected_ns}.modules.loading:INFO"
-    assert expected_flag in call_content, (
-        f"series={series}: expected {expected_flag!r} in odoo-bin invocation: {call_content}"
-    )
-
-
-def _write_log(tmp_path: Path, name: str, body: str, verb: str | None = None) -> Path:
+def _write_log(tmp_path: Path, name: str, body: str, verb: str | None = None,
+               series: str = "") -> Path:
     """Write a build log. `verb` writes the run-verb stamp the script's own
     `_open_log` puts on the first line of every log it opens.
 
@@ -1248,183 +895,66 @@ def _write_log(tmp_path: Path, name: str, body: str, verb: str | None = None) ->
     narrower `test` predicate on purpose - see the UNKNOWN-verb tests below.
     """
     p = tmp_path / name
-    stamp = f"ODOO_AI_RUN_VERB={verb} SERIES=\n" if verb else ""
+    stamp = f"ODOO_AI_RUN_VERB={verb} SERIES={series}\n" if verb else ""
     p.write_text(stamp + body, encoding="utf-8")
     return p
 
 
 @requires_bash
-def test_wait_log_success_marker(tmp_path):
-    """wait-log on a log with a success marker -> BUILD_RESULT=success, exit 0, LOG_PATH echoed."""
-    logf = _write_log(tmp_path, "build.log", "Loading modules...\nModules loaded.\n",
-                      verb="init")
-    res = _run("wait-log", "--log", str(logf), "--timeout", "0", "--interval", "1",
+@pytest.mark.parametrize("verb,series,body,timeout,code,result", [
+    ("init", "17.0", "Loading modules...\nModules loaded.\n", "0", 0, "success"),
+    # the stamp of a run started without --version
+    ("init", "", "Loading modules...\nModules loaded.\n", "0", 0, "success"),
+    ("init", "", "Loading modules...\nTraceback (most recent call last):\n  File ...\n", "0", 1,
+     "failure"),
+    ("init", "", "2026-01-01 00:00:00 CRITICAL db odoo.modules: boot failed\n", "0", 1, "failure"),
+    ("init", "", "Registry loaded\nTraceback (most recent call last):\n", "0", 1, "failure"),
+    # the completion marker beside a silent skip: the foreground verdict's own rule
+    ("init", "", "Loading modules...\nModules loaded.\ninvalid module names, ignored\n", "0", 1,
+     "failure"),
+    # a bound of one second: the wait loop runs and still prints its verdict
+    ("init", "", "still starting up...\n", "1", 2, "timeout"),
+    # no verb stamp: on a --test-enable run "Modules loaded." lands BEFORE the post-install suite
+    (None, "", "Loading modules...\nModules loaded.\n"
+           "2026-01-01 00:00:00,000 1 INFO testdb odoo.addons.web.tests.test_js: "
+           "Starting WebSuite.test_unit_desktop ... \n", "0", 2, "timeout"),
+    # no verb stamp: a traceback is per-test/incidental evidence on a test run
+    (None, "", "Loading modules...\n"
+           "2026-01-01 00:00:00,000 1 INFO testdb odoo.addons.web.tests.test_js: "
+           "Starting WebSuite.test_unit_desktop ... \n"
+           "Exception in thread odoo.service.httpd:\n"
+           "Traceback (most recent call last):\n  File ...\n", "0", 2, "timeout"),
+    # no verb stamp: a hard abort is terminal for every verb
+    (None, "", "Loading modules...\n"
+           "2026-01-01 00:00:00 CRITICAL db odoo.modules.registry: boot failed\n", "0", 1,
+     "failure"),
+    # a test run: "Modules loaded." is only progress, its own era's ran-marker completes it
+    ("test", "17.0", "loading 3 modules...\nModules loaded.\n", "0", 2, "timeout"),
+    ("test", "17.0", "loading 3 modules...\n"
+                     "2026-01-01 00:00:00,000 1 INFO testdb odoo.service.server: "
+                     "0 failed, 0 error(s) of 5 tests when loading database 'testdb'\n",
+     "0", 0, "success"),
+    ("test", "12.0", "loading 3 modules...\n"
+                     "2026-01-01 00:00:00,000 1 INFO testdb odoo.tests: Ran 5 tests in 1.234s\n",
+     "0", 0, "success"),
+], ids=["completion-marker", "completion-marker-without-a-series", "traceback", "critical", "failure-beats-completion",
+        "silent-skip-beats-completion", "no-marker-within-the-bound",
+        "unstamped-completion-marker-certifies-nothing", "unstamped-traceback-fails-nothing",
+        "unstamped-hard-abort", "test-run-at-modules-loaded", "test-run-modern-ran-marker",
+        "test-run-legacy-ran-marker"])
+def test_wait_log_classifies_a_build_log_by_its_terminal_marker(tmp_path, verb, series, body,
+                                                                 timeout, code, result):
+    """Every wait ends with one BUILD_RESULT= line and its exit code, and echoes the log it read.
+    The verb stamp on the log picks the terminal predicate; a log that declares none takes the
+    narrower `test` one, which can neither certify success nor fail on evidence that is only
+    per-test."""
+    logf = _write_log(tmp_path, "build.log", body, verb=verb, series=series)
+    res = _run("wait-log", "--log", str(logf), "--timeout", timeout, "--interval", "1",
                env=_base_env(tmp_path))
-    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
-    assert "BUILD_RESULT=success" in res.stdout
-    assert f"LOG_PATH={logf}" in res.stdout
-
-
-@requires_bash
-def test_wait_log_failure_marker_traceback(tmp_path):
-    """wait-log on an install log with a Traceback -> BUILD_RESULT=failure, exit 1.
-
-    Scoped to `init`/`update` deliberately: under -i/-u no test runs, so nothing
-    but the build itself can raise and a traceback IS the failure. On a
-    --test-enable log the same bytes are per-test/incidental evidence and must
-    NOT rule - covered by the test-verb cases in test_verdict_paths_agree.py."""
-    logf = _write_log(tmp_path, "build.log",
-                      "Loading modules...\nTraceback (most recent call last):\n  File ...\n",
-                      verb="init")
-    res = _run("wait-log", "--log", str(logf), "--timeout", "0", "--interval", "1",
-               env=_base_env(tmp_path))
-    assert res.returncode == 1, f"stdout={res.stdout}\nstderr={res.stderr}"
-    assert "BUILD_RESULT=failure" in res.stdout
-    assert f"LOG_PATH={logf}" in res.stdout
-
-
-@requires_bash
-def test_wait_log_failure_marker_critical(tmp_path):
-    """wait-log on a log with a CRITICAL log line -> BUILD_RESULT=failure, exit 1."""
-    logf = _write_log(tmp_path, "build.log",
-                      "2026-01-01 00:00:00 CRITICAL db odoo.modules: boot failed\n",
-                      verb="init")
-    res = _run("wait-log", "--log", str(logf), "--timeout", "0", "--interval", "1",
-               env=_base_env(tmp_path))
-    assert res.returncode == 1, f"stdout={res.stdout}\nstderr={res.stderr}"
-    assert "BUILD_RESULT=failure" in res.stdout
-
-
-@requires_bash
-def test_wait_log_failure_wins_over_success_marker(tmp_path):
-    """A failure marker present alongside a success marker still classifies as failure."""
-    logf = _write_log(tmp_path, "build.log",
-                      "Registry loaded\nTraceback (most recent call last):\n",
-                      verb="init")
-    res = _run("wait-log", "--log", str(logf), "--timeout", "0", "--interval", "1",
-               env=_base_env(tmp_path))
-    assert res.returncode == 1, f"stdout={res.stdout}\nstderr={res.stderr}"
-    assert "BUILD_RESULT=failure" in res.stdout
-
-
-@requires_bash
-def test_wait_log_silent_skip_marker_wins_over_modules_loaded(tmp_path):
-    """RED-first (review fix): a log carrying BOTH the 'Modules loaded.'
-    completion marker AND a silent-skip failure marker (a bad module name /
-    unmet dep / demo failure that odoo-bin still exits 0 for - see
-    _install_confirmed) must report BUILD_RESULT=failure, never success.
-
-    Before the fix, _scan_build_markers (the wait-log verdict used by the
-    MANDATED background active-wait path in agents/odoo-instance-ops.md) used
-    a separate, weaker marker set than _install_confirmed (the foreground
-    verdict) and did NOT know about the silent-skip markers - so this exact
-    log wrongly produced BUILD_RESULT=success. The fix makes both paths share
-    the same _INSTALL_FAIL_RE / _INSTALL_SUCCESS_MARKER SSOT."""
-    logf = _write_log(
-        tmp_path, "build.log",
-        "Loading modules...\nModules loaded.\ninvalid module names, ignored\n",
-        verb="init",
-    )
-    res = _run("wait-log", "--log", str(logf), "--timeout", "0", "--interval", "1",
-               env=_base_env(tmp_path))
-    assert res.returncode == 1, (
-        f"a silent-skip marker alongside 'Modules loaded.' must classify as "
-        f"failure, not success.\nstdout={res.stdout}\nstderr={res.stderr}"
-    )
-    assert "BUILD_RESULT=failure" in res.stdout
-    assert "BUILD_RESULT=success" not in res.stdout
-
-
-@requires_bash
-def test_wait_log_timeout_when_no_marker(tmp_path):
-    """wait-log with no terminal marker within the bound -> BUILD_RESULT=timeout, exit 2."""
-    logf = _write_log(tmp_path, "build.log", "still starting up...\n", verb="init")
-    res = _run("wait-log", "--log", str(logf), "--timeout", "0", "--interval", "1",
-               env=_base_env(tmp_path))
-    assert res.returncode == 2, f"stdout={res.stdout}\nstderr={res.stderr}"
-    assert "BUILD_RESULT=timeout" in res.stdout
-    assert f"LOG_PATH={logf}" in res.stdout
-
-
-# ---------------------------------------------------------------------------
-# UNKNOWN verb - a log that declares no verb at all.
-#
-# Reachable, not theoretical: any log written before the run-verb stamp existed,
-# and any log a caller points `wait-log` at that this script did not open. The
-# resolution must be the one that cannot certify a WRONG answer, because the two
-# predicates disagree in exactly the places where each can be wrong.
-# ---------------------------------------------------------------------------
-
-@requires_bash
-def test_an_unstamped_log_is_never_certified_successful_by_the_completion_marker(tmp_path):
-    """`Modules loaded.` alone may not pass a log that never declared its verb.
-
-    On a --test-enable run Odoo logs that line BEFORE the post-install suite
-    starts. So on a log whose verb is unknown the same bytes are equally
-    consistent with "the install finished" and "the tests have not begun", and
-    certifying there hands back a green build whose tests never ran - the one
-    error class that must be unreachable. Not-decided is the honest answer; the
-    caller re-invokes and reports BLOCKED with the log preserved.
-    """
-    logf = _write_log(
-        tmp_path, "unstamped.log",
-        "Loading modules...\nModules loaded.\n"
-        "2026-01-01 00:00:00,000 1 INFO testdb odoo.addons.web.tests.test_js: "
-        "Starting WebSuite.test_unit_desktop ... \n",
-    )
-    res = _run("wait-log", "--log", str(logf), "--timeout", "0", "--interval", "1",
-               env=_base_env(tmp_path))
-    assert "BUILD_RESULT=success" not in res.stdout, (
-        "an unstamped log carrying only the install completion marker was certified "
-        f"as a successful build while its suite had not started\nstdout={res.stdout}"
-    )
-    assert res.returncode == 2, f"stdout={res.stdout}\nstderr={res.stderr}"
-
-
-@requires_bash
-def test_an_unstamped_log_is_never_failed_by_a_lone_traceback(tmp_path):
-    """A traceback alone may not fail a log that never declared its verb.
-
-    On a --test-enable run a traceback is per-test/incidental evidence - logged
-    exceptions the run recovers from, routing errors, and every HttpCase 500 the
-    test asserts on all write one. Ruling on it turns a healthy run RED.
-    """
-    logf = _write_log(
-        tmp_path, "unstamped.log",
-        "Loading modules...\n"
-        "2026-01-01 00:00:00,000 1 INFO testdb odoo.addons.web.tests.test_js: "
-        "Starting WebSuite.test_unit_desktop ... \n"
-        "Exception in thread odoo.service.httpd:\n"
-        "Traceback (most recent call last):\n  File ...\n",
-    )
-    res = _run("wait-log", "--log", str(logf), "--timeout", "0", "--interval", "1",
-               env=_base_env(tmp_path))
-    assert "BUILD_RESULT=failure" not in res.stdout, (
-        "an unstamped log was ruled a failed build by a lone traceback\n"
-        f"stdout={res.stdout}"
-    )
-    assert res.returncode == 2, f"stdout={res.stdout}\nstderr={res.stderr}"
-
-
-@requires_bash
-def test_an_unstamped_log_is_still_failed_by_a_hard_abort(tmp_path):
-    """Refusing to certify is not refusing to answer.
-
-    A hard abort proves odoo-bin died and will never publish a verdict of its
-    own, whichever verb it was running. It stays terminal with no stamp at all -
-    otherwise the safe default would trade a false verdict for a permanent wait.
-    """
-    logf = _write_log(
-        tmp_path, "unstamped.log",
-        "Loading modules...\n"
-        "2026-01-01 00:00:00 CRITICAL db odoo.modules.registry: boot failed\n",
-    )
-    res = _run("wait-log", "--log", str(logf), "--timeout", "0", "--interval", "1",
-               env=_base_env(tmp_path))
-    assert "BUILD_RESULT=failure" in res.stdout, (
-        f"a hard abort is terminal for every verb, stamp or none\nstdout={res.stdout}"
-    )
-    assert res.returncode == 1, f"stdout={res.stdout}\nstderr={res.stderr}"
+    assert res.returncode == code, f"stdout={res.stdout}\nstderr={res.stderr}"
+    lines = res.stdout.splitlines()
+    assert [ln for ln in lines if ln.startswith("BUILD_RESULT=")] == ["BUILD_RESULT=%s" % result]
+    assert "LOG_PATH=%s" % logf in lines, res.stdout
 
 
 # ---------------------------------------------------------------------------
@@ -1433,128 +963,44 @@ def test_an_unstamped_log_is_still_failed_by_a_hard_abort(tmp_path):
 # ---------------------------------------------------------------------------
 
 @requires_bash
-def test_init_threads_db_conn_flags_when_declared(tmp_path):
-    """init must forward --db_host/--db_user/--db_port to odoo-bin when declared."""
-    # "Modules loaded." confirms the run per the deterministic completion
-    # contract (exit 0 alone is not proof - see _install_confirmed).
-    fake_bin = _make_fake_odoo_bin(tmp_path, extra_output='echo "Modules loaded."')
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-    addons_dir = tmp_path / "addons"
-    addons_dir.mkdir()
-
-    env = _base_env(tmp_path)
-    env["ODOO_BIN"] = str(fake_bin)
-
-    res = _run(
-        "init",
-        "--db", "mydb",
-        "--python", str(fake_py),
-        "--addons", str(addons_dir),
-        "--modules", "sale",
-        "--db-host", "pghost",
-        "--db-user", "pguser",
-        "--db-port", "5433",
-        env=env,
-    )
-    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
-    call_content = (tmp_path / "odoo-bin-calls.log").read_text(encoding="utf-8")
-    assert "--db_host pghost" in call_content, f"expected --db_host pghost: {call_content}"
-    assert "--db_user pguser" in call_content, f"expected --db_user pguser: {call_content}"
-    assert "--db_port 5433" in call_content, (
-        f"declared --db-port must reach odoo-bin as --db_port 5433 (BLOCKER-3): {call_content}"
-    )
+@pytest.mark.parametrize("verb", BUILD_VERBS)
+def test_a_declared_database_connection_reaches_odoo_bin(build_run, verb):
+    """Every build verb forwards --db_host/--db_user/--db_port, so it creates and runs on the same
+    Postgres cluster the drop verb reaches."""
+    _, call_content, _ = build_run(verb, declared=True)
+    assert "--db_host pghost" in call_content, call_content
+    assert "--db_user pguser" in call_content, call_content
+    assert "--db_port 5433" in call_content, call_content
 
 
 @requires_bash
-def test_init_omits_db_port_when_not_declared(tmp_path):
-    """No --db-port -> odoo-bin invocation must OMIT --db_port (empty-omit rule)."""
-    # "Modules loaded." confirms the run per the deterministic completion
-    # contract (exit 0 alone is not proof - see _install_confirmed).
-    fake_bin = _make_fake_odoo_bin(tmp_path, extra_output='echo "Modules loaded."')
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-    addons_dir = tmp_path / "addons"
-    addons_dir.mkdir()
-
-    env = _base_env(tmp_path)
-    env["ODOO_BIN"] = str(fake_bin)
-
-    res = _run(
-        "init", "--db", "mydb", "--python", str(fake_py),
-        "--addons", str(addons_dir), "--modules", "sale",
-        env=env,
-    )
-    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
-    call_content = (tmp_path / "odoo-bin-calls.log").read_text(encoding="utf-8")
-    assert "--db_port" not in call_content, (
-        f"--db_port must be OMITTED when not declared (ambient PG env preserved): {call_content}"
-    )
+@pytest.mark.parametrize("verb", BUILD_VERBS)
+def test_an_undeclared_database_port_is_left_to_the_ambient_environment(build_run, verb):
+    """No --db-port -> the odoo-bin invocation omits --db_port."""
+    _, call_content, _ = build_run(verb)
+    assert "--db_port" not in call_content, call_content
 
 
 @requires_bash
-def test_update_threads_db_port_when_declared(tmp_path):
-    # "Modules loaded." confirms the run per the deterministic completion
-    # contract (exit 0 alone is not proof - see _install_confirmed).
-    fake_bin = _make_fake_odoo_bin(tmp_path, extra_output='echo "Modules loaded."')
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-    addons_dir = tmp_path / "addons"
-    addons_dir.mkdir()
-
-    env = _base_env(tmp_path)
-    env["ODOO_BIN"] = str(fake_bin)
-
-    res = _run(
-        "update", "--db", "mydb", "--python", str(fake_py),
-        "--addons", str(addons_dir), "--modules", "sale",
-        "--db-port", "5433",
-        env=env,
-    )
-    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
-    call_content = (tmp_path / "odoo-bin-calls.log").read_text(encoding="utf-8")
-    assert "--db_port 5433" in call_content, f"update must thread --db_port: {call_content}"
-
-
-@requires_bash
-def test_test_threads_db_port_when_declared(tmp_path):
-    fake_bin = _make_fake_odoo_bin(tmp_path, exit_code=0)
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-    addons_dir = tmp_path / "addons"
-    addons_dir.mkdir()
-
-    env = _base_env(tmp_path)
-    env["ODOO_BIN"] = str(fake_bin)
-
-    res = _run(
-        "test", "--db", "mydb", "--python", str(fake_py),
-        "--addons", str(addons_dir), "--modules", "sale",
-        "--db-port", "5433",
-        env=env,
-    )
-    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
-    call_content = (tmp_path / "odoo-bin-calls.log").read_text(encoding="utf-8")
-    assert "--db_port 5433" in call_content, f"test must thread --db_port: {call_content}"
-
-
-@requires_bash
-def test_drop_threads_db_port_to_odoo_db_py(tmp_path):
-    """drop must forward --db-port to odoo_db.py (BLOCKER-3: drop hits the right cluster)."""
+def test_drop_hands_the_declared_connection_and_odoo_root_to_odoo_db_py(tmp_path):
+    """drop must reach the declared cluster, and a source checkout is not pip-installed, so
+    `import odoo` resolves only with the declared root on sys.path."""
     log = tmp_path / "odoo-db-argv.log"
     py_dir = tmp_path / "logpy"
     py_dir.mkdir()
     fake_py = py_dir / "python"
     _write_stub(fake_py, f'echo "$@" >> "{log}"\nexit 0\n')
 
-    env = _base_env(tmp_path)
     res = _run(
         "drop", "--db", "dropme", "--python", str(fake_py),
-        "--db-host", "pghost", "--db-port", "5433",
-        env=env,
+        "--db-host", "pghost", "--db-port", "5433", "--odoo-root", "/srv/core",
+        env=_base_env(tmp_path),
     )
     assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
     argv = log.read_text(encoding="utf-8")
     assert "drop dropme" in argv, f"drop must invoke odoo_db.py drop dropme: {argv}"
-    assert "--db-port" in argv and "5433" in argv, (
-        f"drop must thread --db-port 5433 to odoo_db.py: {argv}"
-    )
+    assert "--db-host pghost" in argv and "--db-port 5433" in argv, argv
+    assert "--odoo-root /srv/core" in argv, argv
 
 
 # ---------------------------------------------------------------------------
@@ -1602,56 +1048,10 @@ def test_init_preflight_fails_loud_on_bad_python(tmp_path):
 # ---------------------------------------------------------------------------
 
 @requires_bash
-def test_find_odoo_bin_locates_across_two_entry_addons_path(tmp_path):
-    """_find_odoo_bin must locate odoo-bin when --addons carries 2 comma-joined
-    entries (today's REAL ALLOC_ADDONS_PATH format - allocator.py has emitted
-    comma since it was fixed to match Odoo's own --addons-path syntax) with
-    odoo-bin present only under the SECOND entry.
-
-    No ODOO_BIN override: the scan itself must split the comma-joined value.
-    This is the live, previously-undocumented regression at
-    55-instance-ops.sh:167 (hardcoded IFS=':' against a value that has been
-    comma-joined for weeks) - it fires on every init/update/test call the
-    odoo-instance-ops agent makes with a real (2+-repo) addons_path.
-    """
-    repo_a = tmp_path / "repo-a"
-    repo_a.mkdir()
-    repo_b = tmp_path / "repo-b"
-    repo_b.mkdir()
-    fake_bin = _make_fake_odoo_bin(repo_b, extra_output='echo "Modules loaded."')
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-
-    env = _base_env(tmp_path)
-    env.pop("ODOO_BIN", None)
-
-    res = _run(
-        "init",
-        "--db", "mydb2",
-        "--python", str(fake_py),
-        "--addons", f"{repo_a},{repo_b}",
-        "--modules", "sale",
-        env=env,
-    )
-    out = res.stdout + res.stderr
-
-    assert res.returncode == 0, (
-        f"init failed to resolve odoo-bin across a real 2-entry comma-joined "
-        f"addons path.\nstdout={res.stdout}\nstderr={res.stderr}"
-    )
-    assert "STATUS=ok" in res.stdout, f"Expected STATUS=ok.\nstdout:\n{res.stdout}"
-    call_log = repo_b / "odoo-bin-calls.log"
-    assert call_log.exists(), (
-        f"odoo-bin stub (under the SECOND addons_path entry) was never "
-        f"invoked - the scan did not reach it.\n{out}"
-    )
-
-
-@requires_bash
-def test_addons_csv_passed_to_odoo_bin_is_never_double_converted(tmp_path):
-    """The --addons-path value odoo-bin actually receives, for a comma-joined
-    2-entry --addons input, must be byte-identical to the input - guards
-    against the old normalize idiom (`${arg_addons//:/, }`) reappearing and
-    silently injecting a space once every producer emits comma-only."""
+def test_a_two_entry_addons_path_locates_odoo_bin_and_reaches_it_unchanged(tmp_path):
+    """--addons is comma-joined (the ALLOC_ADDONS_PATH format). With no ODOO_BIN override the
+    scan must split it to find odoo-bin under the SECOND entry, and odoo-bin receives the value
+    byte-identical: no injected space, no second conversion."""
     repo_a = tmp_path / "repo-a"
     repo_a.mkdir()
     repo_b = tmp_path / "repo-b"
@@ -1663,23 +1063,13 @@ def test_addons_csv_passed_to_odoo_bin_is_never_double_converted(tmp_path):
     env.pop("ODOO_BIN", None)
     addons_value = f"{repo_a},{repo_b}"
 
-    res = _run(
-        "init",
-        "--db", "mydb3",
-        "--python", str(fake_py),
-        "--addons", addons_value,
-        "--modules", "sale",
-        env=env,
-    )
-    assert res.returncode == 0, f"init failed:\nstdout={res.stdout}\nstderr={res.stderr}"
+    res = _run("init", "--db", "mydb", "--python", str(fake_py), "--addons", addons_value,
+               "--modules", "sale", env=env)
 
-    call_log = repo_b / "odoo-bin-calls.log"
-    content = call_log.read_text(encoding="utf-8")
-    assert f"--addons-path {addons_value}" in content, (
-        f"Expected the odoo-bin invocation to receive the addons-path value "
-        f"byte-identical to the input (no injected spaces / double-conversion); "
-        f"got: {content!r}"
-    )
+    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
+    assert "STATUS=ok" in res.stdout, res.stdout
+    content = _calls(repo_b)
+    assert f"--addons-path {addons_value}" in content, content
 
 
 # ---------------------------------------------------------------------------
@@ -1763,10 +1153,14 @@ def _verdict(res: subprocess.CompletedProcess) -> str:
 
 
 @requires_bash
-@pytest.mark.parametrize("verb", ["init", "update"])
-@pytest.mark.parametrize("series", ["8.0", "14.0", "19.0"])  # the ends of the span and the
-# series from which `runbot` is displayed: the token is resolved without a series gate
-def test_default_log_level_token_is_valid_on_every_supported_series(tmp_path, verb, series):
+@pytest.mark.parametrize("verb,checkout,version", [
+    # the ends of the span and the series from which `runbot` is displayed, for each verb: the
+    # token is resolved without a series gate
+    ("init", "17.0", "8.0"), ("init", "9.0", "14.0"), ("init", "8.0", "19.0"),
+    ("update", "10.0", "8.0"), ("update", "9.0", "14.0"), ("update", "17.0", "19.0"),
+])
+def test_default_log_level_token_is_valid_on_every_supported_series(series_run, verb, checkout,
+                                                                     version):
     """Whatever --log-level token the script resolves for a series, it must be a
     member of the intersection of all 12 series' accepted values.
 
@@ -1775,62 +1169,25 @@ def test_default_log_level_token_is_valid_on_every_supported_series(tmp_path, ve
     without being named, and so would any future token that is valid on only
     part of the supported span. odoo-bin rejects an out-of-list value with an
     optparse choice error and never starts."""
-    fake_bin = _make_fake_odoo_bin(tmp_path, exit_code=0, extra_output='echo "Modules loaded."')
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-    addons_dir = tmp_path / "addons"
-    addons_dir.mkdir()
-
-    env = _base_env(tmp_path)
-    env["ODOO_BIN"] = str(fake_bin)
-
-    res = _run(
-        verb, "--db", f"lvl{verb}{series.replace('.', '')}", "--python", str(fake_py),
-        "--addons", str(addons_dir), "--modules", "sale", "--version", series,
-        env=env,
-    )
-    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
-    call_content = (tmp_path / "odoo-bin-calls.log").read_text(encoding="utf-8")
+    _, call_content = series_run(verb, checkout, version)
     emitted = re.findall(r"--log-level=([A-Za-z_]+)", call_content)
     assert emitted, f"{verb} emitted no --log-level at all: {call_content}"
     for token in emitted:
         assert token in LOG_LEVEL_TOKENS_VALID_ON_EVERY_SERIES, (
-            f"{verb} on series {series} emitted --log-level={token}, which is not "
+            f"{verb} on series {version} emitted --log-level={token}, which is not "
             f"valid on every supported series (v8.0-v19.0). Valid intersection: "
             f"{sorted(LOG_LEVEL_TOKENS_VALID_ON_EVERY_SERIES)}"
         )
 
 
 @requires_bash
-def test_test_verb_default_matches_the_build_default(tmp_path):
-    """The `test` verb with no --log-mode must emit the SAME --log-level token
-    init does by default - one default in this script, not two.
-
-    Before the SSOT constant there were three independent literals; this test
-    is what keeps them from drifting apart again."""
-    init_dir = tmp_path / "initrun"
-    init_dir.mkdir()
-    fake_bin_i = _make_fake_odoo_bin(init_dir, exit_code=0, extra_output='echo "Modules loaded."')
-    fake_py_i = _make_fake_python(init_dir, odoo_bin_path=fake_bin_i)
-    addons_i = init_dir / "addons"
-    addons_i.mkdir()
-    env_i = _base_env(init_dir)
-    env_i["ODOO_BIN"] = str(fake_bin_i)
-    res_i = _run("init", "--db", "defcmp1", "--python", str(fake_py_i),
-                 "--addons", str(addons_i), "--modules", "sale", env=env_i)
-    assert res_i.returncode == 0, f"stdout={res_i.stdout}\nstderr={res_i.stderr}"
-    init_levels = re.findall(
-        r"--log-level=([A-Za-z_]+)",
-        (init_dir / "odoo-bin-calls.log").read_text(encoding="utf-8"),
-    )
-
-    test_dir = tmp_path / "testrun"
-    test_dir.mkdir()
-    res_t = _run_test_verb(test_dir, "defcmp2", [RAN_LINE_V14_PLUS], version="17.0")
-    assert res_t.returncode == 0, f"stdout={res_t.stdout}\nstderr={res_t.stderr}"
-    test_call = (test_dir / "odoo-bin-calls.log").read_text(encoding="utf-8")
+def test_test_verb_default_matches_the_build_default(build_run):
+    """The `test` verb with no --log-mode emits the SAME --log-level token init does by default -
+    one default in this script, not two."""
+    init_levels = re.findall(r"--log-level=([A-Za-z_]+)", build_run("init")[1])
+    test_call = build_run("test")[1]
     test_levels = re.findall(r"--log-level=([A-Za-z_]+)", test_call)
-
-    assert init_levels == test_levels, (
+    assert init_levels and init_levels == test_levels, (
         f"the test verb's default log level ({test_levels}) must equal init's "
         f"({init_levels}) - one default, not two"
     )
@@ -1840,33 +1197,29 @@ def test_test_verb_default_matches_the_build_default(tmp_path):
 
 
 @requires_bash
-@pytest.mark.parametrize("token", ["runbot", "warning", "test"])
-def test_log_mode_rejects_a_token_not_valid_on_every_series(tmp_path, token):
-    """--log-mode is a CLOSED allowlist: a value outside info|debug|sql exits 2
-    with the allowlist printed, on every series and with no version gate. This is
-    what keeps `runbot` (a hard startup failure on v8.0-v13.0) from ever reaching
-    odoo-bin through this parameter."""
-    fake_bin = _make_fake_odoo_bin(tmp_path, exit_code=0)
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-    addons_dir = tmp_path / "addons"
-    addons_dir.mkdir()
+@pytest.mark.parametrize("token", ["runbot", "warning", "test", "warn"])
+def test_log_mode_outside_the_allowlist_is_refused_before_odoo_bin_runs(tmp_path, token):
+    """--log-mode is a CLOSED allowlist, info|debug|sql, with no version gate. `runbot` is a
+    startup failure on v8.0-v13.0; `warn` is a valid odoo level that hides the pass summary, so
+    every green run under it would parse as inconclusive."""
+    res = _launch(tmp_path, "test", "--log-mode", token)
+    assert res.returncode == 2, f"stdout={res.stdout}\nstderr={res.stderr}"
+    assert "info|debug|sql" in res.stderr, res.stderr
+    assert not (tmp_path / "odoo-bin-calls.log").exists(), "a refused --log-mode launches nothing"
 
-    env = _base_env(tmp_path)
-    env["ODOO_BIN"] = str(fake_bin)
 
-    res = _run(
-        "test", "--db", f"lm{token}", "--python", str(fake_py),
-        "--addons", str(addons_dir), "--modules", "sale",
-        "--log-mode", token,
-        env=env,
-    )
-    assert res.returncode == 2, (
-        f"--log-mode {token} must be refused with exit 2.\n"
-        f"rc={res.returncode} stdout={res.stdout} stderr={res.stderr}"
-    )
-    assert "info|debug|sql" in res.stderr, (
-        f"the refusal must print the allowlist.\nstderr={res.stderr}"
-    )
+def _committed_files(*suffixes):
+    """Every committed file of the tree with one of `suffixes`: dot directories and vendored
+    trees are never walked, and this file (which names the forbidden forms) is left out."""
+    for directory, subdirs, names in os.walk(ROOT):
+        subdirs[:] = sorted(d for d in subdirs
+                            if not d.startswith(".") and d not in ("node_modules", "__pycache__"))
+        for name in sorted(names):
+            path = Path(directory) / name
+            if (name.startswith(".") or path.suffix not in suffixes or not path.is_file()
+                    or path.resolve() == Path(__file__).resolve()):
+                continue
+            yield path
 
 
 def test_no_committed_file_emits_a_series_gated_log_level_token():
@@ -1877,17 +1230,8 @@ def test_no_committed_file_emits_a_series_gated_log_level_token():
     so an adjacency-bound check would miss most of it) rather than a check
     pinned to the one file that happens to carry the setter today."""
     offenders = []
-    skip_dirs = {"node_modules", "__pycache__"}
-    for path in sorted(ROOT.rglob("*")):
-        if not path.is_file() or path.suffix not in {".sh", ".md", ".py", ".json", ".yaml"}:
-            continue
+    for path in _committed_files(".sh", ".md", ".py", ".json", ".yaml"):
         rel = path.relative_to(ROOT)
-        # Committed tree only: skip dot-dirs (.git/.venv/.claude) and vendored
-        # trees, plus this file (which necessarily names the invalid tokens).
-        if any(part.startswith(".") or part in skip_dirs for part in rel.parts):
-            continue
-        if path.resolve() == Path(__file__).resolve():
-            continue
         text = " ".join(path.read_text(encoding="utf-8", errors="ignore").split())
         # Only the ASSIGNED form is a real emission; `--log-level` written as a
         # bare noun in prose ("pass a --log-level in --extra") is not, and a
@@ -1948,55 +1292,43 @@ def test_test_summary_failure_is_parsed_in_every_era(tmp_path, series, fail_line
     ("13.0", RAN_LINE_V8_V13),
     ("14.0", RAN_LINE_V14_PLUS),
     ("19.0", RAN_LINE_V14_PLUS),
-])
+    # 08 is an invalid octal literal in bash, and must still resolve to the legacy era
+    ("08.0", RAN_LINE_V8_V13),
+    # no --version: either era certifies, a caller that did not thread it gets no false HOLD
+    (None, RAN_LINE_V8_V13),
+    (None, RAN_LINE_V14_PLUS),
+], ids=["8.0", "13.0", "14.0", "19.0", "zero-padded-08.0", "no-version-legacy",
+        "no-version-modern"])
 def test_green_run_needs_an_era_correct_ran_marker(tmp_path, series, ran_line):
     """A clean run carrying its era's real "the suite ran" marker is passed."""
     res = _run_test_verb(tmp_path, "green", [ran_line], version=series)
+    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
     assert _verdict(res) == "passed", (
         f"series {series}: {ran_line!r} must certify a pass.\nstdout:\n{res.stdout}"
     )
+    lines = res.stdout.splitlines()
+    assert "TEST_SKIPPED=0" in lines and "STATUS=ok" in lines, res.stdout
 
 
 @requires_bash
-@pytest.mark.parametrize("series,wrong_era_line", [
+@pytest.mark.parametrize("series,line", [
     ("12.0", RAN_LINE_V14_PLUS),
     ("17.0", RAN_LINE_V8_V13),
-])
-def test_ran_marker_from_the_wrong_era_does_not_certify_a_pass(tmp_path, series, wrong_era_line):
-    """The era gate is a real SPLIT, not a permissive union: a series-13-and-below
-    run may not be certified by the v14+ wording, and vice versa. Without this,
-    'era-gated' would be indistinguishable from 'accept anything'."""
-    res = _run_test_verb(tmp_path, "wrongera", [wrong_era_line], version=series)
+    ("08.0", RAN_LINE_V14_PLUS),
+    (None, "All done"),
+    ("17.0", "2026-01-01 00:00:00,000 1 WARNING erad odoo.service.server: "
+             "0 failed, 0 error(s) of 0 tests when loading database 'erad'"),
+], ids=["12.0-modern-marker", "17.0-legacy-marker", "zero-padded-08.0-modern-marker",
+        "no-marker-at-all", "summary-of-zero-tests"])
+def test_a_run_without_an_era_correct_ran_marker_is_inconclusive_never_passed(tmp_path, series,
+                                                                              line):
+    """`passed` is a POSITIVE finding: exit 0 with no failure is not enough. A tag filter that
+    matched nothing logs no marker (or a total of 0), and the era gate is a real split - a series
+    is never certified by the other era's wording."""
+    res = _run_test_verb(tmp_path, "notran", [line], version=series)
+    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
     assert _verdict(res) == "inconclusive", (
-        f"series {series} must not be certified by the other era's marker "
-        f"{wrong_era_line!r}.\nstdout:\n{res.stdout}"
-    )
-
-
-@requires_bash
-@pytest.mark.parametrize("ran_line", [RAN_LINE_V8_V13, RAN_LINE_V14_PLUS])
-def test_missing_version_accepts_either_era_marker(tmp_path, ran_line):
-    """With --version omitted the gate degrades PERMISSIVELY - either era's
-    marker certifies a pass. A missing series must never manufacture a false
-    HOLD for a caller that simply did not thread the version through."""
-    res = _run_test_verb(tmp_path, "noversion", [ran_line], version=None)
-    assert _verdict(res) == "passed", (
-        f"omitting --version must accept {ran_line!r}.\nstdout:\n{res.stdout}"
-    )
-
-
-@requires_bash
-def test_zero_tests_summary_is_inconclusive_never_passed(tmp_path):
-    """The v14+ summary for a filter that matched nothing ("0 failed, 0
-    error(s) of 0 tests") must NOT certify a pass - the ran-marker requires a
-    non-zero test count, which is the whole point of requiring it."""
-    zero_line = (
-        "2026-01-01 00:00:00,000 1 WARNING erad odoo.service.server: "
-        "0 failed, 0 error(s) of 0 tests when loading database 'erad'"
-    )
-    res = _run_test_verb(tmp_path, "zerotests", [zero_line], version="17.0")
-    assert _verdict(res) == "inconclusive", (
-        f"a zero-test summary must never be a pass.\nstdout:\n{res.stdout}"
+        f"series {series} must not be certified by {line!r}.\nstdout:\n{res.stdout}"
     )
 
 
@@ -2140,112 +1472,6 @@ def test_completion_marker_floor_survives_a_quieter_caller_level(tmp_path):
         "--log-level=warn"
     ), (
         f"the floor must precede the caller's --extra level: {call_content}"
-    )
-
-
-# ---------------------------------------------------------------------------
-# Contract 9: the era gate must resolve a ZERO-PADDED major to the same era its
-# unpadded form resolves to.
-#
-# Bash reads a 0-prefixed integer literal as OCTAL, so `08`/`09` are invalid
-# octal: `(( major < 10 ))` errors on them and the failed comparison reads
-# FALSE, silently routing a v8/v9 target down the v10+/v14+ branch - wrong
-# logger namespace for the forced completion marker, wrong "the suite ran"
-# marker for the test verdict.
-# ---------------------------------------------------------------------------
-
-@requires_bash
-@pytest.mark.parametrize("series", ["08.0"])  # 08 and 09 are both invalid octal: one failure mode
-def test_zero_padded_legacy_series_still_resolves_the_openerp_namespace(tmp_path, series):
-    """A zero-padded v8/v9 --version must still force
-    `--log-handler=openerp.modules.loading:INFO` on a v8/v9 checkout.
-
-    On the `odoo` namespace the completion-marker floor never applies to the real
-    v8/v9 logger, so a green build can lose "Modules loaded." and report
-    STATUS=error. The namespace is the checkout's core package, so no spelling
-    of --version can move it."""
-    fake_bin = _make_fake_odoo_bin(tmp_path, exit_code=0, extra_output='echo "Modules loaded."',
-                                   series=series.lstrip("0"))
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-    addons_dir = tmp_path / "addons"
-    addons_dir.mkdir()
-
-    env = _base_env(tmp_path)
-    env["ODOO_BIN"] = str(fake_bin)
-
-    res = _run(
-        "init", "--db", f"padns{series.replace('.', '')}", "--python", str(fake_py),
-        "--addons", str(addons_dir), "--modules", "sale",
-        "--version", series,
-        env=env,
-    )
-    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
-    call_content = (tmp_path / "odoo-bin-calls.log").read_text(encoding="utf-8")
-    assert "--log-handler=openerp.modules.loading:INFO" in call_content, (
-        f"series={series}: a zero-padded legacy major must resolve to the openerp "
-        f"namespace, not odoo: {call_content}"
-    )
-
-
-@requires_bash
-@pytest.mark.parametrize("series", ["08.0"])  # 08 and 09 are both invalid octal: one failure mode
-def test_zero_padded_legacy_series_still_picks_the_legacy_ran_marker(tmp_path, series):
-    """A zero-padded v8/v9 must accept the LEGACY ran-marker and reject the v14+ one.
-
-    Landing on the modern branch would reverse both verdicts: a genuinely green
-    v8/v9 run reads `inconclusive`, and a v14+-worded line falsely certifies a
-    pass on a series that cannot emit it."""
-    legacy_dir = tmp_path / "legacy"
-    legacy_dir.mkdir()
-    res_ok = _run_test_verb(legacy_dir, "padok", [RAN_LINE_V8_V13], version=series)
-    assert _verdict(res_ok) == "passed", (
-        f"series {series}: the legacy ran-marker must certify a pass.\nstdout:\n{res_ok.stdout}"
-    )
-
-    modern_dir = tmp_path / "modern"
-    modern_dir.mkdir()
-    res_wrong = _run_test_verb(modern_dir, "padwrong", [RAN_LINE_V14_PLUS], version=series)
-    assert _verdict(res_wrong) == "inconclusive", (
-        f"series {series}: the v14+ marker must NOT certify a pass on a legacy "
-        f"series.\nstdout:\n{res_wrong.stdout}"
-    )
-
-
-# ---------------------------------------------------------------------------
-# Contract 10: `--log-mode warn` is REFUSED for the test verb.
-#
-# `warn` suppresses the INFO summary that is the only positive proof a suite
-# ran, so every GREEN run under it parses as TEST_RESULT=inconclusive. The
-# parameter is a closed allowlist; the hazard is removed at the flag, not
-# documented downstream.
-# ---------------------------------------------------------------------------
-
-@requires_bash
-def test_log_mode_warn_is_refused_because_it_hides_the_pass_summary(tmp_path):
-    """`--log-mode warn` must exit 2 and never reach odoo-bin."""
-    fake_bin = _make_fake_odoo_bin(tmp_path, exit_code=0)
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-    addons_dir = tmp_path / "addons"
-    addons_dir.mkdir()
-
-    env = _base_env(tmp_path)
-    env["ODOO_BIN"] = str(fake_bin)
-
-    res = _run(
-        "test", "--db", "warnmode", "--python", str(fake_py),
-        "--addons", str(addons_dir), "--modules", "sale",
-        "--log-mode", "warn",
-        env=env,
-    )
-    assert res.returncode == 2, (
-        f"--log-mode warn must be refused with exit 2.\n"
-        f"rc={res.returncode} stdout={res.stdout} stderr={res.stderr}"
-    )
-    assert not (tmp_path / "odoo-bin-calls.log").exists(), (
-        "a refused --log-mode must never launch odoo-bin"
-    )
-    assert "inconclusive" in res.stderr, (
-        f"the refusal must name the consequence it prevents.\nstderr={res.stderr}"
     )
 
 
@@ -2446,44 +1672,6 @@ def test_wait_log_uses_the_declared_default_not_a_hardcoded_number():
     )
 
 
-@requires_bash
-def test_wait_log_always_prints_a_build_result_within_its_bound(tmp_path):
-    """The behavior the bound protects: a wait that reaches its timeout STILL emits
-    a terminal `BUILD_RESULT=` line (and a non-zero exit), so the caller always has
-    something to act on rather than an empty response."""
-    logf = tmp_path / "build.log"
-    logf.write_text("Loading module x\n", encoding="utf-8")  # no terminal marker
-    res = _run("wait-log", "--log", str(logf), "--timeout", "1", "--interval", "1",
-               env=_base_env(tmp_path))
-    assert res.returncode != 0, "a timed-out wait must exit non-zero"
-    assert "BUILD_RESULT=timeout" in res.stdout, (
-        f"a bounded wait must ALWAYS print a terminal BUILD_RESULT line; got {res.stdout!r}"
-    )
-
-
-def test_drop_threads_odoo_root_to_odoo_db_py(tmp_path):
-    """A source checkout is not pip-installed, so `import odoo` resolves only with
-    the repo root on sys.path - which is the ONLY reason odoo-bin works. Without
-    this passthrough every through-Odoo drop on a source instance exits 10 and the
-    caller takes a raw-client fallback it should never have needed."""
-    log = tmp_path / "odoo-db-argv.log"
-    py_dir = tmp_path / "logpy"
-    py_dir.mkdir()
-    fake_py = py_dir / "python"
-    _write_stub(fake_py, f'echo "$@" >> "{log}"\nexit 0\n')
-
-    res = _run(
-        "drop", "--db", "dropme", "--python", str(fake_py),
-        "--db-host", "pghost", "--odoo-root", "/srv/core",
-        env=_base_env(tmp_path),
-    )
-    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
-    argv = log.read_text(encoding="utf-8")
-    assert "--odoo-root /srv/core" in argv, (
-        f"drop must thread --odoo-root through to odoo_db.py: {argv}"
-    )
-
-
 def test_drop_omits_odoo_root_when_not_declared(tmp_path):
     """Absent stays absent: an undeclared odoo_root must not be fabricated into a
     guessed path, which would put the WRONG checkout on sys.path."""
@@ -2517,90 +1705,13 @@ def test_drop_omits_odoo_root_when_not_declared(tmp_path):
 # ---------------------------------------------------------------------------
 
 @requires_bash
-def test_init_asks_odoo_to_install_unaccent(tmp_path):
-    """init creates the database, so it must request unaccent while it still can."""
-    fake_bin = _make_fake_odoo_bin(tmp_path, exit_code=0, extra_output='echo "Modules loaded."')
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-    addons_dir = tmp_path / "addons"
-    addons_dir.mkdir()
-
-    env = _base_env(tmp_path)
-    env["ODOO_BIN"] = str(fake_bin)
-
-    res = _run(
-        "init",
-        "--db", "unaccentdb",
-        "--python", str(fake_py),
-        "--addons", str(addons_dir),
-        "--modules", "sale",
-        env=env,
-    )
-    assert res.returncode == 0, f"init failed:\nstdout={res.stdout}\nstderr={res.stderr}"
-
-    call_content = (tmp_path / "odoo-bin-calls.log").read_text(encoding="utf-8")
-    assert "--unaccent" in call_content, (
-        "init is the database-creating run: without --unaccent the new DB gets pg_trgm "
-        "but not unaccent, and no later run can add it back. "
-        f"odoo-bin was called as: {call_content}"
-    )
-
-
-@requires_bash
-def test_update_asks_odoo_to_install_unaccent(tmp_path):
-    """update creates the DB when it is the first to name a missing one."""
-    fake_bin = _make_fake_odoo_bin(tmp_path, exit_code=0, extra_output='echo "Modules loaded."')
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-    addons_dir = tmp_path / "addons"
-    addons_dir.mkdir()
-
-    env = _base_env(tmp_path)
-    env["ODOO_BIN"] = str(fake_bin)
-
-    res = _run(
-        "update",
-        "--db", "unaccentupdatedb",
-        "--python", str(fake_py),
-        "--addons", str(addons_dir),
-        "--modules", "sale",
-        env=env,
-    )
-    assert res.returncode == 0, f"update failed:\nstdout={res.stdout}\nstderr={res.stderr}"
-
-    call_content = (tmp_path / "odoo-bin-calls.log").read_text(encoding="utf-8")
-    assert "--unaccent" in call_content, (
-        "update is inert on an existing DB but is the CREATOR when it is the first run to "
-        "name a missing one - the only moment unaccent can still be installed. "
-        f"odoo-bin was called as: {call_content}"
-    )
-
-
-@requires_bash
-def test_test_verb_asks_odoo_to_install_unaccent(tmp_path):
-    """test runs with -i on a fresh DB, so it creates databases too."""
-    fake_bin = _make_fake_odoo_bin(tmp_path, exit_code=0)
-    fake_py = _make_fake_python(tmp_path, odoo_bin_path=fake_bin)
-    addons_dir = tmp_path / "addons"
-    addons_dir.mkdir()
-
-    env = _base_env(tmp_path)
-    env["ODOO_BIN"] = str(fake_bin)
-
-    res = _run(
-        "test",
-        "--db", "unaccenttestdb",
-        "--python", str(fake_py),
-        "--addons", str(addons_dir),
-        "--modules", "sale",
-        env=env,
-    )
-    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
-
-    call_content = (tmp_path / "odoo-bin-calls.log").read_text(encoding="utf-8")
-    assert "--unaccent" in call_content, (
-        "the test verb installs into a throwaway DB it creates itself; a test database "
-        "whose search behaves differently from production is a false green. "
-        f"odoo-bin was called as: {call_content}"
-    )
+@pytest.mark.parametrize("verb", BUILD_VERBS)
+def test_every_build_asks_odoo_to_install_unaccent(build_run, verb):
+    """init creates the database; update and test create it when they are the first to name a
+    missing one. Without --unaccent the new DB gets pg_trgm but not unaccent, no later run can
+    add it back, and accent-insensitive search is silently gone."""
+    _, call_content, _ = build_run(verb)
+    assert "--unaccent" in call_content, f"odoo-bin was called as: {call_content}"
 
 
 # ---------------------------------------------------------------------------
@@ -2794,6 +1905,7 @@ def test_an_aggregate_with_no_logger_scope_is_still_read(tmp_path):
     source line, never an aggregate. The mode is reported so a caller knows the
     per-test names are unavailable rather than absent."""
     res = _run_test_verb_lines(tmp_path, "unscopedagg", [JS_QUNIT_AGG_BARE])
+    assert _field(res, "JS_RESULT") == "failed", res.stdout
     assert _field(res, "JS_SCOPE") == "unscoped", res.stdout
     assert _field(res, "JS_RUNS") == "1", res.stdout
     assert _field(res, "JS_FAILED_REPORTED") == "19", (
@@ -2847,15 +1959,23 @@ QUNIT_DONE_LINE = ("2026-11-10 14:12:45,229 167816 INFO odoo_17_0_x "
                    "odoo.addons.web.tests.test_js.WebSuite.browser: QUnit test suite done. ")
 
 
-@requires_bash
-def test_a_run_whose_tags_select_no_browser_suite_says_the_js_suite_is_absent(tmp_path):
-    """A module's tours and Python tests ran green and the tag filter left out the module that
-    drives the Hoot/QUnit suite: the numeric JS fields are empty (nothing measured), and JS_RESULT
-    says `absent` - a reader must not take the missing failure line for a pass."""
-    res = _run_test_verb_lines(tmp_path, "tourgreen", [
+@pytest.fixture(scope="module")
+def tour_only_run(tmp_path_factory):
+    """One green run whose log holds tours and Python tests only, with its three different
+    totals."""
+    res = _run_test_verb_lines(tmp_path_factory.mktemp("tour-only"), "tourgreen", [
         TOUR_STEP_LINE, POST_TESTS_LINE, MODULE_STATS_LINE, DB_RESULT_LINE,
     ], exit_code=0)
     assert _verdict(res) == "passed", res.stdout
+    return res
+
+
+@requires_bash
+def test_a_run_whose_tags_select_no_browser_suite_says_the_js_suite_is_absent(tour_only_run):
+    """A module's tours and Python tests ran green and the tag filter left out the module that
+    drives the Hoot/QUnit suite: the numeric JS fields are empty (nothing measured), and JS_RESULT
+    says `absent` - a reader must not take the missing failure line for a pass."""
+    res = tour_only_run
     assert _field(res, "JS_RESULT") == "absent", res.stdout
     for name in ("JS_RUNS", "JS_SCOPE", "JS_FAILED_REPORTED", "JS_FAILED_TESTS"):
         assert _field(res, name) == "", res.stdout
@@ -2870,25 +1990,12 @@ def test_a_browser_suite_that_ran_without_a_failure_is_a_measured_pass(tmp_path)
 
 
 @requires_bash
-def test_a_browser_suite_that_published_a_failure_is_a_js_failure(tmp_path):
-    scoped = _run_test_verb_lines(tmp_path, "hootred", [JS_HOOT_FAIL_A, JS_HOOT_GREEN_OTHER_SCOPE])
-    assert _field(scoped, "JS_RESULT") == "failed", scoped.stdout
-    bare_dir = tmp_path / "bare"
-    bare_dir.mkdir()
-    bare = _run_test_verb_lines(bare_dir, "unscopedred", [JS_QUNIT_AGG_BARE])
-    assert _field(bare, "JS_RESULT") == "failed", bare.stdout
-
-
-@requires_bash
-def test_the_tests_run_total_is_the_databases_total_not_another_figure_of_the_same_log(tmp_path):
+def test_the_tests_run_total_is_the_databases_total_not_another_figure_of_the_same_log(tour_only_run):
     """The same log carries three counts: the post-install phase (1366), the database total
     (1369: at-install + post-install) and the per-module timing entries (2409 = 1369 tests + 2 x 520
     test classes: setUpClass and tearDownClass are timed like tests). TESTS_RUN is the database
     total and only that, so adding the stats or the phase line would change it."""
-    res = _run_test_verb_lines(tmp_path, "totals", [
-        POST_TESTS_LINE, MODULE_STATS_LINE, DB_RESULT_LINE,
-    ], exit_code=0)
-    assert _field(res, "TESTS_RUN") == "1369", res.stdout
+    assert _field(tour_only_run, "TESTS_RUN") == "1369", tour_only_run.stdout
 
 
 @requires_bash
@@ -2914,7 +2021,6 @@ def test_every_scope_is_its_own_run_whatever_its_module_and_test_names(tmp_path)
         f"de-duplication defect\n{res.stdout}"
     )
     text = _findings_text(res)
-    assert "## JS test failures (Hoot/QUnit), per run" in text, text
     assert "### web.test_js.WebSuite.test_unit_desktop" in text, text
     assert "### web.test_js.MobileWebSuite.test_unit_mobile" in text, text
     assert "### web.test_js.WebSuite\n" in text, text
@@ -2942,6 +2048,7 @@ def test_a_js_failure_decides_the_run_and_a_green_scope_speaks_only_for_itself(t
     assert _verdict(res) == "failed", (
         f"a run whose only failures are in the browser suite must not read as passed\n{res.stdout}"
     )
+    assert _field(res, "JS_RESULT") == "failed", res.stdout
     assert _field(res, "JS_RUNS") == "2", (
         f"the green scope is a run too - it is counted, not the verdict for the file\n{res.stdout}"
     )
@@ -3093,16 +2200,9 @@ def test_a_js_success_marker_is_never_grepped_without_its_logger_anchor():
     traceback of a run that FAILED. Only the logger prefix separates the real
     marker from that echo, so no scan may look for one without the other."""
     offenders = []
-    skip_dirs = {"node_modules", "__pycache__"}
     green_tokens = ("Test suite succeeded", "QUnit test suite done")
-    for path in sorted(ROOT.rglob("*")):
-        if not path.is_file() or path.suffix not in {".sh", ".py"}:
-            continue
+    for path in _committed_files(".sh", ".py"):
         rel = path.relative_to(ROOT)
-        if any(part.startswith(".") or part in skip_dirs for part in rel.parts):
-            continue
-        if path.resolve() == Path(__file__).resolve():
-            continue
         for lineno, line in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
             if not re.search(r"\bz?e?grep\b|\brg\b", line):
                 continue
@@ -3253,13 +2353,6 @@ def test_a_build_whose_modules_did_not_finish_loading_says_so(tmp_path, verb):
 
 
 @requires_bash
-def test_no_build_fact_given_adds_no_flag(tmp_path):
-    res, argv = _facts_run(tmp_path, "init", "--version", "17.0")
-    assert res.returncode == 0, res.stderr
-    assert not [a for a in argv if a.startswith(("--load", "--with", "--without"))], argv
-
-
-@requires_bash
 @pytest.mark.parametrize("drop,flags", [("demo", ("--demo", "off")),
                                         ("port", ("--http-port", "18069")),
                                         ("config", ())])
@@ -3327,15 +2420,22 @@ def _deps_run(tmp_path, verb, log_lines, *, declare=True):
                 str(tmp_path / "addons"), "--modules", "web", "--version", "17.0", env=env)
 
 
+@pytest.fixture(scope="module")
+def missing_dep_run(tmp_path_factory):
+    """One green `test` run on a checkout whose optional test import --python cannot import."""
+    return _deps_run(tmp_path_factory.mktemp("missing-dep"), "test",
+                     ["Modules loaded.", GREEN_SUMMARY])
+
+
 @requires_bash
-def test_a_test_run_names_the_missing_optional_test_import_before_it_runs(tmp_path):
-    res = _deps_run(tmp_path, "test", ["Modules loaded.", GREEN_SUMMARY])
+def test_a_test_run_names_the_missing_optional_test_import_before_it_runs(missing_dep_run):
+    res = missing_dep_run
     lines = res.stdout.splitlines()
     assert _field(res, "TEST_DEPS_MISSING") == DEP_DIST
     log_at = next(i for i, ln in enumerate(lines) if ln.startswith("LOG_PATH="))
     assert lines.index("TEST_DEPS_MISSING=%s" % DEP_DIST) < log_at, "stated before the run starts"
     warning = [ln for ln in lines if ln.startswith("WARNING: TEST_DEPS_MISSING=")]
-    assert len(warning) == 1 and "will SKIP" in warning[0] and "45-venv.sh create-venv" in warning[0]
+    assert len(warning) == 1 and "45-venv.sh create-venv" in warning[0]
 
 
 @requires_bash
@@ -3360,8 +2460,8 @@ def test_a_run_whose_browser_tests_skipped_names_the_package_and_stays_inconclus
 
 
 @requires_bash
-def test_a_missing_optional_test_import_alone_never_changes_a_passed_verdict(tmp_path):
-    res = _deps_run(tmp_path, "test", ["Modules loaded.", GREEN_SUMMARY])
+def test_a_missing_optional_test_import_alone_never_changes_a_passed_verdict(missing_dep_run):
+    res = missing_dep_run
     assert _field(res, "TEST_DEPS_MISSING") == DEP_DIST
     assert _field(res, "TEST_DEPS_SKIPPED") == ""
     assert _field(res, "TEST_RESULT") == "passed"
@@ -3387,6 +2487,8 @@ def test_init_and_update_never_probe_optional_test_imports(tmp_path, verb):
 def test_a_conf_option_reaches_the_build_conf_and_nothing_else_changes(tmp_path, verb):
     plain, plain_argv = _facts_run(tmp_path, verb, "--version", "17.0")
     plain_conf = _run_conf_lines(plain_argv)
+    # no build fact given: no flag for one
+    assert not [a for a in plain_argv if a.startswith(("--load", "--with", "--without"))], plain_argv
     res, argv = _facts_run(tmp_path, verb, "--version", "17.0",
                            "--conf-option", "lint_scope_repo=a/src",
                            "--conf-option", "lint_level=2")

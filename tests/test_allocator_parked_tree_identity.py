@@ -58,12 +58,12 @@ def _run_in(world, env, cwd, *args):
                           env=env, cwd=str(cwd), timeout=60)
 
 
-def _parked(world, env, tree):
+def _parked(world, env, tree, run_id=RUN):
     """A lease acquired for `tree` (its row records that addons_path), then parked."""
-    p, out = world.acquire(env, "--no-create", "--addons-path-override", str(tree), run_id=RUN)
+    p, out = world.acquire(env, "--no-create", "--addons-path-override", str(tree), run_id=run_id)
     assert p.returncode == 0, p.stderr
     token = out["ALLOC_TOKEN"]
-    p = world.run(env, "park", token, "--run-id", RUN)
+    p = world.run(env, "park", token, "--run-id", run_id)
     assert p.returncode == 0, p.stderr
     return token
 

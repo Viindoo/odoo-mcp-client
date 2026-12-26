@@ -241,14 +241,17 @@ def test_a_subagent_transcript_found_beside_the_session_one_is_read_too(tmp_path
 # --------------------------------------------------------------------------- the family row
 
 ROWS = _family_rows(SNIPPET.read_text(encoding="utf-8"))
-# One agent per distinct row (an agent listed in a row shares it with its family).
-ONE_PER_ROW = sorted({row: agent for agent, row in ROWS.items()}.values())
+# One agent per distinct row (an agent listed in a row shares it with its family), plus the agents
+# most often launched.
+ONE_PER_ROW = {row: agent for agent, row in ROWS.items()}.values()
+LAUNCHED = sorted(set(ONE_PER_ROW) | {"odoo-coder", "odoo-code-reviewer", "odoo-solution-architect"})
 
 
-@pytest.mark.parametrize("agent", ONE_PER_ROW)
-def test_the_launched_agent_gets_the_one_family_row_that_names_it_and_no_other(tmp_path, agent):
+@pytest.mark.parametrize("agent", LAUNCHED)
+def test_the_launched_agent_gets_the_section_and_the_one_family_row_that_names_it(tmp_path, agent):
     t = _write(tmp_path / "t.jsonl", [_user("go")])
     ctx = _ctx(_payload(t, subagent_type=f"odoo-ai-agents:{agent}"))
+    assert _section(SNIPPET.read_text(encoding="utf-8")) in ctx
     assert ROWS[agent] in ctx
     assert agent in ctx.splitlines()[-2], "a lead naming the agent sits right above its row"
     for other_row in set(ROWS.values()) - {ROWS[agent]}:
@@ -265,13 +268,12 @@ def test_an_agent_the_table_does_not_name_gets_the_section_and_no_row(tmp_path):
 def test_a_row_is_added_once_per_agent_type_while_the_section_is_already_in_the_window(tmp_path):
     t = _write(tmp_path / "t.jsonl", [_user("go")])
     coder = _ctx(_payload(t, subagent_type="odoo-ai-agents:odoo-coder"))
-    section_part = coder[:coder.index("\n[odoo-ai-agents] The brief for")]
     _write(t, [_user("go"), _context_attachment(coder)])
     assert _ctx(_payload(t, subagent_type="odoo-ai-agents:odoo-coder")) == ""
     reviewer = _ctx(_payload(t, subagent_type="odoo-ai-agents:odoo-code-reviewer"))
     assert ROWS["odoo-code-reviewer"] in reviewer
     assert HEADING not in reviewer, "only the row: the section is already in the window"
-    assert section_part not in reviewer and ROWS["odoo-coder"] not in reviewer
+    assert reviewer.splitlines()[1:] == [ROWS["odoo-code-reviewer"]], "one lead line, then the row"
 
 
 def test_the_section_said_in_the_window_is_not_repeated_but_a_row_missing_from_it_is_added(tmp_path):
@@ -365,13 +367,6 @@ def test_a_tool_that_is_not_the_agent_launch_adds_nothing(tmp_path, tool):
     assert _ctx(_payload(t, tool=tool)) == ""
 
 
-@pytest.mark.parametrize("agent", ["odoo-coder", "odoo-code-reviewer", "odoo-instance-ops",
-                                   "odoo-solution-architect", "odoo-qa-tester"])
-def test_every_agent_type_of_the_plugin_gets_the_rules(tmp_path, agent):
-    t = _write(tmp_path / "t.jsonl", [_user("go")])
-    assert _section(SNIPPET.read_text(encoding="utf-8")) in _ctx(_payload(t, subagent_type=f"odoo-ai-agents:{agent}"))
-
-
 # --------------------------------------------------------------------------- fail open and silent
 
 @pytest.mark.parametrize("stdin_text", ["", "{not json", "not json at all", "{}", "[]", '"Agent"'])
@@ -419,9 +414,3 @@ def test_the_hook_is_registered_once_on_the_agent_launch_tool_and_is_not_a_deny(
     assert [h["type"] for h in mine[0]["hooks"]] == ["command"]
     assert "block-" not in mine[0]["hooks"][0]["command"], "the registered hard denies are pinned by name"
     assert HOOK.exists() and os.access(HOOK, os.X_OK)
-
-
-def test_the_header_states_the_advisory_contract():
-    head = HOOK.read_text(encoding="utf-8").split("set -uo pipefail")[0]
-    assert "NO permission decision" in head and "advice-once.sh" in head and "_lease_agent_transcript" in head
-    assert "_advice_claim" in head, "the header states how concurrent launches are kept to one copy"

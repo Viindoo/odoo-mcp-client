@@ -10,11 +10,12 @@ an opt-in `-headed` tool that is not in .mcp.json.
 
 Stdlib-only; loads the module by file path (it lives outside the tests package).
 """
-import importlib.util
 import json
 from pathlib import Path
 
 import pytest
+
+from conftest import load_module
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "odoo-ai-agents"
@@ -22,10 +23,7 @@ MODULE_PATH = PLUGIN / "scripts" / "lib" / "browser_prefixes.py"
 
 
 def _load():
-    spec = importlib.util.spec_from_file_location("browser_prefixes", MODULE_PATH)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("browser_prefixes", MODULE_PATH)
 
 
 bp = _load()

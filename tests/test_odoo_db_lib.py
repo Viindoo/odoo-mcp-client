@@ -15,11 +15,11 @@ contract without a real Odoo installation:
   5. The database API (legacy service/db.py on 8.0-19.0, modern modules/db.py on 20.0) is
      read from the imported package's source; read-only subcommands need neither.
 
-Each test is red without the implementation and green with it per ETHOS #10.
 """
 
 import importlib.util
 import os
+import re
 import subprocess
 import sys
 import textwrap
@@ -27,6 +27,8 @@ import types
 from pathlib import Path
 
 import pytest
+
+from conftest import load_module
 
 ROOT = Path(__file__).resolve().parent.parent
 ODOO_DB_PY = ROOT / "plugins" / "odoo-ai-agents" / "scripts" / "lib" / "odoo_db.py"
@@ -234,6 +236,22 @@ def _build_fake_odoo(tmp_path, *, layout="legacy", pkg_name="odoo", exp_drop_ret
     return tmp_path / dirname
 
 
+def _drop_outcomes(stderr):
+    """(database, host:port, outcome) of every drop line the script reports."""
+    return re.findall(r"drop '([^']*)' on (\S+) -> (\S+)", stderr)
+
+
+# Both diagnoses below exit 10; the report's text is the only thing that tells them apart.
+def _says_no_checkout(text):
+    """The report says no Odoo core could be imported by this interpreter."""
+    return "not importable by %s" % sys.executable in text
+
+
+def _says_module_failed(text, module):
+    """The report says `module`, under a package that was found, failed to load."""
+    return "%s failed" % module in text
+
+
 def _calls(marker):
     """The ``called=<fn>`` lines a fake wrote, in order ([] when it was never called)."""
     if not marker.exists():
@@ -243,7 +261,7 @@ def _calls(marker):
 
 
 # ---------------------------------------------------------------------------
-# Test 1: drop calls exp_drop and sets config['list_db']=True first
+# drop calls exp_drop and sets config['list_db']=True first
 # ---------------------------------------------------------------------------
 
 def test_drop_calls_exp_drop_and_sets_list_db(tmp_path):
@@ -271,74 +289,23 @@ def test_drop_calls_exp_drop_and_sets_list_db(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Test 2: drop never spawns dropdb/psql
+# exists prints what the database API answers
 # ---------------------------------------------------------------------------
 
-def test_drop_never_invokes_raw_dropdb_or_psql(tmp_path):
-    """drop must NEVER invoke raw dropdb or psql even when they are on PATH."""
-    # Shim binaries that write to a log and exit 0 (non-failing, just recording).
-    bindir = tmp_path / "fakebin"
-    bindir.mkdir()
-    call_log = tmp_path / "pg_calls.log"
-
-    for tool in ("dropdb", "psql", "createdb"):
-        shim = bindir / tool
-        shim.write_text(
-            f'#!/bin/sh\necho "{tool} $*" >> "{call_log}"\n',
-            encoding="utf-8",
-        )
-        shim.chmod(0o755)
-
-    pkg = _build_fake_odoo(tmp_path, exp_drop_returns=True, marker_file=None)
-
-    env_extra = {"PATH": f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}"}
-    result = _run("drop", "my_test_db", env_extra=env_extra, pythonpath_prepend=pkg)
-
-    assert result.returncode == EXIT_OK, (
-        f"exit {result.returncode}; stderr={result.stderr!r}"
-    )
-
-    # The shim log must not exist or must contain no PG tool invocations.
-    if call_log.exists():
-        calls = call_log.read_text(encoding="utf-8")
-        assert calls.strip() == "", (
-            f"odoo_db.py must NEVER spawn raw dropdb/psql/createdb; calls={calls!r}"
-        )
+@pytest.mark.parametrize("present", [True, False], ids=["present", "absent"])
+@pytest.mark.parametrize("layout,fn", [("legacy", "exp_db_exist"), ("modern", "exist")])
+def test_exists_prints_what_the_database_api_answers(tmp_path, layout, fn, present):
+    marker = tmp_path / "marker.txt"
+    pkg = _build_fake_odoo(tmp_path, layout=layout, marker_file=marker, in_catalog=present,
+                           exp_db_exist_returns=present, exist_returns=present)
+    res = _run("exists", "some_db", pythonpath_prepend=pkg)
+    assert res.returncode == EXIT_OK, f"exit {res.returncode}; stderr={res.stderr!r}"
+    assert res.stdout.strip() == ("true" if present else "false")
+    assert _calls(marker) == [fn]
 
 
 # ---------------------------------------------------------------------------
-# Test 3a: exists prints 'true' when exp_db_exist returns True
-# ---------------------------------------------------------------------------
-
-def test_exists_prints_true_when_db_present(tmp_path):
-    pkg = _build_fake_odoo(tmp_path, exp_db_exist_returns=True, marker_file=None)
-    result = _run("exists", "live_db", pythonpath_prepend=pkg)
-    assert result.returncode == EXIT_OK, (
-        f"exit {result.returncode}; stderr={result.stderr!r}"
-    )
-    assert result.stdout.strip() == "true", (
-        f"expected 'true' on stdout; got {result.stdout!r}"
-    )
-
-
-# ---------------------------------------------------------------------------
-# Test 3b: exists prints 'false' when exp_db_exist returns False
-# ---------------------------------------------------------------------------
-
-def test_exists_prints_false_when_db_absent(tmp_path):
-    pkg = _build_fake_odoo(tmp_path, exp_db_exist_returns=False, in_catalog=False,
-                           marker_file=None)
-    result = _run("exists", "missing_db", pythonpath_prepend=pkg)
-    assert result.returncode == EXIT_OK, (
-        f"exit {result.returncode}; stderr={result.stderr!r}"
-    )
-    assert result.stdout.strip() == "false", (
-        f"expected 'false' on stdout; got {result.stdout!r}"
-    )
-
-
-# ---------------------------------------------------------------------------
-# Test 4: no venv -> EXIT_NO_VENV + stderr marker
+# No Odoo to drive -> EXIT_NO_VENV, naming the cause that was observed
 # ---------------------------------------------------------------------------
 
 def test_missing_base_package_exits_10_and_names_the_interpreter_and_odoo_root(tmp_path):
@@ -354,7 +321,7 @@ def test_missing_base_package_exits_10_and_names_the_interpreter_and_odoo_root(t
         f"expected exit {EXIT_NO_VENV} (route unavailable); got {undeclared.returncode}; "
         f"stderr={undeclared.stderr!r}"
     )
-    assert f"odoo not importable by {sys.executable} (odoo_root=undeclared)" in undeclared.stderr, (
+    assert _says_no_checkout(undeclared.stderr) and "odoo_root=undeclared" in undeclared.stderr, (
         f"stderr must name the interpreter and the undeclared odoo_root; "
         f"stderr={undeclared.stderr!r}")
 
@@ -377,9 +344,10 @@ def test_a_dependency_that_fails_to_import_is_named_and_odoo_root_is_not_blamed(
 
     res = _run("drop", "some_db", "--odoo-root", str(pkg), pythonpath_prepend=pkg)
     assert res.returncode == EXIT_NO_VENV, f"stderr={res.stderr!r}"
-    assert f"odoo imported from {pkg / 'odoo'}, but psycopg2_missing_dependency failed" in res.stderr, (
+    assert str(pkg / "odoo") in res.stderr and _says_module_failed(
+        res.stderr, "psycopg2_missing_dependency"), (
         f"stderr must name the package location and the failing module; stderr={res.stderr!r}")
-    assert "odoo_root" not in res.stderr and "no venv" not in res.stderr, (
+    assert "odoo_root" not in res.stderr and not _says_no_checkout(res.stderr), (
         f"a found package must not be diagnosed as a missing venv or odoo_root; "
         f"stderr={res.stderr!r}")
 
@@ -392,9 +360,8 @@ def test_an_odoo_namespace_with_no_core_in_it_is_reported_as_a_missing_checkout(
     portion.mkdir(parents=True)
     res = _run("drop", "some_db", pythonpath_prepend=tmp_path / "addons_only")
     assert res.returncode == EXIT_NO_VENV, f"stderr={res.stderr!r}"
-    assert f"odoo not importable by {sys.executable} (odoo_root=undeclared)" in res.stderr, (
-        res.stderr)
-    assert "holds no odoo.tools" in res.stderr, res.stderr
+    assert _says_no_checkout(res.stderr) and "odoo_root=undeclared" in res.stderr, res.stderr
+    assert "odoo.tools" in res.stderr, res.stderr
 
 
 def test_a_missing_core_is_classified_the_same_when_the_error_names_only_the_last_component(tmp_path):
@@ -407,7 +374,7 @@ def test_a_missing_core_is_classified_the_same_when_the_error_names_only_the_las
         "raise ImportError('No module named tools')\n", encoding="utf-8")
     res = _run("exists", "some_db", pythonpath_prepend=pkg)
     assert res.returncode == EXIT_NO_VENV, f"stderr={res.stderr!r}"
-    assert "holds no odoo.tools" in res.stderr and "not importable" in res.stderr, res.stderr
+    assert _says_no_checkout(res.stderr) and "odoo.tools" in res.stderr, res.stderr
 
 
 def test_python_3_names_the_exact_module_so_a_dependency_called_tools_is_not_the_core(tmp_path):
@@ -419,7 +386,8 @@ def test_python_3_names_the_exact_module_so_a_dependency_called_tools_is_not_the
         "raise ImportError('No module named tools', name='tools')\n", encoding="utf-8")
     res = _run("exists", "some_db", pythonpath_prepend=pkg)
     assert res.returncode == EXIT_NO_VENV, f"stderr={res.stderr!r}"
-    assert "tools failed" in res.stderr and "holds no" not in res.stderr, res.stderr
+    assert _says_module_failed(res.stderr, "tools"), res.stderr
+    assert not _says_no_checkout(res.stderr), res.stderr
 
 
 def _docker_has(image):
@@ -443,7 +411,7 @@ def test_python_2_and_python_3_classify_the_same_missing_core_alike(tmp_path):
          "python:2.7-slim", "python", "/plib/odoo_db.py", "exists", "db", "--odoo-root", "/oroot"],
         capture_output=True, text=True, timeout=120)
     assert res.returncode == EXIT_NO_VENV, f"stderr={res.stderr!r}"
-    assert "holds no openerp.tools" in res.stderr, res.stderr
+    assert "openerp.tools" in res.stderr and "not importable by" in res.stderr, res.stderr
 
 
 def test_a_dependency_of_the_package_init_is_named_not_reported_as_a_missing_package(tmp_path):
@@ -454,27 +422,13 @@ def test_a_dependency_of_the_package_init_is_named_not_reported_as_a_missing_pac
                                               encoding="utf-8")
     res = _run("exists", "some_db", pythonpath_prepend=pkg)
     assert res.returncode == EXIT_NO_VENV, f"stderr={res.stderr!r}"
-    assert "psycopg2_missing_dependency failed" in res.stderr, res.stderr
-    assert "not importable" not in res.stderr, (
+    assert _says_module_failed(res.stderr, "psycopg2_missing_dependency"), res.stderr
+    assert not _says_no_checkout(res.stderr), (
         f"the package was found; it must not be reported as missing: {res.stderr!r}")
 
 
 # ---------------------------------------------------------------------------
-# Test 5: drop is idempotent - exp_drop returning False is still EXIT_OK
-# ---------------------------------------------------------------------------
-
-def test_drop_is_idempotent_when_db_already_absent(tmp_path):
-    """exp_drop returning False (DB already absent) must still exit 0."""
-    pkg = _build_fake_odoo(tmp_path, exp_drop_returns=False, marker_file=None)
-    result = _run("drop", "already_gone", pythonpath_prepend=pkg)
-    assert result.returncode == EXIT_OK, (
-        f"drop of absent DB must be idempotent (exit 0); got {result.returncode}; "
-        f"stderr={result.stderr!r}"
-    )
-
-
-# ---------------------------------------------------------------------------
-# Test 6: password comes from ODOO_PG_PASSWORD env when no --db-password flag
+# The password comes from ODOO_PG_PASSWORD env when no --db-password flag
 # ---------------------------------------------------------------------------
 
 def _build_fake_odoo_with_pw_record(tmp_path, marker_file):
@@ -569,14 +523,14 @@ def test_password_from_env_var(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Test 7: _import_odoo() binds .tools and .service.db even when a bare
-# `import odoo` does NOT (Odoo 19.0 behaviour). Regression guard for #154.
+# _import_odoo() binds .tools and .sql_db even when a bare `import odoo` does
+# NOT (Odoo 19.0), and the port flag / drop report contract
 # ---------------------------------------------------------------------------
 
 def _build_fake_odoo_recording_conn(tmp_path, marker_file):
     """Like _build_fake_odoo but parse_config records EVERY --db_* connection arg
     it received (one ``key=value`` line per arg) AND exp_drop records the db name
-    it was handed (``dropped=<db>``). Lets us assert #163's port + name threading.
+    it was handed (``dropped=<db>``). Lets a test assert the port and name threading.
     """
     pkg_root = tmp_path / "fake_odoo_conn_pkg"
 
@@ -640,22 +594,9 @@ def _build_fake_odoo_recording_conn(tmp_path, marker_file):
     return pkg_root
 
 
-def test_db_port_reaches_parse_config_as_db_port(tmp_path):
-    """--db-port <n> must be forwarded to Odoo's parse_config as --db_port <n> (issue #163)."""
-    marker = tmp_path / "conn.txt"
-    pkg = _build_fake_odoo_recording_conn(tmp_path, marker)
-
-    result = _run("drop", "mydb", "--db-port", "5430", pythonpath_prepend=pkg)
-    assert result.returncode == EXIT_OK, f"exit {result.returncode}; stderr={result.stderr!r}"
-    content = marker.read_text(encoding="utf-8")
-    assert "db_port=5430" in content, (
-        f"--db-port must reach parse_config as --db_port; marker={content!r}"
-    )
-
-
-def test_issue_163_port_flag_not_swallowed_as_db_name(tmp_path):
-    """#163 repro: `drop mydb --db-port 5430` must drop 'mydb' on port 5430 -
-    the flag must NOT be swallowed as a positional (dropping a DB named '--db-port')."""
+def test_drop_forwards_the_port_flag_and_never_reads_it_as_the_database_name(tmp_path):
+    """`drop mydb --db-port 5430` drops 'mydb' on port 5430: the port reaches Odoo's
+    parse_config as --db_port, and the flag is not swallowed as a positional."""
     marker = tmp_path / "conn.txt"
     pkg = _build_fake_odoo_recording_conn(tmp_path, marker)
 
@@ -669,7 +610,7 @@ def test_issue_163_port_flag_not_swallowed_as_db_name(tmp_path):
 
 
 def test_unknown_flag_is_usage_error(tmp_path):
-    """An unrecognized --flag must be a hard usage error, not a silent positional (issue #163)."""
+    """An unrecognized --flag must be a hard usage error, not a silent positional."""
     pkg = _build_fake_odoo(tmp_path, exp_drop_returns=True, marker_file=None)
     result = _run("drop", "mydb", "--bogus-flag", "x", pythonpath_prepend=pkg)
     assert result.returncode == EXIT_USAGE, (
@@ -678,34 +619,29 @@ def test_unknown_flag_is_usage_error(tmp_path):
     )
 
 
-def test_drop_observability_performed_names_resolved_host_port(tmp_path):
+def test_drop_report_names_the_resolved_host_port_and_that_it_was_performed(tmp_path):
     """Every drop emits a stderr line naming the RESOLVED host:port and performed/absent."""
     pkg = _build_fake_odoo(tmp_path, exp_drop_returns=True, marker_file=None)
     result = _run("drop", "mydb", "--db-host", "pghost", "--db-port", "5430",
                   pythonpath_prepend=pkg)
     assert result.returncode == EXIT_OK, f"stderr={result.stderr!r}"
-    assert "odoo_db: drop 'mydb' on pghost:5430 -> performed" in result.stderr, (
-        f"drop must emit a resolved-connection observability line; stderr={result.stderr!r}"
-    )
+    assert _drop_outcomes(result.stderr) == [("mydb", "pghost:5430", "performed")], result.stderr
 
 
-def test_drop_observability_already_absent_uses_libpq_default(tmp_path):
-    """An idempotent no-op drop (exp_drop False) is now OBSERVABLE as already-absent."""
+def test_drop_of_an_absent_database_succeeds_and_reports_it_on_the_default_connection(tmp_path):
+    """A no-op drop (exp_drop False) exits 0 and is reported as already-absent."""
     pkg = _build_fake_odoo(tmp_path, exp_drop_returns=False, marker_file=None)
     result = _run("drop", "mydb", pythonpath_prepend=pkg)
     assert result.returncode == EXIT_OK, f"stderr={result.stderr!r}"
-    assert "odoo_db: drop 'mydb' on libpq-default:libpq-default -> already-absent" in result.stderr, (
-        f"an absent-DB no-op must be observable and name the resolved connection; "
-        f"stderr={result.stderr!r}"
-    )
+    assert _drop_outcomes(result.stderr) == [("mydb", "libpq-default:libpq-default", "already-absent")], (
+        result.stderr)
 
 
 def test_import_odoo_binds_tools_and_sql_db_and_nothing_a_series_may_lack(tmp_path, monkeypatch):
     """_import_odoo() must bind .tools and .sql_db even when a bare import does NOT
-    (Odoo 19.0 behaviour: the base package's __init__ no longer re-exports submodules
-    transitively - regression guard for #154), and it must NOT demand ``.service.db``:
-    Odoo 20.0 has no such module, and every read-only subcommand needs only the two it
-    binds (issue #272).
+    (Odoo 19.0: the base package's __init__ does not re-export submodules transitively),
+    and it must NOT demand ``.service.db``: Odoo 20.0 has no such module, and every
+    read-only subcommand needs only the two it binds.
 
     The fake ``odoo`` is an in-memory package whose bare import binds NOTHING; only
     ``.tools`` and ``.sql_db`` live on disk (reachable via ``__path__``) - there is no
@@ -853,9 +789,8 @@ def _build_fake_odoo_with_sql_db(tmp_path, *, rolcreatedb=True, databases=("a_db
 
 
 def test_can_createdb_answers_true_without_any_native_binary(tmp_path):
-    """The verdict comes from the CLUSTER, so it must be answerable on a host with
-    NO libpq client at all - the exact host class whose missing psql used to be
-    reported as "this role may not create databases"."""
+    """The verdict comes from the CLUSTER, so it is answerable on a host with NO libpq
+    client at all: a missing psql is never "this role may not create databases"."""
     bindir = tmp_path / "emptybin"
     bindir.mkdir()
     pkg = _build_fake_odoo_with_sql_db(tmp_path, rolcreatedb=True)
@@ -965,14 +900,14 @@ def test_odoo_root_puts_the_checkout_on_sys_path_before_import(tmp_path):
 
 
 def test_odoo_root_is_accepted_by_drop_too(tmp_path):
-    """The drop path is the one that was silently taking the raw fallback on every
-    source instance, so it must accept the flag as well."""
+    """A source instance drops through its own checkout, so drop accepts the flag too."""
     pkg = _build_fake_odoo_with_sql_db(tmp_path)
     res = _run("drop", "some_db", "--db-host", "h", "--odoo-root", str(pkg))
     assert res.returncode == EXIT_OK, f"stderr={res.stderr!r}"
 
 
 @pytest.mark.parametrize("argv", [
+    ("drop", "some_db", "--db-host", "h"),
     ("preflight", "--db-host", "h"),
     ("can-createdb", "--db-host", "h"),
     ("list-databases", "--db-host", "h"),
@@ -980,8 +915,8 @@ def test_odoo_root_is_accepted_by_drop_too(tmp_path):
     ("db-size-bytes", "some_db", "--db-host", "h"),
 ])
 def test_no_subcommand_ever_spawns_a_client_binary(tmp_path, argv):
-    """Extends the drop-path guarantee to every new subcommand: this script asks
-    Postgres everything through psycopg2 and spawns NO libpq client, ever."""
+    """This script asks Postgres everything through Odoo and spawns NO libpq client, ever -
+    the drop included, even with the clients on PATH."""
     bindir = tmp_path / "fakebin"
     bindir.mkdir()
     call_log = tmp_path / "pg_calls.log"
@@ -1002,10 +937,9 @@ def test_no_subcommand_ever_spawns_a_client_binary(tmp_path, argv):
 # ---------------------------------------------------------------------------
 # The drop path must distinguish "never attempted" from "attempted and failed".
 #
-# Both used to exit 1, so a caller could not tell a connection that never reached
-# the database from a DROP DATABASE that genuinely failed - and the two demand
-# OPPOSITE handling: the first may be retried over another surface, the second
-# must never be, because the database is still in use.
+# A connection that never reached the database and a DROP DATABASE that
+# genuinely failed demand OPPOSITE handling: the first may be retried over another
+# surface, the second must never be, because the database is still in use.
 # ---------------------------------------------------------------------------
 def _build_fake_odoo_drop_raising(tmp_path, *, exc_class, pgcode, message,
                                   dirname="fake_odoo_drop_raise", layout="legacy"):
@@ -1093,16 +1027,13 @@ def test_drop_classifies_a_connection_failure_apart_from_a_failed_drop(
 
 
 # ---------------------------------------------------------------------------
-# The database API is chosen from the SOURCE of the package the interpreter imported
-# (issue #272). Odoo 20.0 has no service/db.py: its drop / exist are module-level
+# The database API is chosen from the SOURCE of the package the interpreter imported.
+# Odoo 20.0 has no service/db.py: its drop / exist are module-level
 # functions in modules/db.py, and `drop` raises for a database that is not there.
 # ---------------------------------------------------------------------------
 
 def _load_odoo_db():
-    spec = importlib.util.spec_from_file_location("odoo_db_probe_under_test", ODOO_DB_PY)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("odoo_db_probe_under_test", ODOO_DB_PY)
 
 
 @pytest.mark.parametrize("layout", ["modern", "none"])
@@ -1116,7 +1047,7 @@ def _load_odoo_db():
 def test_read_only_subcommands_need_no_database_api_module(tmp_path, layout, argv, stdout):
     """Every read-only question needs only odoo.tools and odoo.sql_db, so it must be
     answered on a checkout that has no service/db.py - and even on one whose database
-    API this script does not recognise. Before #272 all of these exited 10 on 20.0."""
+    API this script does not recognise."""
     pkg = _build_fake_odoo_with_sql_db(tmp_path, layout=layout)
     res = _run(*argv, pythonpath_prepend=pkg)
     assert res.returncode == EXIT_OK, f"stderr={res.stderr!r}"
@@ -1129,7 +1060,7 @@ def test_modern_drop_of_an_existing_database_is_performed_once(tmp_path):
                            exist_returns=True, in_catalog=True)
     res = _run("drop", "live_db", "--db-host", "pghost", pythonpath_prepend=pkg)
     assert res.returncode == EXIT_OK, f"stderr={res.stderr!r}"
-    assert "odoo_db: drop 'live_db' on pghost:libpq-default -> performed" in res.stderr
+    assert _drop_outcomes(res.stderr) == [("live_db", "pghost:libpq-default", "performed")], res.stderr
     assert _calls(marker).count("drop") == 1, f"drop must run exactly once: {_calls(marker)}"
     lines = marker.read_text(encoding="utf-8").splitlines()
     assert all(line == "list_db=True" for line in lines if line.startswith("list_db=")), (
@@ -1144,7 +1075,7 @@ def test_modern_drop_of_an_absent_database_is_idempotent_and_never_calls_drop(tm
                            exist_returns=False, in_catalog=False)
     res = _run("drop", "gone_db", pythonpath_prepend=pkg)
     assert res.returncode == EXIT_OK, f"stderr={res.stderr!r}"
-    assert "-> already-absent" in res.stderr, res.stderr
+    assert [o for _db, _at, o in _drop_outcomes(res.stderr)] == ["already-absent"], res.stderr
     assert "drop" not in _calls(marker), f"drop() must not be called: {_calls(marker)}"
 
 
@@ -1156,7 +1087,7 @@ def test_modern_drop_proceeds_for_a_database_that_exists_but_refuses_connections
                            exist_returns=False, in_catalog=True)
     res = _run("drop", "locked_db", pythonpath_prepend=pkg)
     assert res.returncode == EXIT_OK, f"stderr={res.stderr!r}"
-    assert "-> performed" in res.stderr, res.stderr
+    assert [o for _db, _at, o in _drop_outcomes(res.stderr)] == ["performed"], res.stderr
     assert _calls(marker).count("drop") == 1
 
 
@@ -1174,19 +1105,8 @@ def test_modern_drop_on_a_cluster_that_refuses_us_is_not_reported_as_absent(
                            exist_returns=False, connect_error=message)
     res = _run("drop", "some_db", "--db-host", "h", "--db-user", "u", pythonpath_prepend=pkg)
     assert res.returncode == expected, f"stderr={res.stderr!r}"
-    assert "already-absent" not in res.stderr and "performed" not in res.stderr
+    assert _drop_outcomes(res.stderr) == [], res.stderr
     assert "drop" not in _calls(marker)
-
-
-@pytest.mark.parametrize("present", [True, False])
-def test_modern_exists_prints_what_exist_answers(tmp_path, present):
-    marker = tmp_path / "marker.txt"
-    pkg = _build_fake_odoo(tmp_path, layout="modern", marker_file=marker,
-                           exist_returns=present, in_catalog=present)
-    res = _run("exists", "some_db", pythonpath_prepend=pkg)
-    assert res.returncode == EXIT_OK, f"stderr={res.stderr!r}"
-    assert res.stdout.strip() == ("true" if present else "false")
-    assert _calls(marker) == ["exist"]
 
 
 @pytest.mark.parametrize("layout", ["legacy", "modern"])
@@ -1245,7 +1165,7 @@ def test_a_deprecation_warning_from_parse_config_never_reaches_stderr(tmp_path, 
     assert "DeprecationWarning" not in res.stderr and "strongly recommended" not in res.stderr, (
         res.stderr)
     if refused:
-        assert "DB_AUTH=denied" in res.stdout or "BLOCKED" in res.stderr, (res.stdout, res.stderr)
+        assert "DB_AUTH=denied" in res.stdout.splitlines(), (res.stdout, res.stderr)
 
 
 def test_modern_layout_works_as_a_namespace_package(tmp_path):
@@ -1256,7 +1176,7 @@ def test_modern_layout_works_as_a_namespace_package(tmp_path):
     (pkg / "odoo" / "__init__.py").unlink()
     res = _run("drop", "live_db", pythonpath_prepend=pkg)
     assert res.returncode == EXIT_OK, f"stderr={res.stderr!r}"
-    assert "-> performed" in res.stderr
+    assert [o for _db, _at, o in _drop_outcomes(res.stderr)] == ["performed"], res.stderr
     assert _calls(marker).count("drop") == 1
 
 
@@ -1267,7 +1187,7 @@ def test_legacy_layout_under_the_openerp_namespace_still_drops_and_answers(tmp_p
                            marker_file=marker, dirname="fake_openerp")
     dropped = _run("drop", "old_db", pythonpath_prepend=pkg)
     assert dropped.returncode == EXIT_OK, f"stderr={dropped.stderr!r}"
-    assert "-> performed" in dropped.stderr
+    assert [o for _db, _at, o in _drop_outcomes(dropped.stderr)] == ["performed"], dropped.stderr
     exists = _run("exists", "old_db", pythonpath_prepend=pkg)
     assert exists.returncode == EXIT_OK and exists.stdout.strip() == "true"
     assert _calls(marker) == ["exp_drop", "exp_db_exist"]
@@ -1310,7 +1230,7 @@ def test_a_checkout_with_no_recognisable_database_api_is_refused_not_guessed(
     assert res.returncode == EXIT_NO_VENV, f"[{case}] stderr={res.stderr!r}"
     assert "ODOO_SOURCE_FACT_UNKNOWN" in res.stderr, res.stderr
     assert res.stdout.strip() == "", "no answer may be printed for an unrecognised API"
-    assert "performed" not in res.stderr and "already-absent" not in res.stderr
+    assert _drop_outcomes(res.stderr) == [], res.stderr
 
 
 @pytest.mark.parametrize("verb", ["drop", "exists"])
@@ -1323,7 +1243,7 @@ def test_a_database_api_module_that_fails_to_import_names_the_failing_dependency
         encoding="utf-8")
     res = _run(verb, "some_db", pythonpath_prepend=pkg)
     assert res.returncode == EXIT_NO_VENV, f"stderr={res.stderr!r}"
-    assert "a_dependency_nobody_installed failed" in res.stderr, res.stderr
+    assert _says_module_failed(res.stderr, "a_dependency_nobody_installed"), res.stderr
     assert "odoo_root" not in res.stderr
 
 
@@ -1336,17 +1256,17 @@ def test_preflight_reports_the_real_reason_and_a_remedy_that_fits_it(tmp_path):
     missing = _run("preflight", "--db-host", "h", pythonpath_prepend=empty)
     assert missing.returncode == EXIT_NO_VENV
     assert "DB_AUTH=unknown" in missing.stdout
-    assert f"DB_AUTH_WHY=odoo not importable by {sys.executable} (odoo_root=undeclared)" in (
-        missing.stdout)
+    why = [ln for ln in missing.stdout.splitlines() if ln.startswith("DB_AUTH_WHY=")]
+    assert len(why) == 1 and _says_no_checkout(why[0]) and "odoo_root=undeclared" in why[0], why
     assert "/odoo-ai-agents:odoo-setup" in missing.stderr
-    assert "not importable by" in missing.stderr
+    assert _says_no_checkout(missing.stderr)
 
     pkg = _build_fake_odoo_with_sql_db(tmp_path, layout="modern")
     (pkg / "odoo" / "sql_db.py").write_text("import a_dependency_nobody_installed\n",
                                             encoding="utf-8")
     broken = _run("preflight", "--db-host", "h", pythonpath_prepend=pkg)
     assert broken.returncode == EXIT_NO_VENV
-    assert "a_dependency_nobody_installed failed" in broken.stdout
+    assert _says_module_failed(broken.stdout, "a_dependency_nobody_installed")
     assert "odoo_root" not in broken.stdout + broken.stderr, (
         f"a found package must not be blamed on odoo_root; got {broken.stdout + broken.stderr!r}")
     assert "odoo-setup" not in broken.stderr, "setup cannot repair a broken dependency"

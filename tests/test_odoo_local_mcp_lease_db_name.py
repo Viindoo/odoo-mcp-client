@@ -29,6 +29,8 @@ from test_odoo_local_mcp_lease import (  # noqa: E402,F401  (`world` is a fixtur
     RUN, SERIES, _acquire, _err, _ok, errors, world,
 )
 
+from test_allocator_chosen_db_name import _logged  # noqa: E402,F401
+
 NAME = "my_throwaway"
 WARNING_KEY = "database_will_be_created"
 
@@ -50,10 +52,6 @@ def stubbed(world, tmp_path):
 
     with stack:
         yield make
-
-
-def _logged(log):
-    return log.read_text(encoding="utf-8") if log.exists() else ""
 
 
 def _warnings(out):

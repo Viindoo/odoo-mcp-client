@@ -1,13 +1,20 @@
-"""`scripts/lib/storyboard_check.py` - the storyboard is validated, rendered and compiled from data."""
+"""`scripts/lib/storyboard_check.py` - the storyboard is validated, rendered and compiled from data.
+
+The tool's `main()` runs in-process; the first test below runs the file as the command line does.
+An error is identified by the storyboard path its `ERROR=<path>:` line names, never by its sentence.
+"""
 from __future__ import annotations
 
+import contextlib
 import copy
+import io
 import json
-import os
 import re
 import subprocess
 import sys
 from pathlib import Path
+
+from conftest import load_module, parse_kv
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOL = ROOT / "plugins" / "odoo-ai-agents" / "scripts" / "lib" / "storyboard_check.py"
@@ -39,13 +46,23 @@ STORYBOARD = {
 }
 
 
-def _tool(*args, env=None):
-    return subprocess.run([sys.executable, str(TOOL), *args], capture_output=True, text=True,
-                          timeout=60, env=env)
+STORYBOARD_CHECK = load_module("storyboard_check_under_test", TOOL)
 
 
-def _kv(stdout):
-    return dict(line.split("=", 1) for line in stdout.splitlines() if "=" in line)
+def _tool(*args):
+    """`storyboard_check.py <args>` in-process: its exit code and its stdout."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        try:
+            code = STORYBOARD_CHECK.main([str(a) for a in args])
+        except SystemExit as exc:
+            code = exc.code
+    return subprocess.CompletedProcess(args, code, out.getvalue())
+
+
+def _errors_at(errors, path):
+    """The `ERROR=` lines that name `path` as the faulty part of the storyboard."""
+    return [e for e in errors if e.startswith("ERROR=%s:" % path)]
 
 
 def _write(tmp_path, sb, name="sb.json"):
@@ -62,9 +79,10 @@ def _check(tmp_path, mutate):
 
 
 def test_valid_two_language_storyboard_passes_and_reports_text_only_scenes(tmp_path):
-    proc = _tool("check", "--storyboard", _write(tmp_path, STORYBOARD))
+    proc = subprocess.run([sys.executable, str(TOOL), "check", "--storyboard",
+                           _write(tmp_path, STORYBOARD)], capture_output=True, text=True, timeout=60)
     assert proc.returncode == 0, proc.stdout
-    kv = _kv(proc.stdout)
+    kv = parse_kv(proc.stdout)
     assert kv["OK"] == "1" and kv["SCENES"] == "2" and kv["LANGUAGES"] == "en_US,vi_VN"
     assert kv["ACTIONS"] == "3" and kv["TEXT_ONLY_SCENES"] == "intro" and kv["WARNINGS"] == "0"
 
@@ -72,26 +90,26 @@ def test_valid_two_language_storyboard_passes_and_reports_text_only_scenes(tmp_p
 def test_missing_narration_for_a_language_is_an_error_naming_the_path(tmp_path):
     proc, errors = _check(tmp_path, lambda sb: sb["scenes"][1]["narration"].pop("vi_VN"))
     assert proc.returncode == 1
-    assert any(e.startswith("ERROR=scenes[1].narration.vi_VN: missing") for e in errors)
-    assert _kv(proc.stdout)["ERRORS"] == str(len(errors))
+    assert _errors_at(errors, "scenes[1].narration.vi_VN"), errors
+    assert parse_kv(proc.stdout)["ERRORS"] == str(len(errors))
 
 
 def test_prompt_chosen_outside_prompts_is_an_error(tmp_path):
     proc, errors = _check(tmp_path, lambda sb: sb["scenes"][1].update(prompt_chosen={"en_US": "zzz"}))
     assert proc.returncode == 1
-    assert any("scenes[1].prompt_chosen.en_US" in e for e in errors)
+    assert _errors_at(errors, "scenes[1].prompt_chosen.en_US"), errors
 
 
 def test_a_shared_ai_key_is_an_error(tmp_path):
     proc, errors = _check(tmp_path, lambda sb: sb["ai"].update(key_scope="shared"))
     assert proc.returncode == 1
-    assert any("a shared key never drives a demo" in e for e in errors)
+    assert _errors_at(errors, "ai.key_scope"), errors
 
 
 def test_must_see_outside_the_target_is_an_error(tmp_path):
     proc, errors = _check(tmp_path, lambda sb: sb["scenes"][1].update(must_see=[[15, 25]]))
     assert proc.returncode == 1
-    assert any("scenes[1].must_see[0]" in e for e in errors)
+    assert _errors_at(errors, "scenes[1].must_see[0]"), errors
 
 
 def test_two_languages_without_language_switch_is_an_error(tmp_path):
@@ -100,7 +118,7 @@ def test_two_languages_without_language_switch_is_an_error(tmp_path):
 
     proc, errors = _check(tmp_path, drop)
     assert proc.returncode == 1
-    assert any(e.startswith("ERROR=language_switch:") for e in errors)
+    assert _errors_at(errors, "language_switch"), errors
 
 
 def test_voice_in_without_voice_input_for_every_language_is_an_error(tmp_path):
@@ -110,15 +128,15 @@ def test_voice_in_without_voice_input_for_every_language_is_an_error(tmp_path):
 
     proc, errors = _check(tmp_path, break_voice)
     assert proc.returncode == 1
-    assert any("voice_input.vi_VN" in e for e in errors)
+    assert any("voice_input.vi_VN" in e for e in errors), errors
 
 
-def test_render_lists_every_scene_and_narration_and_never_the_key_value(tmp_path):
-    env = dict(os.environ, DEMO_AI_KEY=FAKE_KEY)
+def test_render_lists_every_scene_and_narration_and_never_the_key_value(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEMO_AI_KEY", FAKE_KEY)
     out = tmp_path / "plan.md"
-    proc = _tool("render", "--storyboard", _write(tmp_path, STORYBOARD), "--out", str(out), env=env)
+    proc = _tool("render", "--storyboard", _write(tmp_path, STORYBOARD), "--out", str(out))
     assert proc.returncode == 0, proc.stdout
-    assert _kv(proc.stdout)["OUT"] == str(out)
+    assert parse_kv(proc.stdout)["OUT"] == str(out)
     text = out.read_text(encoding="utf-8")
     for needle in ("intro", "quote", "Welcome.", "Xin chao.", "Create a quote.", "Tao bao gia.",
                    "DEMO_AI_KEY", "2-10s"):
@@ -171,7 +189,7 @@ def test_scene_script_refuses_a_scene_with_no_action_object(tmp_path):
 def test_set_prompt_records_the_choice_and_refuses_an_unknown_prompt(tmp_path):
     path = _write(tmp_path, STORYBOARD)
     ok = _tool("set-prompt", "--storyboard", path, "--scene", "quote", "--lang", "vi_VN", "--prompt", "d")
-    assert ok.returncode == 0 and _kv(ok.stdout)["OK"] == "1"
+    assert ok.returncode == 0 and parse_kv(ok.stdout)["OK"] == "1"
     raw = Path(path).read_text(encoding="utf-8")
     assert json.loads(raw)["scenes"][1]["prompt_chosen"] == {"vi_VN": "d"}
     assert raw.endswith("}\n") and '\n  "title"' in raw
@@ -196,8 +214,7 @@ def test_demo_data_script_refuses_an_empty_demo_data_and_compiles_a_filled_one(t
 def test_set_language_is_not_an_action(tmp_path):
     proc, errors = _check(tmp_path, lambda sb: sb["scenes"][1]["click_path"].insert(1, {"do": "set_language"}))
     assert proc.returncode == 1
-    assert ("ERROR=scenes[1].click_path[1]: set_language is not an action - the recorder switches the "
-            "language before every take from language_switch") in errors
+    assert any("set_language" in e for e in _errors_at(errors, "scenes[1].click_path[1]")), errors
 
 
 def test_wait_for_timeout_s_must_be_a_positive_number(tmp_path):
@@ -208,7 +225,7 @@ def test_wait_for_timeout_s_must_be_a_positive_number(tmp_path):
     for bad in (0, -3, "5"):
         proc, errors = _check(tmp_path, wait(bad))
         assert proc.returncode == 1, bad
-        assert any(".timeout_s: must be a number > 0" in e for e in errors), (bad, errors)
+        assert _errors_at(errors, "scenes[1].click_path[3].timeout_s"), (bad, errors)
     proc, _ = _check(tmp_path, wait(2.5))
     assert proc.returncode == 0, proc.stdout
 
@@ -224,7 +241,7 @@ def test_empty_languages_is_a_silent_video_needing_no_narration(tmp_path):
     path = _write(tmp_path, _silent([]))
     proc = _tool("check", "--storyboard", path)
     assert proc.returncode == 0, proc.stdout
-    kv = _kv(proc.stdout)
+    kv = parse_kv(proc.stdout)
     assert kv["LANGUAGES"] == "" and kv["SILENT"] == "1"
     out = tmp_path / "s.json"
     ok = _tool("scene-script", "--storyboard", path, "--lang", "en_US", "--scene", "a",
@@ -235,20 +252,22 @@ def test_empty_languages_is_a_silent_video_needing_no_narration(tmp_path):
                  "--base-url", "http://x", "--out", str(out)).returncode == 1
     plan = tmp_path / "plan.md"
     assert _tool("render", "--storyboard", path, "--out", str(plan)).returncode == 0
-    assert "Silent video (no narration)" in plan.read_text(encoding="utf-8")
+    narration = re.findall(r"^(?:> |\*\*[a-z]{2}_[A-Z]{2}\*\*).*", plan.read_text(encoding="utf-8"), re.M)
+    assert narration == [], "a silent plan holds no narration block"
 
 
 def test_empty_languages_still_refuses_language_keyed_data(tmp_path):
     sb = _silent([])
     sb["scenes"][0]["prompts"] = {"en_US": ["a"]}
     proc = _tool("check", "--storyboard", _write(tmp_path, sb))
-    assert proc.returncode == 1 and "prompts.en_US: language not in `languages`" in proc.stdout
+    assert proc.returncode == 1
+    assert _errors_at(proc.stdout.splitlines(), "scenes[0].prompts.en_US"), proc.stdout
 
 
 def test_narration_is_still_required_once_a_language_is_listed(tmp_path):
     proc = _tool("check", "--storyboard", _write(tmp_path, _silent(["en_US"])))
     assert proc.returncode == 1
-    assert "ERROR=scenes[0].narration: missing" in proc.stdout
+    assert _errors_at(proc.stdout.splitlines(), "scenes[0].narration"), proc.stdout
 
 
 def _labelled(sb):
@@ -279,7 +298,7 @@ def test_language_label_without_a_label_or_for_an_unlisted_language_is_an_error(
 
     proc, errors = _check(tmp_path, drop)
     assert proc.returncode == 1
-    assert "ERROR=language_labels.vi_VN: needed by language_switch" in errors
+    assert _errors_at(errors, "language_labels.vi_VN"), errors
 
     def extra(sb):
         _labelled(sb)
@@ -287,7 +306,7 @@ def test_language_label_without_a_label_or_for_an_unlisted_language_is_an_error(
 
     proc, errors = _check(tmp_path, extra)
     assert proc.returncode == 1
-    assert any(e.startswith("ERROR=language_labels.fr_FR:") for e in errors)
+    assert _errors_at(errors, "language_labels.fr_FR"), errors
     proc, _ = _check(tmp_path, _labelled)
     assert proc.returncode == 0, proc.stdout
 
@@ -317,7 +336,14 @@ def test_a_text_map_missing_a_listed_language_is_an_error(tmp_path):
 
     proc, errors = _check(tmp_path, broken)
     assert proc.returncode == 1
-    assert "ERROR=scenes[1].click_path[2].text.vi_VN: missing" in errors
+    assert _errors_at(errors, "scenes[1].click_path[2].text.vi_VN"), errors
+
+
+def _wait_indicators(plan):
+    """The value of the plan's one `Wait indicators:` line."""
+    values = re.findall(r"^Wait indicators: (.+)$", plan, re.M)
+    assert len(values) == 1, plan
+    return values[0]
 
 
 def test_render_shows_the_language_switch_labels_and_wait_indicators(tmp_path):
@@ -328,12 +354,13 @@ def test_render_shows_the_language_switch_labels_and_wait_indicators(tmp_path):
     text = out.read_text(encoding="utf-8")
     assert "## Language switch" in text and "vi_VN: Vietnamese / Tieng Viet" in text
     assert 'select #lang "{lang_label}"' in text
-    assert "Wait indicators: .o_loading" in text
+    assert ".o_loading" in _wait_indicators(text)
     del sb["wait_selectors"]
     del sb["language_switch"]
     assert _tool("render", "--storyboard", _write(tmp_path, sb), "--out", str(out)).returncode == 0
     text = out.read_text(encoding="utf-8")
-    assert "Wait indicators: the web client's own" in text and "Language switch: none" in text
+    assert ".o_loading" not in _wait_indicators(text)
+    assert "## Language switch" not in text and "Language switch: none" in text
 
 
 # --------------------------------------------------------------------------- wait_squeeze_s
@@ -349,7 +376,7 @@ def test_wait_squeeze_s_must_be_a_number_of_seconds_not_below_zero(tmp_path):
     for bad in (-1, "2", None):
         proc, errors = _check(tmp_path, lambda sb, v=bad: sb.__setitem__("wait_squeeze_s", v))
         assert proc.returncode == 1, bad
-        assert any(e.startswith("ERROR=wait_squeeze_s") for e in errors), (bad, errors)
+        assert _errors_at(errors, "wait_squeeze_s"), (bad, errors)
     for good in (0, 0.5, 3):
         proc, _ = _check(tmp_path, lambda sb, v=good: sb.__setitem__("wait_squeeze_s", v))
         assert proc.returncode == 0, good
@@ -372,7 +399,7 @@ def test_an_absent_wait_squeeze_s_is_one_second_in_the_scene_script(tmp_path):
 def _warnings(tmp_path, mutate):
     proc, _ = _check(tmp_path, mutate)
     lines = proc.stdout.splitlines()
-    return proc, [ln for ln in lines if ln.startswith("WARNING=")], _kv(proc.stdout)
+    return proc, [ln for ln in lines if ln.startswith("WARNING=")], parse_kv(proc.stdout)
 
 
 def test_a_scene_whose_first_action_is_not_a_goto_is_a_warning_that_keeps_the_exit_code(tmp_path):
@@ -453,7 +480,7 @@ def test_a_viewport_or_device_scale_factor_that_cannot_be_a_video_size_is_an_err
     for key, value, path in bad:
         proc, errors = _check(tmp_path, lambda sb, k=key, v=value: sb.__setitem__(k, v))
         assert proc.returncode == 1, (key, value)
-        assert any(e.startswith("ERROR=%s:" % path) for e in errors), (key, value, errors)
+        assert _errors_at(errors, path), (key, value, errors)
     for viewport, scale in (([1280, 720], 1), ([768, 1024], 2), ([800, 600], 1.5), ([640, 360], 3)):
         proc, _ = _check(tmp_path, lambda sb, v=viewport, f=scale: sb.update(viewport=v, device_scale_factor=f))
         assert proc.returncode == 0, (viewport, scale, proc.stdout)
@@ -463,7 +490,7 @@ def test_speed_post_must_be_a_boolean_and_is_shown_by_render_only_when_true(tmp_
     for bad in ("true", 1, None, [True]):
         proc, errors = _check(tmp_path, lambda sb, v=bad: sb.__setitem__("speed_post", v))
         assert proc.returncode == 1, bad
-        assert any(e.startswith("ERROR=speed_post:") for e in errors), (bad, errors)
+        assert _errors_at(errors, "speed_post"), (bad, errors)
     for good in (True, False):
         proc, _ = _check(tmp_path, lambda sb, v=good: sb.__setitem__("speed_post", v))
         assert proc.returncode == 0, good

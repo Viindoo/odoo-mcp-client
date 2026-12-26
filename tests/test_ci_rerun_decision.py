@@ -14,6 +14,9 @@ The three cases under `tests/fixtures/ci_runs/` are GitHub API objects of real r
 fields the rule reads: `timeout` (a master push run, one job stopped at its time limit),
 `unassigned` (a pull request run, two jobs no runner picked up) and `cancelled` (a pull request run
 a person cancelled while four jobs were queued)."""
+import contextlib
+import importlib.util
+import io
 import json
 import os
 import re
@@ -35,6 +38,9 @@ GATE, MACOS = (yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text(
                for name in ("validate.yml", "tests-macos.yml"))
 FIXTURES = ROOT / "tests" / "fixtures" / "ci_runs"
 RERUN, LEAVE, UNREADABLE = 0, 1, 2
+_SPEC = importlib.util.spec_from_file_location("ci_rerun_decision", SCRIPT)
+DECISION = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(DECISION)
 
 STEP = {"name": "Set up job", "status": "completed", "conclusion": "success", "number": 1}
 TIME_LIMIT = "The job has exceeded the maximum execution time of 15m0s"
@@ -87,14 +93,22 @@ def _never_started_note(job):
 
 
 def _decide(jobs, run="failure", notes=None, tmp_path=None, attempt=1):
-    """Runs the script on jobs and annotation records the way the workflow runs it."""
-    args = [sys.executable, str(SCRIPT), "--run-conclusion", run, "--attempt", str(attempt)]
+    """The script's command line on jobs and annotation records: its arguments, stdin, exit code and
+    output (the workflow-step tests below run it as a process)."""
+    args = ["--run-conclusion", run, "--attempt", str(attempt)]
     if notes is not None:
         path = tmp_path / "annotations.jsonl"
         path.write_text("".join(json.dumps(n) + "\n" for n in notes), encoding="utf-8")
         args += ["--annotations", str(path)]
     text = jobs if isinstance(jobs, str) else "\n".join(json.dumps(job) for job in jobs)
-    return subprocess.run(args, input=text, capture_output=True, text=True)
+    out, err, stdin = io.StringIO(), io.StringIO(), sys.stdin
+    sys.stdin = io.StringIO(text)
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = DECISION.main(args)
+    finally:
+        sys.stdin = stdin
+    return SimpleNamespace(returncode=code, stdout=out.getvalue(), stderr=err.getvalue())
 
 
 def _decide_case(name, tmp_path):
@@ -128,12 +142,16 @@ def test_a_run_a_person_cancelled_while_jobs_were_queued_is_left_alone_though_th
 
 # --- the rules, one at a time ------------------------------------------------------------------------
 
-def test_a_run_whose_only_red_jobs_never_got_a_runner_is_started_again_with_no_annotation_at_all():
-    proc = _decide([_job("plugin schema + skill format", "success"),
-                    _job("e2e install", "skipped", runner=False, steps=0),
-                    _never_started("tests (macos, serial + install check)"),
-                    _never_started("tests (macos, parallel 2/2 + browser deps)")])
-    assert proc.returncode == RERUN, proc.stdout + proc.stderr
+def test_a_run_whose_only_red_jobs_never_got_a_runner_is_started_again_with_no_annotation_at_all(tmp_path):
+    made_up = [_job("plugin schema + skill format", "success"),
+               _job("e2e install", "skipped", runner=False, steps=0),
+               _never_started("tests (macos, serial + install check)"),
+               _never_started("tests (macos, parallel 2/2 + browser deps)")]
+    _, real, _ = _case("unassigned")
+    for jobs in (made_up, real):
+        for notes in (None, []):
+            proc = _decide(jobs, "failure", notes, tmp_path)
+            assert proc.returncode == RERUN, (notes, proc.stdout + proc.stderr)
 
 
 def test_a_job_that_ran_and_failed_keeps_the_run_from_being_started_again():
@@ -205,11 +223,6 @@ def test_a_cancelled_run_with_only_jobs_no_runner_picked_up_is_left_alone_with_o
     assert _decide(jobs, "cancelled", [_never_started_note(jobs[1])], tmp_path).returncode == LEAVE, \
         "GitHub's own word that no runner took the job is not enough without a job that timed out"
     assert _decide(jobs, "failure").returncode == RERUN, "the same jobs in a run that ended red"
-
-
-def test_a_job_cancelled_while_it_ran_is_not_one_no_runner_picked_up():
-    proc = _decide([_job("tests (macos, serial + install check)", "cancelled", runner=True, steps=3)])
-    assert proc.returncode == LEAVE, proc.stdout + proc.stderr
 
 
 def test_a_run_with_no_red_job_is_left_alone():
@@ -330,12 +343,6 @@ def test_one_queued_job_without_githubs_word_that_no_runner_took_it_keeps_a_canc
         assert _decide([slow, taken, other], "cancelled", notes, tmp_path).returncode == LEAVE, message
 
 
-def test_in_a_run_that_ended_red_the_shape_of_a_job_no_runner_picked_up_is_enough_as_before(tmp_path):
-    _, jobs, _ = _case("unassigned")
-    assert _decide(jobs, "failure", None, tmp_path).returncode == RERUN
-    assert _decide(jobs, "failure", [], tmp_path).returncode == RERUN
-
-
 # --- the two wordings of the time-limit annotation -----------------------------------------------------
 
 @pytest.mark.parametrize("message", [TIME_LIMIT, TIME_LIMIT_ON_RUNNER])
@@ -370,9 +377,10 @@ def _when(condition, run=None, steps=None, cancelled=False, workflow=GATE):
 
 def test_the_workflow_looks_at_every_watched_run_that_did_not_succeed_and_nothing_else():
     job = _workflow()["jobs"]["rerun"]
-    for conclusion in ("failure", "cancelled", "timed_out", "startup_failure"):
-        assert _when(job["if"], {"conclusion": conclusion}), conclusion
-    assert not _when(job["if"], {"conclusion": "success"})
+    for workflow in (GATE, MACOS):
+        for conclusion in ("failure", "cancelled", "timed_out", "startup_failure"):
+            assert _when(job["if"], {"conclusion": conclusion}, workflow=workflow), (workflow, conclusion)
+        assert not _when(job["if"], {"conclusion": "success"}, workflow=workflow), workflow
 
 
 def test_the_workflow_runs_after_validate_and_the_macos_suite_and_never_checks_out_the_run_it_looks_at():
@@ -396,15 +404,8 @@ def test_the_workflow_asks_for_the_least_permission_that_lets_it_read_annotation
 def test_the_jobs_are_started_again_four_times_and_never_after_the_fifth_attempt(attempt, started):
     again = _steps()["again"]
     decided = {"decide": {"outputs": {"rerun": "true"}}}
-    assert _when(again["if"], {"run_attempt": attempt}, decided) is started
-
-
-@pytest.mark.parametrize("attempt,started", [(1, True), (4, True), (5, False)])
-def test_a_macos_suite_run_is_started_again_within_the_same_limit_as_validate(attempt, started):
-    decided = {"decide": {"outputs": {"rerun": "true"}}}
-    for conclusion in ("failure", "cancelled"):
-        assert _when(_workflow()["jobs"]["rerun"]["if"], {"conclusion": conclusion}, workflow=MACOS)
-    assert _when(_steps()["again"]["if"], {"run_attempt": attempt}, decided, workflow=MACOS) is started
+    for workflow in (GATE, MACOS):
+        assert _when(again["if"], {"run_attempt": attempt}, decided, workflow=workflow) is started, workflow
 
 
 def test_the_jobs_are_not_started_again_when_the_rule_says_no():
@@ -446,18 +447,10 @@ def test_a_workflow_cancelled_from_outside_does_not_report_an_unpublished_commit
     assert not _ends_red("push", "master", "skipped", cancelled=True)
 
 
-def test_the_decide_step_tells_the_rule_the_attempt_and_how_the_run_ended():
-    run = _steps()["decide"]["run"]
-    assert '--run-conclusion "$CONCLUSION"' in run and '--attempt "$ATTEMPT"' in run
-    assert "--annotations annotations.jsonl" in run
-
-
-def test_the_message_of_the_red_run_names_the_commit_says_it_is_not_published_and_gives_the_reason():
+def test_the_red_run_is_given_the_commit_of_the_watched_run_and_the_verdict_of_the_decide_step():
     step = _steps()["Fail, naming the master commit that is not published"]
     assert step["env"]["SHA"] == "${{ github.event.workflow_run.head_sha }}"
     assert step["env"]["RERUN"] == "${{ steps.decide.outputs.rerun }}"
-    for needle in ("$SHA", "NOT published", "$reason", "$CONCLUSION", "$ATTEMPT", "exit 1"):
-        assert needle in step["run"], needle
 
 
 # --- the workflow's own shell, run against the real runs -------------------------------------------------

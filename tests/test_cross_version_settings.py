@@ -89,8 +89,9 @@ class World:
     """One machine: a Claude config dir holding a plugin cache with every version installed, the
     user's settings and CLAUDE.md, a state root and an instance catalog with one git repository."""
 
-    def __init__(self, base):
+    def __init__(self, base, release_tree):
         self.base = base
+        self.release_tree = release_tree
         self.cfg = base / "claude"
         self.cache = self.cfg / "plugins" / "cache" / "viindoo-plugins" / "odoo-ai-agents"
         self.cache.mkdir(parents=True)
@@ -112,7 +113,7 @@ class World:
     def install(self, version):
         dest = self.cache / version
         if version in RELEASES:
-            _extract_release(version, dest)
+            shutil.copytree(self.release_tree(version), dest)
         else:
             _install_working_tree(version, dest)
         (dest / "ODOO-AI-ETHOS.md").write_text(f"# ETHOS of {version}\n", encoding="utf-8")
@@ -154,11 +155,26 @@ class World:
                 self.claude_md.read_text(encoding="utf-8") if self.claude_md.exists() else None)
 
 
+@pytest.fixture(scope="module")
+def release_tree(tmp_path_factory):
+    """`release_tree(version)`: a shipped release's plugin directory, read from git once. Each
+    machine installs its own copy."""
+    trees = {}
+
+    def get(version):
+        if version not in trees:
+            dest = tmp_path_factory.mktemp("releases") / version
+            _extract_release(version, dest)
+            trees[version] = dest
+        return trees[version]
+    return get
+
+
 @pytest.fixture()
-def machine(tmp_path_factory):
+def machine(tmp_path_factory, release_tree):
     """A factory: `machine(*versions)` is a machine with those plugin versions installed."""
     def build(*names):
-        w = World(tmp_path_factory.mktemp("world"))
+        w = World(tmp_path_factory.mktemp("world"), release_tree)
         w.settings.write_text("{}", encoding="utf-8")
         for version in names:
             w.install(version)
@@ -231,52 +247,36 @@ def _backups(w):
     return sorted(w.cfg.glob("settings.json.bak.*"))
 
 
-@pytest.mark.parametrize("release", ["8.12.2", "8.13.0"])
-def test_a_shipped_release_writes_its_bash_rules_again_and_the_next_start_of_this_version_removes_them(
-        machine, release):
-    """The shipped release writes the Bash rules for resolve_project_dir.sh of its own directory
-    (8.13.0: of every installed version directory, this one's included); the next start of this
-    version removes them all in one write, whose backup holds the file as the release left it."""
+@pytest.mark.parametrize("releases", [("8.12.2",), ("8.13.0",), ("8.12.2", "8.13.0")],
+                         ids=["8.12.2", "8.13.0", "8.12.2-then-8.13.0"])
+def test_after_shipped_releases_the_next_start_of_this_version_removes_their_bash_rules_and_keeps_the_rest(
+        machine, releases):
+    """A shipped release writes the Bash rules for resolve_project_dir.sh of its own directory
+    (8.13.0: of every installed version directory, this one's included) and leaves the rules this
+    version wrote and the user's in place. The next start of this version removes the Bash rules in
+    one write, whose backup holds the file as the releases left it; the file is then converged: a
+    further start changes nothing and the setup step finds nothing to do."""
     world = machine(THIS, "8.12.2", "8.13.0")
+    users = ["Bash(sudo *)", "mcp__other__tool"]
+    world.settings.write_text(json.dumps({"permissions": {"allow": users}, "model": "x"}), encoding="utf-8")
     world.start(THIS, "ensure-state-root-permissions.sh")
     assert _bash_entries(world) == [], "this version writes no Bash rule"
-    world.start(release, "ensure-state-root-permissions.sh")
-    written = _bash_entries(world)
-    assert written, "premise: the shipped release writes its Bash rules"
-    assert any(str(world.root(release)) in a for a in written)
-    left_by_the_release, backups = world.settings.read_bytes(), _backups(world)
+    mine = [a for a in world.allow() if a not in users]
+    assert any(a.startswith("Read(//") for a in mine) and any(a.startswith("mcp__") for a in mine)
+    for release in releases:
+        world.start(release, "ensure-state-root-permissions.sh")
+        assert any(str(world.root(release)) in a for a in _bash_entries(world)), \
+            "premise: the shipped release writes its Bash rules"
+        assert set(mine + users) <= set(world.allow()), f"{release} dropped a rule that is not its own"
+    left_by_the_releases, backups = world.settings.read_bytes(), _backups(world)
     world.start(THIS, "ensure-state-root-permissions.sh")
     assert _bash_entries(world) == []
     made = [b for b in _backups(world) if b not in backups]
-    assert len(made) == 1 and made[0].read_bytes() == left_by_the_release, "one write, one backup"
+    assert len(made) == 1 and made[0].read_bytes() == left_by_the_releases, "one write, one backup"
+    assert set(mine + users) <= set(world.allow()) and world.data()["model"] == "x"
     settled = world.snapshot()
     world.start(THIS, "ensure-state-root-permissions.sh")
     assert world.snapshot() == settled
-
-
-def test_the_rules_this_version_wrote_survive_both_shipped_releases_and_nothing_else_is_touched(machine):
-    world = machine(THIS, "8.12.2", "8.13.0")
-    world.settings.write_text(json.dumps({"permissions": {"allow": ["Bash(sudo *)", "mcp__other__tool"]},
-                                          "model": "x"}), encoding="utf-8")
-    world.start(THIS, "ensure-state-root-permissions.sh")
-    mine = [a for a in world.allow() if a not in ("Bash(sudo *)", "mcp__other__tool")]
-    assert any(a.startswith("Read(//") for a in mine) and any(a.startswith("mcp__") for a in mine)
-    world.start("8.12.2", "ensure-state-root-permissions.sh")
-    world.start("8.13.0", "ensure-state-root-permissions.sh")
-    allow = world.allow()
-    assert set(mine) <= set(allow)
-    assert "Bash(sudo *)" in allow and "mcp__other__tool" in allow
-    assert world.data()["model"] == "x"
-
-
-def test_this_versions_start_after_a_shipped_release_leaves_the_file_converged(machine):
-    world = machine(THIS, "8.12.2", "8.13.0")
-    world.start(THIS, "ensure-state-root-permissions.sh")
-    world.start("8.13.0", "ensure-state-root-permissions.sh")
-    world.start(THIS, "ensure-state-root-permissions.sh")
-    again = world.snapshot()
-    world.start(THIS, "ensure-state-root-permissions.sh")
-    assert world.snapshot() == again
     check = world.run(THIS, "scripts/setup-steps/32-permissions-state-root.sh", "check")
     assert check.returncode == 0, check.stderr
 
@@ -312,19 +312,39 @@ def _versioned(w, version):
     return _plugin_entries(w, f"odoo-ai-agents@{version}: ")
 
 
+def _assert_users_own_entries_survive(w):
+    data = w.data()
+    assert "my own allow" in data["autoMode"]["allow"]
+    assert "my own environment" in data["autoMode"]["environment"]
+    assert "Bash(rm -rf *)" in data["permissions"]["ask"]
+    assert all(data["autoMode"][g][0] == "$defaults" for g in AUTO_GROUPS)
+
+
 @pytest.mark.parametrize("release", ["8.12.2", "8.13.0"])
-def test_entries_of_a_shipped_release_are_an_older_wording_only_the_setup_step_replaces(machine, release):
+def test_entries_of_a_shipped_release_and_of_this_version_are_kept_apart_and_the_users_own_survive(
+        machine, release):
     """An approval given on a shipped release records no rules revision: this version's start
-    writes nothing and advises the setup step; the owner's approval through this version's step
+    writes nothing and advises the setup step, and the owner's approval through this version's step
     migrates the plain tag to its own, after which the shipped release finds no entry it
-    recognises, so it neither prunes nor rewrites."""
+    recognises, so it neither prunes nor rewrites. When the owner then runs the setup step again
+    inside a session of the shipped release, its plain-tag entries return beside this version's,
+    which stay exactly as written; this version's next start removes the plain-tag ones. The
+    user's own entries and asks survive all of it."""
     world = machine(THIS, "8.12.2", "8.13.0")
+    world.start(THIS, "ensure-auto-mode.sh")  # no approval yet: nothing is written
+    assert not world.data().get("autoMode")
+    world.settings.write_text(json.dumps({
+        "autoMode": {"allow": ["$defaults", "my own allow"], "environment": ["my own environment"]},
+        "permissions": {"ask": ["Bash(rm -rf *)"]}}), encoding="utf-8")
+
     _approve_with(world, release)
     assert any(_plugin_entries(world, LEGACY_TAG).values()), "the shipped release writes the plain tag"
     written = world.snapshot()
     out = world.start(THIS, "ensure-auto-mode.sh")
     assert world.snapshot() == written, "this version's start never rewrites an older wording by itself"
     assert "/odoo-ai-agents:odoo-setup auto-mode" in out.stderr
+    _assert_users_own_entries_survive(world)
+
     _approve_with(world, THIS)
     assert not any(_plugin_entries(world, LEGACY_TAG).values()), "the earlier tag is migrated away"
     mine = _versioned(world, THIS)
@@ -333,17 +353,6 @@ def test_entries_of_a_shipped_release_are_an_older_wording_only_the_setup_step_r
     world.start(release, "ensure-auto-mode.sh")
     assert world.snapshot() == written, "the shipped hook finds no approval marker and writes nothing"
 
-
-@pytest.mark.parametrize("release", ["8.12.2", "8.13.0"])
-def test_a_shipped_release_that_rewrites_its_own_entries_leaves_this_versions_entries_alone(machine, release):
-    """The owner runs the setup step again inside a session of a shipped release: its plain-tag
-    entries return beside this version's, which stay exactly as written; this version's next start
-    removes the plain-tag ones."""
-    world = machine(THIS, "8.12.2", "8.13.0")
-    world.start(THIS, "ensure-auto-mode.sh")  # no approval yet: nothing is written
-    assert not world.data().get("autoMode")
-    _approve_with(world, THIS)
-    mine = _versioned(world, THIS)
     _approve_with(world, release)
     assert _versioned(world, THIS) == mine, "this version's entries must survive the shipped step"
     assert any(_plugin_entries(world, LEGACY_TAG).values())
@@ -352,21 +361,7 @@ def test_a_shipped_release_that_rewrites_its_own_entries_leaves_this_versions_en
     world.start(THIS, "ensure-auto-mode.sh")
     assert not any(_plugin_entries(world, LEGACY_TAG).values())
     assert _versioned(world, THIS) == mine
-
-
-def test_users_own_auto_mode_entries_and_asks_survive_migration_and_the_shipped_release(machine):
-    world = machine(THIS, "8.13.0")
-    world.settings.write_text(json.dumps({
-        "autoMode": {"allow": ["$defaults", "my own allow"], "environment": ["my own environment"]},
-        "permissions": {"ask": ["Bash(rm -rf *)"]}}), encoding="utf-8")
-    _approve_with(world, "8.13.0")
-    world.start(THIS, "ensure-auto-mode.sh")
-    world.start("8.13.0", "ensure-auto-mode.sh")
-    data = world.data()
-    assert "my own allow" in data["autoMode"]["allow"]
-    assert "my own environment" in data["autoMode"]["environment"]
-    assert "Bash(rm -rf *)" in data["permissions"]["ask"]
-    assert all(data["autoMode"][g][0] == "$defaults" for g in ("allow", "soft_deny", "environment"))
+    _assert_users_own_entries_survive(world)
 
 
 def test_an_older_version_from_this_one_on_never_replaces_entries_a_newer_version_wrote(machine):

@@ -693,7 +693,11 @@ def _teardown(event: str, transcript: Path, env: dict, timeout: float = 120):
 
 def test_the_browser_advisory_is_said_once_per_finding(tmp_path):
     """A page the main agent keeps open across turns is reported once, not at every turn end; a
-    new finding (another page opened) is said."""
+    new finding (another page opened) is said.
+
+    The main session often leaves a page open on purpose for the user: the finding is a line on
+    the user's display (systemMessage), never handed to the model as a reason for another turn and
+    never a block."""
     env = _env(tmp_path)
     page = _tool_use("t1", "mcp__chrome-devtools__new_page", {"url": "http://x/odoo"})
     t = _write(tmp_path / "t.jsonl", [_user("look"), page, _tool_result("t1", "ok")])
@@ -711,16 +715,6 @@ def test_the_browser_advisory_is_said_once_per_finding(tmp_path):
     assert "2 new_page" in _user_text(out), out
 
 
-def test_the_main_sessions_browser_advisory_is_for_the_user_only(tmp_path):
-    """The main session often leaves a page open on purpose for the user: the finding is a line on
-    the user's display (systemMessage), never handed to the model as a reason for another turn and
-    never a block."""
-    env = _env(tmp_path)
-    page = _tool_use("t1", "mcp__chrome-devtools__new_page", {"url": "http://x/odoo"})
-    t = _write(tmp_path / "t.jsonl", [_user("look"), page, _tool_result("t1", "ok")])
-    assert "new_page" in _user_text(_teardown("Stop", t, env)[0])
-
-
 def test_a_subagents_browser_advisory_reaches_it_with_what_its_caller_receives(tmp_path):
     """Only the subagent that drove a page can still close it before its dispatch ends, so the
     finding rides the channel it reads, and says that its caller receives the message its extra
@@ -729,7 +723,9 @@ def test_a_subagents_browser_advisory_reaches_it_with_what_its_caller_receives(t
     page = _tool_use("t1", "mcp__chrome-devtools__new_page", {"url": "http://x/odoo"})
     t = _write(tmp_path / "t.jsonl", [_user("look"), page, _tool_result("t1", "ok")])
     msg = _model_text(_teardown("SubagentStop", t, env)[0], "SubagentStop")
-    assert "new_page" in msg and "repeating your complete report" in msg, msg
+    # The note for a subagent that handed nothing back names no SubagentHandback: what its
+    # caller receives is the turn's final message.
+    assert "new_page" in msg and "continuation" in msg and "SubagentHandback" not in msg, msg
 
 
 def _long_session(path: Path, calls: int) -> Path:

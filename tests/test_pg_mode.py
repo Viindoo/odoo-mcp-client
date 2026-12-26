@@ -16,14 +16,14 @@ and deliberately no libpq client - the code under test must be exercisable on th
 very host class whose missing client caused the original defect.
 """
 
-import importlib.util
 import os
 import subprocess
-import sys
 import time
 from pathlib import Path
 
 import pytest
+
+from conftest import load_module, parse_kv_stripped, process_running
 
 ROOT = Path(__file__).resolve().parent.parent
 LIB = ROOT / "plugins" / "odoo-ai-agents" / "scripts" / "lib"
@@ -32,11 +32,7 @@ ALLOC = LIB / "allocator.py"
 
 
 def _import_allocator():
-    spec = importlib.util.spec_from_file_location("allocator_under_test", ALLOC)
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["allocator_under_test"] = mod
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("allocator_under_test", ALLOC, register=True)
 
 
 def _stub(bindir: Path, name: str, body: str) -> Path:
@@ -92,15 +88,6 @@ def _detect(bindir: Path, db_port="", env_extra=None):
     return _sh(bindir, 'pg_detect_mode "$1"', db_port, env_extra=env_extra)
 
 
-def _parse_kv(stdout: str) -> dict:
-    out = {}
-    for line in stdout.splitlines():
-        if "=" in line:
-            k, _, v = line.partition("=")
-            out[k.strip()] = v.strip()
-    return out
-
-
 # --------------------------------------------------------------------------- #
 # Detection
 # --------------------------------------------------------------------------- #
@@ -111,7 +98,7 @@ def test_detector_records_tcp_only_when_no_client_surface(tmp_path):
     bindir.mkdir()
     p = _detect(bindir)
     assert p.returncode == 0, p.stderr
-    assert _parse_kv(p.stdout) == {"db_run_mode": "tcp-only"}
+    assert parse_kv_stripped(p.stdout) == {"db_run_mode": "tcp-only"}
 
 
 def test_detector_prefers_native_when_both_surfaces_present(tmp_path):
@@ -123,7 +110,7 @@ def test_detector_prefers_native_when_both_surfaces_present(tmp_path):
         _stub(bindir, name, "exit 0\n")
     p = _detect(bindir, 5544)
     assert p.returncode == 0, p.stderr
-    kv = _parse_kv(p.stdout)
+    kv = parse_kv_stripped(p.stdout)
     assert kv == {"db_run_mode": "native"}
     assert "db_container" not in kv, "a native surface must not record a container handle"
 
@@ -136,7 +123,7 @@ def test_detector_needs_every_native_binary_before_claiming_native(tmp_path):
     _stub(bindir, "psql", "exit 0\n")
     p = _detect(bindir)
     assert p.returncode == 0, p.stderr
-    assert _parse_kv(p.stdout)["db_run_mode"] == "tcp-only"
+    assert parse_kv_stripped(p.stdout)["db_run_mode"] == "tcp-only"
 
 
 def test_detector_records_docker_with_the_single_publishing_container(tmp_path):
@@ -146,7 +133,7 @@ def test_detector_records_docker_with_the_single_publishing_container(tmp_path):
     _stub(bindir, "docker", 'echo "pg-for-my-series"\nexit 0\n')
     p = _detect(bindir, 5544)
     assert p.returncode == 0, p.stderr
-    assert _parse_kv(p.stdout) == {
+    assert parse_kv_stripped(p.stdout) == {
         "db_run_mode": "docker", "db_container": "pg-for-my-series"}
 
 
@@ -185,7 +172,7 @@ def test_detector_records_tcp_only_when_no_container_publishes_the_port(tmp_path
     _stub(bindir, "docker", "exit 0\n")  # no output = no match
     p = _detect(bindir, 5544)
     assert p.returncode == 0, p.stderr
-    assert _parse_kv(p.stdout) == {"db_run_mode": "tcp-only"}
+    assert parse_kv_stripped(p.stdout) == {"db_run_mode": "tcp-only"}
 
 
 def test_detector_refuses_when_docker_itself_could_not_be_asked(tmp_path):
@@ -708,15 +695,6 @@ _GRANDCHILD_STUB = (
 )
 
 
-def _running(pid):
-    """Alive and not a zombie (a killed process nobody has reaped yet is not running)."""
-    try:
-        state = Path("/proc/%d/stat" % pid).read_text().rsplit(")", 1)[1].split()[0]
-    except (OSError, IndexError):
-        return False
-    return state != "Z"
-
-
 @pytest.mark.parametrize("with_timeout", [True, False])
 def test_bounded_run_bounds_a_callee_whose_grandchild_outlives_it(tmp_path, with_timeout):
     """Three properties at once, because they are one failure: the bound holds in
@@ -750,9 +728,9 @@ def test_bounded_run_bounds_a_callee_whose_grandchild_outlives_it(tmp_path, with
     # would be a live psql against the cluster the caller was told nothing about.
     grandchild = int(pidfile.read_text())
     deadline = time.monotonic() + 2.0
-    while _running(grandchild) and time.monotonic() < deadline:
+    while process_running(grandchild) and time.monotonic() < deadline:
         time.sleep(0.05)
-    assert not _running(grandchild), (
+    assert not process_running(grandchild), (
         "a descendant of the timed-out callee is still running after the bound - it "
         "holds the caller's pipe")
 

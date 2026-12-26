@@ -216,6 +216,7 @@ class Sandbox:
         self.reap()
         self.marker.unlink(missing_ok=True)
         self.launch_log.unlink(missing_ok=True)
+        (self.tmp / "curl.probed").unlink(missing_ok=True)
 
     def _collect_pids(self, res: subprocess.CompletedProcess) -> None:
         for m in re.finditer(r"pid:? (\d+)", res.stdout + res.stderr):
@@ -239,9 +240,25 @@ class Sandbox:
         return sorted(str(p.relative_to(self.ambient_tmp)) for p in self.ambient_tmp.rglob("*"))
 
 
+def quick_sandbox(tmp_path: Path) -> Sandbox:
+    """A Sandbox whose runs wait on nothing a test asserts: every probe after a run's first gives
+    the launched stand-in server a moment to answer, so the readiness poll never sleeps through an
+    interval because the stand-in had not started yet."""
+    sb = Sandbox(tmp_path)
+    probed = sb.tmp / "curl.probed"
+    _write_stub(sb.bindir / "curl", textwrap.dedent(f"""\
+        if [[ -e "{probed}" ]]; then
+            for _ in {{1..40}}; do [[ -e "{sb.marker}" ]] && break; sleep 0.05; done
+        fi
+        : > "{probed}"
+        if [[ -e "{sb.marker}" ]]; then echo "200"; else echo "000"; fi
+    """))
+    return sb
+
+
 @pytest.fixture
 def sandbox(tmp_path):
-    sb = Sandbox(tmp_path)
+    sb = quick_sandbox(tmp_path)
     try:
         yield sb
     finally:
@@ -311,7 +328,7 @@ def respins(tmp_path_factory):
     again (now with a gevent port), then the same db on a second port - with what the
     filesystem held after each. The three GT1 tests below read these snapshots instead of
     each paying for its own spin-ups."""
-    sb = Sandbox(tmp_path_factory.mktemp("respins"))
+    sb = quick_sandbox(tmp_path_factory.mktemp("respins"))
     try:
         snaps = SimpleNamespace(sandbox=sb)
         conf = sb.conf_dir / f"{DB}-{PORT}.conf"

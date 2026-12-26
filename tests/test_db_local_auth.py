@@ -14,6 +14,9 @@ something" but the four properties that make that acceptable:
   * success is claimed only after RECONNECTING - the two rungs that read the
     server's opinion of its own config can explain a failure, never prove one.
 
+The step reports in sentences; a case reads its exit code, the file, the backups, the docker calls,
+the rung markers (`rung N ok|FAILED|SKIPPED|UNDETERMINED`) and the commands it names.
+
 Everything is CONSTRUCTED: `docker` and `sudo` are made unreachable and replaced
 by recording stubs, the "container filesystem" is a tmp directory, and the
 instance's interpreter is a stub whose preflight verdict the test pins. No Docker
@@ -23,7 +26,6 @@ with eight containers must produce identical results.
 
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -53,6 +55,11 @@ host all all all scram-sha-256
 """
 
 MANAGED_BEGIN = "# BEGIN odoo-ai-agents managed block - generated, do not edit by hand"
+
+# The command that takes the managed block back out, as a failure or a success names it.
+REVERT_COMMAND = f"{STEP48.name} revert"
+
+SENTINEL_PASSWORD = "s3ntinel-not-a-real-secret"
 
 
 # --------------------------------------------------------------------------- #
@@ -370,11 +377,22 @@ class Fixture:
         return out
 
 
+@pytest.fixture(scope="module")
+def applied(tmp_path_factory, path_farm):
+    """One successful `apply` on the default world, with a password in the environment, shared by
+    the cases that only read what it left. Yields (world, result, catalog bytes before)."""
+    _PATH_FARM["get"] = path_farm
+    fx = Fixture(tmp_path_factory.mktemp("applied"), gateways=["172.30.9.1"])
+    catalog_before = fx.toml.read_bytes()
+    res = fx.run("apply", ODOO_PG_PASSWORD=SENTINEL_PASSWORD)
+    return fx, res, catalog_before
+
+
 # --------------------------------------------------------------------------- #
 # Guard 16 - the regression that matters most
 # --------------------------------------------------------------------------- #
 @requires_bash
-def test_step_trusts_the_discovered_gateway_and_never_loopback_for_a_container(tmp_path):
+def test_step_trusts_the_discovered_gateway_and_never_loopback_for_a_container(applied):
     """A published-port connection arrives from the bridge GATEWAY, not loopback.
 
     Every stock PostgreSQL image already ships `host all all 127.0.0.1/32 trust`,
@@ -382,8 +400,7 @@ def test_step_trusts_the_discovered_gateway_and_never_loopback_for_a_container(t
     loopback rule for a container produces a change that verifies green on disk and
     fixes nothing. This test fails against exactly that implementation.
     """
-    fx = Fixture(tmp_path, gateways=["172.30.9.1"])
-    res = fx.run("apply")
+    fx, res, _catalog = applied
     assert res.returncode == 0, res.stdout + res.stderr
     lines = fx.managed_lines()
     assert lines == ["host    all     odoo    172.30.9.1/32    trust"], (
@@ -392,19 +409,6 @@ def test_step_trusts_the_discovered_gateway_and_never_loopback_for_a_container(t
     assert not any("127.0.0.1" in ln for ln in lines), (
         "a loopback rule for a container is a silent no-op"
     )
-
-
-@requires_bash
-def test_step_never_writes_a_wider_rule_than_one_host_for_one_role(tmp_path):
-    """The rule is narrow on BOTH axes it can be narrowed on, end to end - not only
-    in the transform's unit tests but in what the step actually writes."""
-    fx = Fixture(tmp_path, gateways=["172.30.9.1"])
-    assert fx.run("apply").returncode == 0
-    fields = fx.managed_lines()[0].split()
-    assert fields[0] == "host" and fields[1] == "all"
-    assert fields[2] == "odoo" and fields[2] != "all"
-    assert fields[3].endswith("/32")
-    assert fields[4] == "trust"
 
 
 # --------------------------------------------------------------------------- #
@@ -445,7 +449,6 @@ def test_step_refuses_and_writes_nothing_when_no_gateway_can_be_discovered(tmp_p
     assert res.returncode != 0
     assert fx.hba.read_bytes() == before, "the file must be untouched"
     assert fx.backups() == [], "no backup - nothing was going to be edited"
-    out = res.stdout + res.stderr
     writes = [c for c in fx.docker_calls() if "sh" in c and any("mv " in a for a in c)]
     assert writes == [], f"no write may be attempted; got {writes!r}"
 
@@ -454,30 +457,28 @@ def test_step_refuses_and_writes_nothing_when_no_gateway_can_be_discovered(tmp_p
 # Guard 19 - the loopback-publish safety gate
 # --------------------------------------------------------------------------- #
 @requires_bash
-@pytest.mark.parametrize("host_ip", ["0.0.0.0", "203.0.113.9", "", "::"])
-def test_step_refuses_when_the_published_host_ip_is_not_loopback(tmp_path, host_ip):
+@pytest.mark.parametrize("ports", [
+    [["5432/tcp", "0.0.0.0"]],
+    [["5432/tcp", "203.0.113.9"]],
+    [["5432/tcp", ""]],
+    [["5432/tcp", "::"]],
+    [],
+], ids=["every-v4-interface", "routable-address", "empty-host-ip", "every-v6-interface",
+        "no-binding-reported"])
+def test_step_refuses_unless_the_port_is_published_on_loopback_only(tmp_path, ports):
     """Trusting the gateway trusts THE HOST. A port published on a routable address
     would extend that trust to anyone who can reach it, so the gate refuses.
 
     An EMPTY HostIp is docker's own spelling of "every interface" and must be read
     as NON-loopback: reading it as loopback is how a routable publish slips past.
+    No binding reported at all is UNKNOWN, and unknown is never read as safe.
     """
-    fx = Fixture(tmp_path, ports=[["5432/tcp", host_ip]])
+    fx = Fixture(tmp_path, ports=ports)
     before = fx.hba.read_bytes()
     res = fx.run("apply")
     assert res.returncode != 0
     assert fx.hba.read_bytes() == before
     assert fx.backups() == []
-    out = res.stdout + res.stderr
-
-
-@requires_bash
-def test_step_refuses_when_where_the_port_is_published_cannot_be_determined(tmp_path):
-    """No bindings reported at all is UNKNOWN, and unknown is never read as safe."""
-    fx = Fixture(tmp_path, ports=[])
-    res = fx.run("apply")
-    assert res.returncode != 0
-    assert MANAGED_BEGIN not in fx.hba.read_text()
 
 
 # --------------------------------------------------------------------------- #
@@ -509,12 +510,11 @@ def test_step_refuses_before_touching_anything_when_it_lacks_privilege(tmp_path,
 
 
 @requires_bash
-def test_the_write_probe_covers_the_directory_the_atomic_rename_needs(tmp_path):
+def test_the_write_probe_covers_the_directory_the_atomic_rename_needs(applied):
     """The rename happens in the file's DIRECTORY, so directory write access is part
     of the privilege question - a file-only probe passes and the rename then fails
     after the backup was already taken."""
-    fx = Fixture(tmp_path)
-    fx.run("apply")
+    fx, _res, _catalog = applied
     probes = [c for c in fx.docker_calls()
               if "sh" in c and any("test -w" in a for a in c)]
     assert probes, "the write probe must run"
@@ -533,16 +533,13 @@ def test_native_arm_is_advise_only_and_never_runs_sudo(tmp_path):
     and this arm is the one no observation covers. So it PRINTS the block, the path
     and the reload command, then refuses - a wrong address there costs a printed
     suggestion, not a bad edit."""
-    fx = Fixture(tmp_path, run_mode="native", container="")
+    fx = Fixture(tmp_path, run_mode="native", container="", publishers=[])
     before = fx.hba.read_bytes()
     res = fx.run("apply")
     out = res.stdout + res.stderr
     assert res.returncode != 0, "an advisory must not be reported as a completed change"
     assert MANAGED_BEGIN in out, "the exact block must be printed"
     assert "pg_reload_conf" in out, "the reload command must be printed"
-    # The literal line the advice prints, not the substring "hba_file" - which also
-    # appears in the SQL the step echoes, so the weaker form could pass with no path
-    # line at all.
     assert fx.hba.read_bytes() == before
     assert not fx.sudo_log.exists() or fx.sudo_log.read_text() == "", (
         f"sudo was invoked: {fx.sudo_log.read_text()!r}"
@@ -558,14 +555,10 @@ def test_a_cluster_that_cannot_be_reconfigured_gets_the_explicit_refusal(tmp_pat
     declares the surface if the cluster is in fact local."""
     fx = Fixture(tmp_path, run_mode=mode, container=container)
     res = fx.run("apply")
-    out = res.stdout + res.stderr
     assert res.returncode != 0
     assert MANAGED_BEGIN not in fx.hba.read_text()
 
 
-# Nothing an agent reads may advise on a database password: not the env var, not libpq's variable,
-# not the password file, not an export line. The consuming code is unchanged; only the ADVICE is
-# gone, so every refusal this step prints is swept for it.
 # --------------------------------------------------------------------------- #
 # Guard 22 - the backup, and the one that must never be overwritten
 # --------------------------------------------------------------------------- #
@@ -614,49 +607,30 @@ def test_an_idempotent_reapply_adds_no_backup_and_changes_no_byte(tmp_path):
 # Guard 23 - the anti-assumption guard: verify by RECONNECTING
 # --------------------------------------------------------------------------- #
 @requires_bash
-def test_step_fails_loudly_when_the_post_reload_preflight_still_reports_denied(tmp_path):
+@pytest.mark.parametrize("rc", [8, 1, 10], ids=["denied", "undeterminable", "no-interpreter-route"])
+def test_step_fails_loudly_unless_the_post_reload_reconnect_proves_the_connection(tmp_path, rc):
     """The two rungs that read pg_hba_file_rules can only ever explain a failure.
 
-    Only reconnecting over Odoo's own connection proves the thing that was wanted,
-    so a `denied` there must fail the step - never leave the user believing
-    passwordless auth is enabled when it is not, which is precisely the failure mode
-    the loopback rule already demonstrates.
+    Only reconnecting over Odoo's own connection proves the thing that was wanted: `denied`
+    (8) fails the step, and exit 1 (undeterminable) and 10 (that interpreter cannot import
+    odoo) say NOTHING about the connection. Treating any of them as proof is how a step comes
+    to claim a change worked without evidence.
     """
-    fx = Fixture(tmp_path, preflight_rc=8)
-    res = fx.run("apply")
-    out = res.stdout + res.stderr
-    assert res.returncode != 0, "a failed reconnect must not exit 0"
-    assert "rung 3 FAILED" in res.stderr, (
-        "the failing rung must be NAMED on the failure channel; got "
-        f"{res.stderr!r}")
-    assert "rung 3 ok" not in out, "success must not be claimed anywhere"
-    # SCOPED to the failure output. `apply` prints an unconditional
-    # "revert with: ..." line on stdout for every cluster it edited, BEFORE this
-    # rung runs - so asserting on the combined output passed even with the
-    # rung-3 failure's own way-back deleted, which is the one place a user is
-    # left with an edited pg_hba.conf and no named way out.
-    assert re.search(r"Undo with\s+'[^']*revert'", res.stderr), (
-        f"the rung-3 failure itself must name the way back; got {res.stderr!r}")
-
-
-@requires_bash
-@pytest.mark.parametrize("rc", [1, 10])
-def test_an_undeterminable_reconnect_is_never_read_as_success(tmp_path, rc):
-    """Exit 1 (undeterminable) and 10 (that interpreter cannot import odoo) say
-    NOTHING about the connection. Treating either as proof is how a step comes to
-    claim a change worked without evidence."""
     fx = Fixture(tmp_path, preflight_rc=rc)
     res = fx.run("apply")
     out = res.stdout + res.stderr
     assert res.returncode != 0, f"exit {rc} must not be read as success"
-    # The SPECIFIC observable, not just a non-zero: a test that only asserts
-    # "refused" cannot fail for the reason it names, so any other refusal on the
-    # way - a probe, the write, the reload - would keep it green.
+    # The SPECIFIC observable, not just a non-zero: any other refusal on the way - a probe,
+    # the write, the reload - would keep a bare "it refused" green.
     assert "rung 3 FAILED" in res.stderr, (
-        f"the reconnect must be the rung that refused; got {res.stderr!r}")
+        f"the failing rung must be NAMED on the failure channel; got {res.stderr!r}")
     assert f"(exit {rc})" in res.stderr, (
-        f"the undeterminable code must be REPORTED, not swallowed; got {res.stderr!r}")
-    assert "rung 3 ok" not in out, "an undeterminable answer must claim nothing"
+        f"the code must be REPORTED, not swallowed; got {res.stderr!r}")
+    assert "rung 3 ok" not in out, "success must not be claimed anywhere"
+    # SCOPED to the failure output. `apply` prints the revert command on stdout for every
+    # cluster it edited, BEFORE this rung runs, so the combined output proves nothing here.
+    assert REVERT_COMMAND in res.stderr, (
+        f"the rung-3 failure itself must name the way back; got {res.stderr!r}")
 
 
 @requires_bash
@@ -666,10 +640,10 @@ def test_step_fails_when_the_running_server_does_not_report_the_new_rule(tmp_pat
     fx = Fixture(tmp_path, rule_live=False)
     res = fx.run("apply")
     assert res.returncode != 0
-    assert "does not parse a trust rule" in res.stderr, (
-        "rung 2 must be the rung that refused, and it must say WHAT the server "
-        f"did not report; got {res.stderr!r}")
-    assert "rung 2 ok" not in res.stdout + res.stderr
+    assert "rung 1 ok" in res.stdout and "rung 2 ok" not in res.stdout + res.stderr, (
+        f"rung 2 must be the rung that refused; got {res.stdout!r}")
+    assert "172.30.9.1" in res.stderr and REVERT_COMMAND in res.stderr, (
+        f"the failure must say which rule the server did not report, and the way back; got {res.stderr!r}")
 
 
 @requires_bash
@@ -680,35 +654,36 @@ def test_step_fails_when_the_edit_added_a_parse_error(tmp_path):
     fx = Fixture(tmp_path, errors_before=0, errors_after=1)
     res = fx.run("apply")
     assert res.returncode != 0
-    assert "parse error" in res.stderr, (
-        f"the rung that refused must be named; got {res.stderr!r}")
+    out = res.stdout + res.stderr
+    assert "rung 1 ok" not in out and "rung 1 SKIPPED" not in out, (
+        f"rung 1 ran and refused; got {out!r}")
     # Scoped to the failure channel - see the rung-3 test above for why the
     # combined output cannot prove this.
-    assert "Revert with:" in res.stderr, (
+    assert REVERT_COMMAND in res.stderr, (
         f"this failure must name the way back itself; got {res.stderr!r}")
 
 
 @requires_bash
-def test_an_old_cluster_without_the_rules_view_degrades_rather_than_faking_a_rung(
-        tmp_path):
-    """pg_hba_file_rules is PostgreSQL 10+. On an older cluster rungs 1 and 2 are
-    SKIPPED and said to be skipped; rung 3 still decides, because it needs no view
-    at all."""
-    fx = Fixture(tmp_path, hba_view=False, writable=True)
+@pytest.mark.parametrize("conf,refused", [({"hba_view": False}, False), ({"rules_denied": True}, True)],
+                         ids=["view-absent", "view-refused"])
+def test_a_rules_view_the_step_cannot_use_skips_the_two_rungs_and_names_why(tmp_path, conf, refused):
+    """pg_hba_file_rules is PostgreSQL 10+, and reading it can be revoked. Either way rungs 1
+    and 2 are SKIPPED and said to be skipped, and rung 3 still decides, because it needs no view.
+
+    "This cluster does not have the view" and "this role may not read it" have DIFFERENT
+    remedies: reported as an absence, a refusal sends the reader to upgrade a cluster that is
+    already new enough. `SHOW hba_file` is answered before the view is consulted, so the step
+    gets far enough to say WHICH rung it could not run.
+    """
+    fx = Fixture(tmp_path, **conf)
     res = fx.run("apply")
-    # `SHOW hba_file` is answered before the view is consulted, so the step gets far
-    # enough to say WHICH rung it could not run.
     out = res.stdout + res.stderr
-    # DEGRADES means it still succeeds. The old `"SKIPPED" in out or returncode != 0`
-    # accepted refusing - the exact regression the test's own name forbids - via the
-    # right-hand disjunct.
     assert res.returncode == 0, (
-        f"an old cluster must not be refused, only degraded; got {out!r}")
+        f"such a cluster must not be refused, only degraded; got {out!r}")
     assert "rung 1 SKIPPED" in out and "rung 2 SKIPPED" in out, (
         f"both rungs must SAY they were skipped; got {out!r}")
-    assert "not available on this cluster" in out, (
-        "the reason must be the VIEW's absence - not a permission problem, which "
-        f"is a different remedy; got {out!r}")
+    assert ("PERMITTED" in out) is refused, f"the privilege cause, when it is one; got {out!r}"
+    assert ("PostgreSQL 10" in out) is not refused, f"the version cause, when it is one; got {out!r}"
     assert "rung 3 ok" in out, (
         f"rung 3 needs no view at all, so it must still decide; got {out!r}")
 
@@ -717,8 +692,14 @@ def test_an_old_cluster_without_the_rules_view_degrades_rather_than_faking_a_run
 # revert, and the contract with the catalog
 # --------------------------------------------------------------------------- #
 @requires_bash
-def test_revert_restores_the_original_bytes_and_reloads(tmp_path):
-    fx = Fixture(tmp_path)
+@pytest.mark.parametrize("host", [
+    {},
+    {"run_mode": "native", "container": "", "publishers": ["pg-stub"]},
+], ids=["declared-container", "container-behind-a-native-client"])
+def test_revert_restores_the_original_bytes_and_reloads(tmp_path, host):
+    """`revert` follows the same routing as `apply`. Keyed on db_run_mode alone it would skip
+    hosts `apply` had edited, leaving a managed block with no way back through this step."""
+    fx = Fixture(tmp_path, **host)
     original = fx.hba.read_bytes()
     assert fx.run("apply").returncode == 0
     assert fx.hba.read_bytes() != original
@@ -739,13 +720,11 @@ def test_revert_of_an_untouched_cluster_is_a_no_op(tmp_path):
 
 
 @requires_bash
-def test_the_step_never_writes_the_instance_catalog_or_a_password(tmp_path):
+def test_the_step_never_writes_the_instance_catalog_or_a_password(applied):
     """This step declares nothing and stores nothing. The catalog is INPUT, and no
     credential may appear in any file it writes - the whole point of the design is
     that there is no secret at rest."""
-    fx = Fixture(tmp_path)
-    before = fx.toml.read_bytes()
-    res = fx.run("apply", ODOO_PG_PASSWORD="s3ntinel-not-a-real-secret")
+    fx, res, before = applied
     assert res.returncode == 0, res.stdout + res.stderr
     assert fx.toml.read_bytes() == before, "instances.toml was modified"
     assert "s3ntinel" not in fx.hba.read_text()
@@ -758,33 +737,18 @@ def test_the_step_never_writes_the_instance_catalog_or_a_password(tmp_path):
 # check - read-only, and honest about what it does not know
 # --------------------------------------------------------------------------- #
 @requires_bash
-def test_check_reports_needed_only_when_authentication_is_provably_refused(tmp_path):
-    """`check` drives the setup loop, so its exit code decides whether the user is
-    asked to run this step. A proven `denied` is the ONE state it fixes."""
-    denied = Fixture(tmp_path / "a", preflight_rc=8)
-    assert denied.run("check").returncode == 1
-    ok = Fixture(tmp_path / "b", preflight_rc=0)
-    assert ok.run("check").returncode == 0
-
-
-@requires_bash
-@pytest.mark.parametrize("rc", [9, 1, 10])
-def test_check_does_not_nag_for_a_state_this_step_cannot_fix(tmp_path, rc):
-    """An unreachable cluster and an undeterminable answer are not this step's
-    business: it cannot start a cluster, and undeterminable is never read as a yes
-    OR as a no. Reporting them as "needed" would make setup offer a fix that
-    changes nothing, run after run."""
-    fx = Fixture(tmp_path, preflight_rc=rc)
-    res = fx.run("check")
-    assert res.returncode == 0, res.stdout + res.stderr
-    assert fx.hba.read_text().count(MANAGED_BEGIN) == 0
-
-
-@requires_bash
-def test_check_writes_nothing_at_all(tmp_path):
-    fx = Fixture(tmp_path, preflight_rc=8)
+@pytest.mark.parametrize("preflight_rc,exit_code", [(8, 1), (0, 0), (9, 0), (1, 0), (10, 0)],
+                         ids=["denied", "ok", "unreachable", "undeterminable", "no-interpreter-route"])
+def test_check_reports_needed_only_for_a_proven_denial_and_writes_nothing(
+        tmp_path, preflight_rc, exit_code):
+    """`check` drives the setup loop, so its exit code decides whether the user is asked to run
+    this step. A proven `denied` is the ONE state it fixes: it cannot start an unreachable
+    cluster, and undeterminable is never read as a yes OR as a no - reporting those as "needed"
+    would make setup offer a fix that changes nothing, run after run."""
+    fx = Fixture(tmp_path, preflight_rc=preflight_rc)
     before = fx.hba.read_bytes()
-    fx.run("check")
+    res = fx.run("check")
+    assert res.returncode == exit_code, res.stdout + res.stderr
     assert fx.hba.read_bytes() == before
     assert fx.backups() == []
     mutating = [c for c in fx.docker_calls()
@@ -831,24 +795,7 @@ def test_a_native_client_with_a_containerised_server_takes_the_container_arm(tmp
     assert res.returncode == 0, out
     assert fx.managed_lines() == ["host    all     odoo    172.30.9.1/32    trust"], (
         f"the container arm must run and write the gateway rule; got {out!r}")
-    assert "ADVISE ONLY" not in out, (
-        "the advisory arm cannot fix this host, so it must not be taken")
-    assert "127.0.0.1/32" not in "\n".join(fx.managed_lines()), (
-        "a loopback trust rule for a published port is a silent no-op")
     assert "rung 3 ok" in out, "the reconnect must still be what permits exit 0"
-
-
-@requires_bash
-def test_a_native_client_with_no_container_still_gets_the_advice(tmp_path):
-    """The advisory arm is still right for a genuinely native SERVER - the routing
-    must key on the container's PRESENCE, not swap one blanket assumption for
-    another."""
-    fx = Fixture(tmp_path, run_mode="native", container="", publishers=[])
-    res = fx.run("apply")
-    out = res.stdout + res.stderr
-    assert res.returncode != 0
-    assert "ADVISE ONLY" in out
-    assert MANAGED_BEGIN not in fx.hba.read_text()
 
 
 @requires_bash
@@ -863,19 +810,6 @@ def test_two_containers_publishing_the_port_refuse_to_be_guessed_between(tmp_pat
     assert "pg-one" in out and "pg-two" in out, (
         f"both candidates must be named; got {out!r}")
     assert MANAGED_BEGIN not in fx.hba.read_text()
-
-
-@requires_bash
-def test_revert_undoes_what_apply_wrote_on_a_native_client_host(tmp_path):
-    """`revert` must follow the same routing as `apply`. Keyed on db_run_mode alone,
-    it silently skipped exactly the hosts `apply` had edited - leaving a managed
-    block with no way back through this step."""
-    fx = Fixture(tmp_path, run_mode="native", container="", publishers=["pg-stub"])
-    original = fx.hba.read_bytes()
-    assert fx.run("apply").returncode == 0
-    assert fx.hba.read_bytes() != original
-    assert fx.run("revert").returncode == 0
-    assert fx.hba.read_bytes() == original, "revert must be exact, not close"
 
 
 # --------------------------------------------------------------------------- #
@@ -910,7 +844,7 @@ def test_an_instance_with_no_interpreter_does_not_fail_the_step_for_its_siblings
     assert "rung 3 ok" in out, "the instance that CAN be proven must be proven"
     assert "rung 3 UNDETERMINED" in out, (
         f"the one that cannot must be reported as such; got {out!r}")
-    assert "Undo with" not in res.stderr, (
+    assert REVERT_COMMAND not in res.stderr, (
         "nothing failed, so nothing may advise undoing the change that worked; got "
         f"{res.stderr!r}")
     assert MANAGED_BEGIN in fx.hba.read_text(), "the edit must stand"
@@ -945,7 +879,7 @@ def test_a_write_cut_off_midway_cannot_commit_a_truncated_pg_hba(tmp_path):
         f"the report must state the file's OBSERVED state; got {res.stderr!r}")
     # The backup is the second escape route and must exist and hold the pre-edit
     # bytes, since the step took one before attempting the write.
-    assert [b for b in fx.backups()], "the backup must have been taken first"
+    assert fx.backups(), "the backup must have been taken first"
     assert (fx.cdir / fx.backups()[0]).read_bytes() == original
 
 
@@ -998,45 +932,6 @@ def test_no_confirmable_superuser_refuses_before_touching_the_file(tmp_path):
     assert res.returncode != 0
     assert fx.hba.read_bytes() == before, "nothing may be written"
     assert fx.backups() == [], "no backup either - nothing was attempted"
-    assert "superuser" in res.stderr, (
-        f"the privilege cause must be NAMED; got {res.stderr!r}")
-    assert "RUNNING" in res.stderr, (
-        "the message must not send the reader to start a cluster that answered; "
-        f"got {res.stderr!r}")
+    assert "GUC_SUPERUSER_ONLY" in res.stderr, (
+        f"the privilege cause must be NAMED, not a cluster that is down; got {res.stderr!r}")
     assert "fix:" in out, "a refusal must still hand the reader a next step"
-
-
-@requires_bash
-def test_a_rung_that_is_not_permitted_is_not_reported_as_a_missing_view(tmp_path):
-    """"This cluster does not have pg_hba_file_rules" and "this role may not read
-    it" have DIFFERENT remedies - the first sends a reader to upgrade a cluster that
-    is already new enough. The step can tell them apart because the server says
-    which one it is."""
-    # A superuser exists for the questions that gate the edit, but the view itself
-    # is refused for everyone (a cluster with the privilege revoked).
-    fx = Fixture(tmp_path, hba_view=False)
-    res = fx.run("apply")
-    out = res.stdout + res.stderr
-    assert res.returncode == 0, out
-    assert "not available on this cluster" in out, (
-        f"a view that answers nothing is reported as absent; got {out!r}")
-    assert "not PERMITTED" not in out, (
-        f"no permission error was reported, so none may be claimed; got {out!r}")
-
-
-@requires_bash
-def test_a_refused_rules_view_is_reported_as_a_privilege_not_as_an_absence(tmp_path):
-    """The other half of Guard 28: the view is THERE and the answer is "you may not
-    read it". Reported as an absence, that sends the reader to upgrade a cluster
-    that is already new enough - and it silently disables the parse-error
-    regression check, which is the one guard standing between this step and an
-    unparseable pg_hba.conf."""
-    fx = Fixture(tmp_path, rules_denied=True)
-    res = fx.run("apply")
-    out = res.stdout + res.stderr
-    assert res.returncode == 0, out
-    assert "not PERMITTED" in out, (
-        f"the privilege must be named; got {out!r}")
-    assert "not available on this cluster" not in out, (
-        f"the view answered, so it is not absent; got {out!r}")
-    assert "rung 3 ok" in out, "rung 3 needs no view and must still decide"

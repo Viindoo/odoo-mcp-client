@@ -15,7 +15,6 @@ only allowed when the venv python is absent from the lease.
 """
 
 import contextlib
-import importlib.util
 import json
 import os
 import signal
@@ -27,6 +26,8 @@ import time
 from pathlib import Path
 
 import pytest
+
+from conftest import load_module
 
 ROOT = Path(__file__).resolve().parent.parent
 ALLOC = ROOT / "plugins" / "odoo-ai-agents" / "scripts" / "lib" / "allocator.py"
@@ -1698,10 +1699,7 @@ def _import_allocator():
     """Import allocator.py as a module so the ordering tests can monkeypatch the
     drop function in-process (the ledger tests still shell out, matching the rest
     of this file)."""
-    spec = importlib.util.spec_from_file_location("allocator_under_test", ALLOC)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return load_module("allocator_under_test", ALLOC)
 
 
 def _spawn_orphan_group(pidfile: Path, extra_argv=(), on_child_term="signal.SIG_DFL"):
@@ -2147,25 +2145,13 @@ def test_override_does_not_leak_across_leases(fixt, tmp_path):
     )
 
 
-def test_readonly_mode_honors_override(fixt, tmp_path):
+@pytest.mark.parametrize("mode", ["readonly", "shared"])
+def test_a_mode_without_its_own_database_honors_override(fixt, tmp_path, mode):
     env, _, _ = fixt
     d = tmp_path / "wt"
     d.mkdir()
     p = _run(
-        env, "acquire", "--series", "17.0", "--mode", "readonly",
-        "--addons-path-override", str(d),
-    )
-    assert p.returncode == 0, p.stderr
-    out = _parse_alloc(p.stdout)
-    assert out["ALLOC_ADDONS_PATH"] == str(d)
-
-
-def test_shared_mode_honors_override(fixt, tmp_path):
-    env, _, _ = fixt
-    d = tmp_path / "wt"
-    d.mkdir()
-    p = _run(
-        env, "acquire", "--series", "17.0", "--mode", "shared",
+        env, "acquire", "--series", "17.0", "--mode", mode,
         "--addons-path-override", str(d),
     )
     assert p.returncode == 0, p.stderr

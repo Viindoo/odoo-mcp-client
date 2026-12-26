@@ -16,6 +16,7 @@ helper walks the tree, so both XPath engines (lxml, or the stdlib fallback) must
 Run with: python3 -m pytest tests/test_frontend_static_checks.py -v
 """
 import importlib.util
+import shutil
 import subprocess
 import sys
 import textwrap
@@ -52,10 +53,10 @@ def _by(findings, sev):
     return [f for f in findings if f[0] == sev]
 
 
-@pytest.fixture
-def repo(tmp_path):
-    """An addons repo with a committed module `other` (static/src/x.js, static/tests/h.js)."""
-    r = tmp_path / "addons"
+@pytest.fixture(scope="module")
+def committed_repo(tmp_path_factory):
+    """The repository of `repo`, built once and copied for each test."""
+    r = tmp_path_factory.mktemp("committed") / "addons"
     r.mkdir()
     _write(r / "other" / "__manifest__.py", "{'name': 'o'}\n")
     _write(r / "other" / "static" / "src" / "x.js", "export const x = 1;\n")
@@ -66,6 +67,12 @@ def repo(tmp_path):
     _sh(r, "add", "-A")
     _sh(r, "commit", "-q", "-m", "fixture")
     return r
+
+
+@pytest.fixture
+def repo(tmp_path, committed_repo):
+    """An addons repo with a committed module `other` (static/src/x.js, static/tests/h.js)."""
+    return Path(shutil.copytree(committed_repo, tmp_path / "addons"))
 
 
 def _imports(capsys, repo, *files, dirs=None):
@@ -83,8 +90,7 @@ def test_a_new_import_whose_module_exists_but_file_does_not_blocks(repo, capsys)
     blocks = _by(_imports(capsys, repo, js), "BLOCK")
     assert len(blocks) == 1
     assert blocks[0][1].endswith("new.js:2")
-    assert "import @other/missing does not resolve" in blocks[0][2]
-    assert "other/static/src/missing(.js) missing" in blocks[0][2]
+    assert "@other/missing" in blocks[0][2] and "other/static/src/missing" in blocks[0][2]
 
 
 def test_an_import_resolving_to_static_src_passes(repo, capsys):
@@ -206,8 +212,9 @@ def test_inserting_after_a_t_if_whose_sibling_is_t_else_blocks(addons, capsys):
     found = _xpath(capsys, addons, _client_ext("//div[@t-elif]", "after"))
     blocks = _by(found, "BLOCK")
     assert len(blocks) == 1 and blocks[0][1].endswith("ext.xml:3")
+    # What is broken and which guideline section rules it: the finding has no field for either.
     assert "breaks the conditional chain" in blocks[0][2]
-    assert "Inheriting QWeb templates" in blocks[0][2]
+    assert "Inheriting QWeb templates" in blocks[0][2] and checks.XPATH_GUIDE in blocks[0][2]
 
 
 def test_inserting_before_a_t_else_blocks(addons, capsys):
@@ -493,14 +500,16 @@ def test_js_colours_in_comments_or_derived_from_values_are_not_findings(repo, ca
 
 def test_the_core_pattern_passes_clean(repo, capsys):
     """Core's own shape: a light rule reading a component property with a core variable as
-    fallback, a dark sheet holding only the override, and a manifest that removes the dark
-    sheet from the light bundle and adds it to the dark one."""
+    fallback, a dark sheet holding only the override - beside the light sheet or in a folder below
+    it - and a manifest that removes the dark sheets from the light bundle and adds them to the
+    dark one."""
     _module(repo, LIGHT_AND_DARK)
     light = _write(repo / "mymod" / "static" / "src" / "composer.scss",
                    ".o-mymod-Composer {\n"
                    "    background-color: var(--mymod-Composer-bg, $o-view-background-color);\n}\n")
     dark = _write(repo / "mymod" / "static" / "src" / "composer.dark.scss", DARK_SHEET)
-    assert _scheme(capsys, light, dark) == []
+    nested = _write(repo / "mymod" / "static" / "src" / "sub" / "panel.dark.scss", DARK_SHEET)
+    assert _scheme(capsys, light, dark, nested) == []
 
 
 # --- dark sheet registration ------------------------------------------------
@@ -526,11 +535,6 @@ def test_a_dark_sheet_left_in_a_light_bundle_blocks(repo, capsys):
     blocks = _by(_scheme(capsys, dark), "BLOCK")
     assert len(blocks) == 1 and blocks[0][1].endswith("panel.dark.scss:1")
     assert "web.assets_backend" in blocks[0][2]
-
-
-def test_a_dark_sheet_taken_out_of_the_light_bundle_and_added_to_the_dark_one_passes(repo, capsys):
-    dark = _dark(repo, LIGHT_AND_DARK)
-    assert _scheme(capsys, dark) == []
 
 
 @pytest.mark.parametrize("dark_entry", [
@@ -587,7 +591,6 @@ def test_an_unreadable_manifest_warns_and_never_blocks(repo, capsys):
     assert _by(found, "BLOCK") == []
     warns = _by(found, "WARN")
     assert len(warns) == 1 and warns[0][1].endswith("panel.dark.scss:1")
-    assert "manifest not readable" in warns[0][2]
 
 
 def test_a_dark_sheet_outside_any_module_warns_and_never_blocks(tmp_path, capsys):
@@ -621,17 +624,16 @@ def test_a_series_without_a_dark_bundle_skips_registration_with_one_info_line(
     assert _lines(_by(found, "WARN")) == ["2"]
 
 
-def test_a_series_with_a_dark_bundle_checks_registration(repo, tmp_path, capsys):
-    root = _checkout_with_web(tmp_path / "odoo_new", WEB_WITH_DARK)
+@pytest.mark.parametrize("web_assets", [WEB_WITH_DARK, None], ids=["series-with-a-dark-bundle",
+                                                                     "root-that-is-no-odoo-checkout"])
+def test_registration_is_checked_unless_the_checkout_says_the_series_has_no_dark_bundle(
+        repo, tmp_path, capsys, web_assets):
+    root = tmp_path / "nowhere"
+    if web_assets is not None:
+        root = _checkout_with_web(tmp_path / "odoo_new", web_assets)
     dark = _dark(repo, {"web.assets_backend": ["mymod/static/src/**/*"]})
     found = _scheme(capsys, dark, odoo_root=str(root))
     assert len(_by(found, "BLOCK")) == 2 and _by(found, "INFO") == []
-
-
-def test_a_root_that_is_no_odoo_checkout_does_not_skip_registration(repo, tmp_path, capsys):
-    dark = _dark(repo, {"web.assets_backend": ["mymod/static/src/**/*"]})
-    found = _scheme(capsys, dark, odoo_root=str(tmp_path / "nowhere"))
-    assert len(_by(found, "BLOCK")) == 2
 
 
 def test_scheme_cli_prints_findings_and_exits_zero(repo):

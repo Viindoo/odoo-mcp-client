@@ -12,6 +12,8 @@ from test_instance_ops_script import (
     _base_env, _make_fake_odoo_bin, _make_fake_python, _run, requires_bash,
 )
 
+from conftest import process_alive
+
 SHUTDOWN = "2026-01-01 00:00:01,000 1 INFO testdb odoo.service.server: Initiating shutdown"
 
 
@@ -46,14 +48,6 @@ def _run_test_verb(tmp_path: Path, tail: str, failed: int, grace: str = "1", pat
     return res, time.monotonic() - started, pidfile
 
 
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
-
-
 def _log_text(res) -> str:
     path = next(l.split("=", 1)[1] for l in res.stdout.splitlines() if l.startswith("LOG_PATH="))
     return Path(path).read_text(encoding="utf-8")
@@ -65,7 +59,7 @@ def test_a_hung_exit_after_the_shutdown_line_never_hides_a_failed_test(tmp_path)
     assert took < 15
     assert "TEST_RESULT=failed" in res.stdout, res.stdout
     assert "allocator: FORCED_EXIT_AFTER_SHUTDOWN" in _log_text(res)
-    assert not _alive(int(pidfile.read_text()))
+    assert not process_alive(int(pidfile.read_text()))
 
 
 @requires_bash
@@ -75,7 +69,7 @@ def test_the_shutdown_line_is_found_when_much_more_log_follows_it_and_a_passing_
     assert took < 15
     assert "TEST_RESULT=passed" in res.stdout, res.stdout
     assert "allocator: FORCED_EXIT_AFTER_SHUTDOWN grace=1s" in _log_text(res)
-    assert not _alive(int(pidfile.read_text()))
+    assert not process_alive(int(pidfile.read_text()))
 
 
 @requires_bash
@@ -90,7 +84,7 @@ def test_the_shutdown_line_is_found_where_wc_pads_its_count_with_blanks(tmp_path
     assert took < 15
     assert "TEST_RESULT=passed" in res.stdout, res.stdout
     assert "allocator: FORCED_EXIT_AFTER_SHUTDOWN" in _log_text(res)
-    assert not _alive(int(pidfile.read_text()))
+    assert not process_alive(int(pidfile.read_text()))
 
 
 @requires_bash

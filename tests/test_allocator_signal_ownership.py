@@ -336,6 +336,30 @@ def _wait_dead(harness, *pids, timeout=15):
     return [p for p in pids if harness.alive(p)]
 
 
+def _watch_gate(alloc, monkeypatch):
+    """The verdicts of the ownership proof, as they are asked for: the name of the signal that
+    proved the pid ("fingerprint", "cmdline", "port"), or None for a refusal."""
+    verdicts, real = [], alloc._ownership_proof
+
+    def watched(lease, pid):
+        result = real(lease, pid)
+        verdicts.append(result[0])
+        return result
+
+    monkeypatch.setattr(alloc, "_ownership_proof", watched)
+    return verdicts
+
+
+def _reported(err, pid, db="odoo_17_t_deadbeef"):
+    """One stderr line names both the pid and the lease's database: the decision is visible."""
+    return re.search(rf"\bpid {pid}\b.*\b{db}\b", err) is not None
+
+
+def _reclaim_reasons(home):
+    path = Path(home) / "logs" / "allocator-reclaimed.jsonl"
+    return [json.loads(line)["reason"] for line in path.read_text(encoding="utf-8").splitlines()]
+
+
 # --------------------------------------------------------------------------- #
 # 0 - the harness's own safety invariants, asserted before anything is signalled
 # --------------------------------------------------------------------------- #
@@ -380,7 +404,7 @@ def test_harness_cannot_name_a_pid_it_did_not_spawn(harness, tmp_path):
     assert not (tmp_path / "nope-zero").exists(), "a refused seed must write NOTHING"
 
 
-def test_the_command_line_rung_survives_an_80_column_ps(harness, alloc_home, tmp_path, capfd):
+def test_the_command_line_rung_survives_an_80_column_ps(harness, alloc_home, tmp_path, capfd, monkeypatch):
     """REGRESSION - this is the CI failure, as a test.
 
     `ps -o args=` prints `args` as a DISPLAY column and procps truncates it to the
@@ -396,6 +420,7 @@ def test_the_command_line_rung_survives_an_80_column_ps(harness, alloc_home, tmp
     still read the FULL argv (via `/proc/<pid>/cmdline`, or `ps -ww` off-Linux)
     and still prove ownership."""
     alloc = _import_allocator()
+    verdicts = _watch_gate(alloc, monkeypatch)
     db = "odoo_17_t_widthproof"
     leader, child = harness.spawn(argv_tail=[
         str(_fake_odoo_bin(tmp_path)), "-c", f"{tmp_path}/conf/{db}-8069.conf", "-d", db])
@@ -429,7 +454,8 @@ def test_the_command_line_rung_survives_an_80_column_ps(harness, alloc_home, tmp
         assert survivors == [], (
             f"a runaway must still be reclaimed under an 80-column ps; {survivors} survived"
         )
-        assert "ownership PROVEN by cmdline" in capfd.readouterr().err
+        assert set(verdicts) == {"cmdline"}
+        assert _reported(capfd.readouterr().err, leader, db)
     finally:
         os.environ.pop("COLUMNS", None)
 
@@ -483,11 +509,12 @@ def test_ss_queue_columns_are_never_read_as_listener_pids():
 # Direction 1 - the bystander must live (gc and release alike)
 # --------------------------------------------------------------------------- #
 def test_gc_does_not_signal_a_live_unprovable_pid_that_corroborates_nothing(
-        harness, alloc_home, capfd):
+        harness, alloc_home, capfd, monkeypatch):
     """THE INCIDENT, as a test. Live same-host pid, NO `pid_started`, a process
     that is not an Odoo server and holds none of the lease's ports: gc must
     reclaim the lease WITHOUT signalling that pid's group."""
     alloc = _import_allocator()
+    verdicts = _watch_gate(alloc, monkeypatch)
     leader, child = harness.spawn(argv_tail=["bystander-not-an-odoo-server"])
     unheld_port = _free_port()
     harness.seed_lease(alloc_home, leader, ports=[unheld_port])
@@ -503,7 +530,8 @@ def test_gc_does_not_signal_a_live_unprovable_pid_that_corroborates_nothing(
     )
     assert harness.alive(child), "nor may its group members be signalled"
     err = capfd.readouterr().err
-    assert f"REFUSING to signal pid {leader}" in err, (
+    assert set(verdicts) == {None}
+    assert _reported(err, leader), (
         "the refusal must be REPORTED - an invisible non-decision is what made the "
         f"original incident undiagnosable; stderr was: {err!r}"
     )
@@ -514,10 +542,11 @@ def test_gc_does_not_signal_a_live_unprovable_pid_that_corroborates_nothing(
     )
 
 
-def test_release_does_not_signal_a_live_unprovable_pid(harness, alloc_home, capfd):
+def test_release_does_not_signal_a_live_unprovable_pid(harness, alloc_home, capfd, monkeypatch):
     """The same gate on the release path, not just gc: release still succeeds and
     still removes the lease, it just never signals an unproven pid."""
     alloc = _import_allocator()
+    verdicts = _watch_gate(alloc, monkeypatch)
     leader, child = harness.spawn(argv_tail=["bystander-not-an-odoo-server"])
     harness.seed_lease(alloc_home, leader, token="bb" * 16)
 
@@ -527,7 +556,8 @@ def test_release_does_not_signal_a_live_unprovable_pid(harness, alloc_home, capf
     assert harness.alive(leader) and harness.alive(child), (
         "release must not signal an unproven pid either"
     )
-    assert f"REFUSING to signal pid {leader}" in capfd.readouterr().err
+    assert set(verdicts) == {None}
+    assert _reported(capfd.readouterr().err, leader)
     assert _leases(alloc_home) == [], "the lease must still be released"
 
 
@@ -538,6 +568,7 @@ def test_an_unmeasurable_corroborating_signal_is_not_corroboration(
     process survives, and the refusal must NAME the rung it could not evaluate,
     because "could not look" and "looked, no match" have different fixes."""
     alloc = _import_allocator()
+    verdicts = _watch_gate(alloc, monkeypatch)
     port = _free_port()
     leader, child = harness.spawn(listen_port=port, argv_tail=["bystander"])
     # Blind BOTH halves of the rung: /proc is the primary and the binaries are
@@ -554,7 +585,8 @@ def test_an_unmeasurable_corroborating_signal_is_not_corroboration(
     time.sleep(0.3)
     assert harness.alive(leader) and harness.alive(child)
     err = capfd.readouterr().err
-    assert f"REFUSING to signal pid {leader}" in err
+    assert set(verdicts) == {None}
+    assert _reported(err, leader)
     assert "UNEVALUATED" in err, (
         f"the refusal must name the rung that went unevaluated; got: {err!r}"
     )
@@ -574,11 +606,12 @@ def _mismatching_fingerprint(alloc, pid):
 
 
 def test_a_fingerprint_mismatch_beats_every_corroborating_signal(
-        harness, alloc_home, tmp_path, capfd):
+        harness, alloc_home, tmp_path, capfd, monkeypatch):
     """Ladder order, pinned: a POSITIVE fingerprint mismatch proves the recorded
     owner already exited, so the pid is a recycled stranger no matter how much
     the live process looks like the leased server."""
     alloc = _import_allocator()
+    verdicts = _watch_gate(alloc, monkeypatch)
     db = "odoo_17_t_mismatch"
     port = _free_port()
     leader, child = harness.spawn(
@@ -592,11 +625,13 @@ def test_a_fingerprint_mismatch_beats_every_corroborating_signal(
     assert harness.alive(leader) and harness.alive(child), (
         "a proven-recycled pid must never be signalled, corroboration or not"
     )
-    assert "recycled" in capfd.readouterr().err
+    assert set(verdicts) == {None}
+    assert _reclaim_reasons(alloc_home) == [alloc.CONDEMN_PID_RECYCLED]
+    assert _reported(capfd.readouterr().err, leader, db)
 
 
 def test_a_legacy_timezone_fingerprint_that_matches_neither_zone_is_never_a_mismatch(
-        harness, alloc_home, tmp_path, capfd):
+        harness, alloc_home, tmp_path, capfd, monkeypatch):
     """A LEGACY `pid_started` is a bare `ps -o lstart=` string recorded in some
     caller's timezone that was never written down. One that matches neither the
     local zone nor UTC proves NOTHING - reading it as "recycled" is how a live
@@ -605,6 +640,7 @@ def test_a_legacy_timezone_fingerprint_that_matches_neither_zone_is_never_a_mism
     server (its command line names this lease's database) is still stopped, and
     the verdict is never reported as a recycling."""
     alloc = _import_allocator()
+    verdicts = _watch_gate(alloc, monkeypatch)
     db = "odoo_17_t_legacytz"
     leader, child = harness.spawn(
         argv_tail=[str(_fake_odoo_bin(tmp_path)), "-c", f"/conf/{db}-8069.conf", "-d", db])
@@ -618,84 +654,57 @@ def test_a_legacy_timezone_fingerprint_that_matches_neither_zone_is_never_a_mism
         "an unknown legacy fingerprint must fall through to corroboration, which "
         "proves this runaway is the leased server"
     )
-    err = capfd.readouterr().err
-    assert "ownership PROVEN by cmdline" in err
-    assert "reason=owner-pid-recycled" not in err
+    assert set(verdicts) == {"cmdline"}
+    assert _reported(capfd.readouterr().err, leader, db)
+    reasons = _reclaim_reasons(alloc_home)
+    assert reasons and alloc.CONDEMN_PID_RECYCLED not in reasons
 
 
 # --------------------------------------------------------------------------- #
 # Direction 2 - the genuine runaway must still die
 # --------------------------------------------------------------------------- #
+@pytest.mark.parametrize("fork_child", [True, False], ids=["group-of-two", "group-of-one"])
 def test_gc_still_stops_a_runaway_server_proven_by_its_command_line(
-        harness, alloc_home, tmp_path, capfd):
+        harness, alloc_home, tmp_path, capfd, monkeypatch, fork_child):
     """The reclaim half. Same fingerprint-less row shape as Direction 1, but the
     live process IS the leased server: it runs an odoo-bin command line naming
     this lease's own database (the shape 50-instance-spinup.sh launches). Its
-    whole GROUP must be stopped and the lease reclaimed."""
+    whole GROUP must be stopped and the lease reclaimed.
+
+    A group of one is how a `workers = 0` instance runs: Odoo forks HTTP workers
+    only when `workers` is configured. It is the boundary case for `_stop_group`,
+    which signals the NEGATIVE pgid - "signal the group" and "signal the pid"
+    coincide there."""
     alloc = _import_allocator()
+    verdicts = _watch_gate(alloc, monkeypatch)
     db = "odoo_17_t_runaway1"
     conf = f"{tmp_path}/conf/{db}-8069.conf"
     leader, child = harness.spawn(
+        fork_child=fork_child,
         argv_tail=[str(_fake_odoo_bin(tmp_path)), "-c", conf, "-d", db])
+    assert bool(child) is fork_child, "test setup: the shape of the process group"
     harness.seed_lease(alloc_home, leader, db_name=db)
     assert _leases(alloc_home)[0]["owner"].get("pid_started") is None
 
     assert alloc.cmd_gc({}) == 0
-    survivors = _wait_dead(harness, leader, child)
+    survivors = _wait_dead(harness, *(pid for pid in (leader, child) if pid))
     assert survivors == [], (
         f"a runaway leased server must STILL be reclaimed; {survivors} survived. "
         "Requiring a fingerprint that old lease rows never recorded would leak "
         "every pre-fingerprint server forever"
     )
-    assert "ownership PROVEN by cmdline" in capfd.readouterr().err
-    assert _leases(alloc_home) == []
-
-
-def test_gc_still_stops_a_runaway_whose_group_has_exactly_one_member(
-        harness, alloc_home, tmp_path, capfd):
-    """The single-process group - the shape a dev instance really runs as.
-
-    Every other reclaim test here spawns a leader WITH a forked child, so a group
-    stop is observable as two deaths. But Odoo forks HTTP workers only when
-    `workers` is configured, and 50-instance-spinup.sh launches `setsid <py>
-    <odoo-bin> -c <conf> -d <db>` with no such default - so on a developer machine
-    the leased server's process GROUP has exactly ONE member. That is the boundary
-    case for `_stop_group`, which signals the NEGATIVE pgid: a group of one is
-    where "signal the group" and "signal the pid" coincide, and where an
-    implementation that quietly resolved the wrong pgid (or fell back to the
-    single-pid path) would still look green everywhere else.
-
-    It went unprotected because the harness branch that stages it could not be
-    entered: `spawn(fork_child=False)` reports child 0, and the interlock asserted
-    that sentinel against `_FORBIDDEN_PIDS`, which contains 0.
-    """
-    alloc = _import_allocator()
-    db = "odoo_17_t_solorunaway"
-    conf = f"{tmp_path}/conf/{db}-8069.conf"
-    leader, child = harness.spawn(
-        fork_child=False,
-        argv_tail=[str(_fake_odoo_bin(tmp_path)), "-c", conf, "-d", db])
-    assert child == 0, "test setup: this test is about a group with NO second member"
-    assert os.getpgid(leader) == leader
-    harness.seed_lease(alloc_home, leader, db_name=db)
-
-    assert alloc.cmd_gc({}) == 0
-    survivors = _wait_dead(harness, leader)
-    assert survivors == [], (
-        f"a runaway whose group has exactly one member must still be reclaimed; "
-        f"{survivors} survived - a group stop that only works when the group has "
-        "children never reclaims a plain `workers = 0` instance"
-    )
-    assert "ownership PROVEN by cmdline" in capfd.readouterr().err
+    assert set(verdicts) == {"cmdline"}
+    assert _reported(capfd.readouterr().err, leader, db)
     assert _leases(alloc_home) == []
 
 
 def test_gc_still_stops_a_runaway_server_proven_by_the_leases_own_port(
-        harness, alloc_home, capfd):
+        harness, alloc_home, capfd, monkeypatch):
     """The second corroborating observation, load-bearing on its own: no
     fingerprint and a command line that names nothing, but the process leads the
     group LISTENING on a port this lease reserved."""
     alloc = _import_allocator()
+    verdicts = _watch_gate(alloc, monkeypatch)
     port = _free_port()
     leader, child = harness.spawn(listen_port=port, argv_tail=["opaque-server-name"])
     # Skip ONLY where the rung is unavailable in BOTH forms (no readable
@@ -711,15 +720,17 @@ def test_gc_still_stops_a_runaway_server_proven_by_the_leases_own_port(
     assert survivors == [], (
         f"holding the lease's own reserved port proves ownership; {survivors} survived"
     )
-    assert "ownership PROVEN by port" in capfd.readouterr().err
+    assert set(verdicts) == {"port"}
+    assert _reported(capfd.readouterr().err, leader)
 
 
 def test_gc_still_stops_a_matching_fingerprint_owner_when_condemned(
-        harness, alloc_home, capfd):
+        harness, alloc_home, capfd, monkeypatch):
     """The pre-existing proof must keep working unchanged: a row WITH a matching
     `pid_started` is signalled on the strength of the fingerprint alone - no
     corroboration required, so the fix cannot have become "corroborate always"."""
     alloc = _import_allocator()
+    verdicts = _watch_gate(alloc, monkeypatch)
     leader, child = harness.spawn(argv_tail=["bystander-shaped-but-fingerprinted"])
     fingerprint = alloc._pid_fingerprint(leader)
     assert fingerprint, "test setup: the spawned process must be fingerprintable"
@@ -734,7 +745,8 @@ def test_gc_still_stops_a_matching_fingerprint_owner_when_condemned(
     assert alloc._stop_owner_group_if_local(_leases(alloc_home)[0]) is True
     survivors = _wait_dead(harness, leader, child)
     assert survivors == [], f"a fingerprint match must still authorise the stop; {survivors} survived"
-    assert "ownership PROVEN by fingerprint" in capfd.readouterr().err
+    assert set(verdicts) == {"fingerprint"}
+    assert _reported(capfd.readouterr().err, leader)
 
 
 # --------------------------------------------------------------------------- #
@@ -767,16 +779,17 @@ def test_heartbeat_backfills_the_fingerprint_only_when_ownership_is_corroborated
     assert owner.get("pid_started") == alloc._pid_legacy_fingerprint(leader), (
         "pid_started must carry the LEGACY shape an older allocator compares with =="
     )
-    assert "recorded the missing owner.pid_started" in capfd.readouterr().err
+    assert _reported(capfd.readouterr().err, leader, db), "a backfill is reported"
 
 
 def test_heartbeat_never_backfills_a_fingerprint_it_cannot_corroborate(
-        harness, alloc_home, capfd):
+        harness, alloc_home, capfd, monkeypatch):
     """The dangerous half of a backfill: stamping whatever process holds the pid
     would convert an honestly-unprovable row into a wrongly-PROVEN one, and every
     later signal would trust it. It must stay absent - and the next gc must still
     refuse to signal."""
     alloc = _import_allocator()
+    verdicts = _watch_gate(alloc, monkeypatch)
     leader, child = harness.spawn(argv_tail=["bystander-not-an-odoo-server"])
     harness.seed_lease(alloc_home, leader, token="dd" * 16,
                        heartbeat_at=int(time.time()))
@@ -791,7 +804,8 @@ def test_heartbeat_never_backfills_a_fingerprint_it_cannot_corroborate(
     assert alloc.cmd_gc({}) == 0
     time.sleep(0.3)
     assert harness.alive(leader) and harness.alive(child)
-    assert f"REFUSING to signal pid {leader}" in capfd.readouterr().err
+    assert set(verdicts) == {None}
+    assert _reported(capfd.readouterr().err, leader)
 
 
 # --------------------------------------------------------------------------- #
@@ -818,9 +832,10 @@ def test_a_dead_pid_is_a_silent_no_op(harness, alloc_home, capfd):
     lease["owner"]["host"] = socket.gethostname()  # same host, provably dead pid
     signalled = {"hit": False}
     alloc._stop_group = lambda *a, **k: signalled.__setitem__("hit", True)
+    capfd.readouterr()
     assert alloc._stop_owner_group_if_local(lease) is False
     assert signalled["hit"] is False, "a dead pid must never reach _stop_group"
-    assert "REFUSING" not in capfd.readouterr().err, (
+    assert capfd.readouterr().err == "", (
         "a dead pid is not a refusal to report - there is nothing to signal"
     )
 
@@ -960,12 +975,13 @@ def test_an_unreadable_boot_id_degrades_to_the_plain_budget_never_to_a_reprieve(
 
 
 def test_park_stops_the_owner_group_before_it_clears_the_pid(
-        harness, alloc_home, tmp_path, capfd):
+        harness, alloc_home, tmp_path, capfd, monkeypatch):
     """Park holds DISK, never MEMORY. The stop is the whole reason park may
     satisfy the teardown gate at all: if park merely cleared the pid, the server
     would keep running with nothing left in the ledger able to name it, and park
     would be a hole in the RAM-leak fix wearing the face of a feature."""
     alloc = _import_allocator()
+    verdicts = _watch_gate(alloc, monkeypatch)
     db = "odoo_17_t_parkstop"
     conf = f"{tmp_path}/conf/{db}-8069.conf"
     leader, child = harness.spawn(
@@ -980,7 +996,8 @@ def test_park_stops_the_owner_group_before_it_clears_the_pid(
         f"park must stop the whole owner process GROUP; {survivors} survived - a park "
         "that leaves the server running frees no RAM and is a teardown loophole"
     )
-    assert "ownership PROVEN by cmdline" in capfd.readouterr().err
+    assert set(verdicts) == {"cmdline"}
+    assert _reported(capfd.readouterr().err, leader, db)
     row = _leases(alloc_home)[0]
     assert row["owner"]["pid"] is None and row["owner"]["pid_started"] is None
     assert row["parked_at"] is not None and row["db_name"] == db, (
@@ -1006,7 +1023,7 @@ def test_park_refuses_a_shared_lease_and_an_already_parked_one(harness, alloc_ho
     assert _leases(alloc_home)[0]["parked_at"] == parked_at
 
 
-def test_park_keeps_a_built_never_served_lease_as_it_stands(harness, alloc_home, capfd):
+def test_park_keeps_a_built_never_served_lease_as_it_stands(harness, alloc_home, capfd, monkeypatch):
     """A database built with --stop-after-init and never served is a RESERVED lease: no server
     pid. It is exactly what a caller keeps past its session - the handback and teardown gates
     offer park for it - so park must accept it: nothing to stop, the database, ports, drop fate
@@ -1016,16 +1033,18 @@ def test_park_keeps_a_built_never_served_lease_as_it_stands(harness, alloc_home,
     harness.seed_lease(alloc_home, None, db_name="odoo_17_t_built", mode="ephemeral",
                        drop_on_release=True, ports=[8069, 8072], built=built)
     token = _leases(alloc_home)[0]["token"]
+    stops = []
+    monkeypatch.setattr(alloc, "_stop_group", lambda *a, **k: stops.append(a))
     capfd.readouterr()
     assert alloc.cmd_park({"token": token, "run_id": "run-A", "park_ttl": "600"}) == 0
-    out, err = capfd.readouterr()
+    out = capfd.readouterr().out
     row = _leases(alloc_home)[0]
     assert row["parked_at"] is not None and row["park_ttl_s"] == 600
     assert row["owner"]["pid"] is None
     assert (row["db_name"], row["ports"], row["drop_on_release"], row["built"]) == (
         "odoo_17_t_built", [8069, 8072], True, built)
     assert alloc._lease_state(row) == alloc.STATE_PARKED
-    assert "nothing was stopped" in err, err
+    assert stops == [], "there is no server to stop"
     assert "ALLOC_DROP_ON_RELEASE=true" in out, "the release-time fate is still reported"
     assert alloc._condemn_reason(row) is None, "a fresh park is protected by its budget"
 
@@ -1118,7 +1137,7 @@ def test_park_of_a_lease_whose_database_survives_raises_no_false_alarm(
     assert "ALLOC_DROP_ON_RELEASE=false" in captured.out, (
         f"a durable lease's park must report the surviving fate too\n{captured.out}"
     )
-    assert "WILL DROP" not in captured.err, (
+    assert "drop_on_release=true" not in captured.err, (
         "a database that survives release must never be reported as doomed - a warning "
         f"that fires on every park is a warning nobody reads\n{captured.err}"
     )
@@ -1168,16 +1187,6 @@ def test_a_park_by_anyone_but_the_owning_run_leaves_its_server_running(
     )
     err = capfd.readouterr().err
     assert "run-A" in err, f"the refusal must name the owning run\n{err}"
-
-
-def test_the_owning_run_parks_its_own_lease(harness, alloc_home, tmp_path):
-    """The other half, so the refusal above cannot pass by refusing everyone."""
-    alloc = _import_allocator()
-    token, leader, child = _running_owned_lease(harness, alloc_home, tmp_path,
-                                                "odoo_17_t_parkown")
-    assert alloc.cmd_park({"token": token, "run_id": "run-A"}) == 0
-    assert _wait_dead(harness, leader, child) == []
-    assert _leases(alloc_home)[0]["parked_at"] is not None
 
 
 def test_an_unowned_lease_parks_on_token_possession(harness, alloc_home, tmp_path):
@@ -1330,7 +1339,7 @@ def test_resume_refuses_a_pid_whose_ownership_it_cannot_corroborate(
     monkeypatch.setattr(alloc, "_db_present", lambda lz, path=None: True)
 
     assert alloc.cmd_resume({"token": token, "pid": stranger}) == 4
-    assert "ownership is NOT proven" in capfd.readouterr().err
+    assert alloc._OUT["error"]["code"] == "OWNERSHIP_UNPROVEN"
     assert _leases(alloc_home)[0]["parked_at"] is not None, (
         "a refused resume must leave the lease parked and pid-less"
     )
@@ -1456,6 +1465,7 @@ def test_resume_tells_a_first_launch_apart_from_a_lost_resume_race(
         "a lease that was never parked and holds no live server is the ordinary first "
         "launch - the one case whose caller-side fallback to `bind` is correct"
     )
+    assert alloc._OUT["error"]["code"] == "NOT_PARKED"
     assert "bind" in capfd.readouterr().err, (
         "and the refusal must name that fallback, or the caller cannot take it"
     )
@@ -1469,7 +1479,9 @@ def test_resume_tells_a_first_launch_apart_from_a_lost_resume_race(
         "a lease already held by a LIVE same-host server is the lost resume race, not a "
         "first launch - it must NOT return the code that means `bind`"
     )
+    assert alloc._OUT["error"]["code"] == "RESUME_RACE"
     err = capfd.readouterr().err
+    # "STOP" is the loser's instruction: the error code alone does not say what to do with the server.
     assert str(mine) in err and "STOP" in err, (
         f"the refusal must name the pid that actually holds the lease and tell the loser to "
         f"stop the server it just launched; got {err!r}"
@@ -1505,25 +1517,3 @@ def test_reap_orphans_can_never_list_a_parked_leases_database(harness, alloc_hom
     unleased, _ = alloc._reap_candidates(
         [{"name": db, "age_s": 10_000.0}], set(), ["odoo_17"], 0)
     assert [c["name"] for c in unleased] == [db]
-
-
-# --------------------------------------------------------------------------- #
-# DOC DIRECTION - no agent-facing prose may license the blind kill
-#
-# This guard exists because of how the defect survived: no test ever compared
-# what the docs CLAIM about the signal decision against what the code DOES.
-# `INSTANCE-LIFECYCLE.md` stated that a recycled-pid condemn means "the
-# fingerprint no longer matches, so the process is stopped ... even though the pid
-# itself is alive" - the exact inverse of the rule. A reader following that
-# sentence would have reintroduced the blind kill believing they were conforming,
-# which is worse than an undocumented rule: it is a document deputising the bug.
-#
-# The asserted invariant is a DIRECTION, not a wording: no doc may say that an
-# unproven, unprovable or PROVEN-RECYCLED pid gets stopped/killed/terminated/
-# signalled. Legitimate prose is untouched - stopping a PROVEN owner, the
-# SIGTERM -> wait -> SIGKILL escalation itself, `_is_stale` CONDEMNING a lease on
-# a mismatch (a lease-level verdict, not a signal), and the `os.kill(pid, 0)`
-# liveness PROBE, which sends no signal at all.
-# --------------------------------------------------------------------------- #
-
-

@@ -106,16 +106,11 @@ def test_breaking_bang_commit_suggests_major(tmp_path):
     assert _suggested_level(_run_auto_dryrun(repo)) == "major"
 
 
-def test_breaking_change_footer_suggests_major(tmp_path):
+# Conventional Commits treats `BREAKING-CHANGE:` as a synonym of `BREAKING CHANGE:`.
+@pytest.mark.parametrize("token", ["BREAKING CHANGE", "BREAKING-CHANGE"])
+def test_breaking_change_footer_suggests_major(tmp_path, token):
     repo = _init_repo(tmp_path)
-    _commit(repo, "refactor: rework engine", body="BREAKING CHANGE: removed public method")
-    assert _suggested_level(_run_auto_dryrun(repo)) == "major"
-
-
-def test_breaking_change_hyphen_footer_suggests_major(tmp_path):
-    # Conventional Commits treats `BREAKING-CHANGE:` as a synonym of `BREAKING CHANGE:`.
-    repo = _init_repo(tmp_path)
-    _commit(repo, "refactor: rework engine", body="BREAKING-CHANGE: dropped a public method")
+    _commit(repo, "refactor: rework engine", body=f"{token}: removed public method")
     assert _suggested_level(_run_auto_dryrun(repo)) == "major"
 
 

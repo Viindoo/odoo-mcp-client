@@ -27,9 +27,7 @@ Contracts protected:
 from __future__ import annotations
 
 import json
-import os
 import re
-import signal
 import socket
 import subprocess
 import sys
@@ -149,6 +147,7 @@ def test_acquire_list_release_round_trip(client, world):
     assert lease["addons_path"] == [str(world["addons"])]
     assert lease["venv_python"] == sys.executable
     assert lease["session_alive"] is True, "a lease acquired inside a live session is protected by it"
+    assert out["venv_missing"] is False and out["warnings"] == [], "a lease with a venv is not flagged"
 
     # INSTANCE_HANDLE carries the contract's field names, filled from the lease.
     assert set(handle) == {"db_name", "http_port", "gevent_port", "db_port", "addons_path", "venv_python",
@@ -225,7 +224,7 @@ def test_a_pool_held_by_a_lease_keeps_the_ordinary_exhausted_remedy(client, worl
     assert err["code"] == "PORT_POOL_EXHAUSTED"
     assert "reason" not in err["diagnostics"]["fields"]
     assert err["remedy"] == errors.TOOL_REMEDIES["PORT_POOL_EXHAUSTED"]["default"]
-    assert "release" in err["remedy"].lower()
+    assert "lease_release" in err["remedy"], "a held pool is freed by releasing a lease"
     _ok(client.call("lease_release", {"lease_token": holder["token"], "run_id": RUN}))
 
 
@@ -627,11 +626,6 @@ def test_a_lease_on_a_row_without_python_is_flagged_and_its_build_refused_as_ven
     assert "venv" in err["remedy"] and "lease_acquire" in err["remedy"]
     jobs_dir = world["home"] / "runtime" / "jobs"
     assert not jobs_dir.is_dir() or not list(jobs_dir.glob("*.json")), "nothing may start"
-
-
-def test_a_lease_with_a_venv_is_not_flagged(client, world):
-    out = _ok(_acquire(client, world))
-    assert out["venv_missing"] is False and out["warnings"] == []
 
 
 # --------------------------------------------------------------------------- #

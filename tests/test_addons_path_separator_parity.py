@@ -14,13 +14,14 @@ on colon for weeks.
 
 CPU-only: no PostgreSQL, no Odoo, no network.
 """
-import importlib.util
 import shutil
 import subprocess
 import textwrap
 from pathlib import Path
 
 import pytest
+
+from conftest import load_module
 
 ROOT = Path(__file__).resolve().parent.parent
 LIB = ROOT / "plugins" / "odoo-ai-agents" / "scripts" / "lib"
@@ -32,14 +33,7 @@ requires_bash = pytest.mark.skipif(
 )
 
 
-def _load_module(name, path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-io = _load_module("instances_io", INSTANCES_IO)
+io = load_module("instances_io", INSTANCES_IO)
 
 # A path with a space is included deliberately - the join/split round trip must
 # survive a non-trivial directory name, not just simple slash-only paths.

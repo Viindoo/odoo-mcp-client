@@ -75,6 +75,8 @@ import pytest
 
 from conftest import ODD_RECORDS, ODD_STRUCTURED_RESULTS, assert_length_is_cheap
 
+from test_spawner_never_writes_code import _denied, _pretooluse_groups  # noqa: E402,F401
+
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_ROOT = ROOT / "plugins" / "odoo-ai-agents"
 HOOK = PLUGIN_ROOT / "hooks" / "block-unowned-lease-mutation.sh"
@@ -88,6 +90,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 ALLOC = 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/lib/allocator.py"'
+_ALLOC_PATH = '"${CLAUDE_PLUGIN_ROOT}/scripts/lib/allocator.py"'
 
 
 def _run(command, *, agent_type="odoo-qa-planner", agent_id="a1", tool="Bash", raw=None):
@@ -104,22 +107,6 @@ def _run(command, *, agent_type="odoo-qa-planner", agent_id="a1", tool="Bash", r
         input=raw if raw is not None else json.dumps(payload),
         capture_output=True, text=True, env=env, timeout=30, check=False,
     )
-
-
-def _denied(proc):
-    assert proc.returncode == 0, f"must exit 0; rc={proc.returncode} stderr={proc.stderr!r}"
-    assert proc.stdout.strip(), "expected a deny JSON on stdout, got nothing"
-    out = json.loads(proc.stdout)
-    hso = out.get("hookSpecificOutput", {})
-    assert hso.get("hookEventName") == "PreToolUse"
-    assert hso.get("permissionDecision") == "deny", f"expected deny, got {out!r}"
-    assert "decision" not in out, (
-        "the SubagentStop {'decision':'block'} shape is a different event's schema and is silently "
-        f"ignored on PreToolUse: {out!r}"
-    )
-    reason = hso.get("permissionDecisionReason") or ""
-    assert reason.strip(), "a deny with no reason strands the caller"
-    return reason
 
 
 def _passed(proc):
@@ -363,6 +350,9 @@ def test_a_help_word_inside_a_quoted_value_buys_no_pass(command):
     # A substitution inside SINGLE quotes is inert text - the shell never runs it.
     "echo 'the incident ran: $(python3 scripts/lib/allocator.py release tok)'",
     "grep -n '`python3 scripts/lib/allocator.py gc`' docs/x.md",
+    # The interpreter runs other code (`-c`) or a module (`-m`), and the script is an argument.
+    f"python3 -c 'print(1)' {_ALLOC_PATH} release tok",
+    "python3 -m json.tool allocator.py release",
 ])
 def test_reading_or_quoting_the_command_is_not_running_it(command):
     """Found by this file, not by review: the first detector matched `allocator.py` + a verb
@@ -408,10 +398,6 @@ def test_documented_residual_is_really_a_residual(command):
 # --------------------------------------------------------------------------- #
 # Registration - the plugin's dominant defect is a correct mechanism nothing calls
 # --------------------------------------------------------------------------- #
-def _pretooluse_groups():
-    return json.loads(HOOKS_JSON.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
-
-
 def test_hooks_json_registers_the_gate_and_its_matcher_reaches_bash():
     """The matcher is evaluated BEFORE the script runs, so a matcher that missed `Bash` would leave
     every case in this file testing a script the harness never invokes."""
@@ -1065,7 +1051,6 @@ def test_a_resume_without_the_adopt_is_refused_and_the_refusal_names_the_adopt(t
 # the script as the VERY NEXT token after python, so any option walked past all four arms.
 # --------------------------------------------------------------------------- #
 _PYOPTS = ["-u", "-I", "-X dev", "-Xdev -W error", "-uB", "-O -s -E"]
-_ALLOC_PATH = '"${CLAUDE_PLUGIN_ROOT}/scripts/lib/allocator.py"'
 
 
 @pytest.mark.parametrize("opts", _PYOPTS)
@@ -1097,14 +1082,6 @@ def test_the_owner_with_interpreter_options_still_passes(tmp_path, opts):
     lines = [_brief("build"), *_eval_acquire()]
     _passed(_run_a4(tmp_path, lines, tool="Bash", tool_input={
         "command": f"python3 {opts} {_ALLOC_PATH} release {C_TOK} --run-id run-R"}))
-
-
-@pytest.mark.parametrize("command", [
-    f"python3 -c 'print(1)' {_ALLOC_PATH} release tok",
-    "python3 -m json.tool allocator.py release",
-])
-def test_code_or_module_instead_of_the_script_is_not_an_invocation(command):
-    _passed(_run(command))
 
 
 # --------------------------------------------------------------------------- #

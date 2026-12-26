@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 
 import pytest
-from conftest import farm_path, real_python3
+from conftest import farm_path, real_python3, process_alive
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -399,14 +399,6 @@ def _reap(proc):
     proc.wait(timeout=10)
 
 
-def _alive(pid):
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
-
-
 def _stop_a_capped_job(tmp_path, monkeypatch, extra_env):
     monkeypatch.setenv("ODOO_AI_HOME", str(tmp_path / "home"))
     pidfile = tmp_path / "child.pid"
@@ -415,13 +407,13 @@ def _stop_a_capped_job(tmp_path, monkeypatch, extra_env):
     try:
         _wait_for(pidfile)
         child = int(pidfile.read_text())
-        assert _alive(child) and jobs.status(rec["job_id"])["state"] == "running"
+        assert process_alive(child) and jobs.status(rec["job_id"])["state"] == "running"
         stopped, detail = jobs.stop(rec["job_id"], grace_s=5)
         assert stopped, detail
         deadline = time.monotonic() + 10
-        while _alive(child) and time.monotonic() < deadline:
+        while process_alive(child) and time.monotonic() < deadline:
             time.sleep(0.1)
-        assert not _alive(child), "stop() did not reach the real child"
+        assert not process_alive(child), "stop() did not reach the real child"
         assert jobs.wait(rec["job_id"], 10)["state"] != "running"
     finally:
         try:

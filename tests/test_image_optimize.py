@@ -5,11 +5,11 @@ file type is never touched; a missing Pillow leaves everything as it was and sti
 
 Run with: python3 -m pytest tests/test_image_optimize.py -q
 """
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+
+from conftest import run_image_script
 
 try:
     from PIL import Image
@@ -22,13 +22,7 @@ SCRIPT = (Path(__file__).resolve().parent.parent / "plugins" / "odoo-ai-agents" 
 
 
 def run(*paths, block_pillow=False):
-    if block_pillow:
-        code = ("import sys, runpy; sys.modules['PIL'] = None; sys.argv = ['image_optimize.py'] + %r; "
-                "runpy.run_path(%r, run_name='__main__')" % ([str(p) for p in paths], str(SCRIPT)))
-        cmd = [sys.executable, "-c", code]
-    else:
-        cmd = [sys.executable, str(SCRIPT)] + [str(p) for p in paths]
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    return run_image_script(SCRIPT, paths, block_pillow=block_pillow)
 
 
 def gradient(mode="RGB", size=(64, 48)):

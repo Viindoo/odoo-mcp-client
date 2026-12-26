@@ -28,7 +28,7 @@ from shutil import which
 import pytest
 
 import odoo_tree_fixtures as trees
-from conftest import farm_path, real_python3
+from conftest import farm_path, real_python3, write_stub
 
 ROOT = Path(__file__).resolve().parent.parent
 STEP45 = ROOT / "plugins" / "odoo-ai-agents" / "scripts" / "setup-steps" / "45-venv.sh"
@@ -36,13 +36,6 @@ DROP = ("python2", "python2.7", "uv", "uvx", "virtualenv", "pyenv")
 SPEC = "virtualenv<20.22"
 
 requires_bash = pytest.mark.skipif(which("bash") is None, reason="bash not available")
-
-
-def _stub(path: Path, body: str) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8")
-    path.chmod(0o755)
-    return path
 
 
 def _venv_maker(record: Path) -> str:
@@ -70,7 +63,7 @@ def _python2(path: Path, record: Path, version: str = "2.7", has_virtualenv: boo
                 echo "py2-virtualenv $0 ${{*:3}}" >> "{record}"
                 dir="${{@: -1}}"
             """) + _venv_maker(record) + "    exit 0\nfi\n"
-    return _stub(path, venv + textwrap.dedent(f"""\
+    return write_stub(path, venv + textwrap.dedent(f"""\
         if [[ "$1" == "-c" ]]; then printf '{version}\\n'; exit 0; fi
         exit 1
         """))
@@ -114,7 +107,7 @@ def world(tmp_path, path_farm):
 
 
 def _uvx(world) -> Path:
-    return _stub(world["stubs"] / "uvx", textwrap.dedent(f"""\
+    return write_stub(world["stubs"] / "uvx", textwrap.dedent(f"""\
         printf '%s\\n' "uvx $*" >> "{world['record']}"
         dir="${{@: -1}}"
         """) + _venv_maker(world["record"]))
@@ -202,7 +195,7 @@ def test_a_python2_that_reports_another_version_on_path_is_not_used(world):
 @requires_bash
 def test_without_uv_an_old_enough_virtualenv_on_path_builds_it(world):
     py2 = _python2(world["stubs"] / "python2.7", world["record"])
-    _stub(world["stubs"] / "virtualenv", textwrap.dedent(f"""\
+    write_stub(world["stubs"] / "virtualenv", textwrap.dedent(f"""\
         if [[ "$1" == "--version" ]]; then echo "virtualenv 20.21.1 from /x/virtualenv/__init__.py"; exit 0; fi
         printf '%s\\n' "virtualenv $*" >> "{world['record']}"
         dir="${{@: -1}}"
@@ -215,7 +208,7 @@ def test_without_uv_an_old_enough_virtualenv_on_path_builds_it(world):
 @requires_bash
 def test_a_virtualenv_too_new_to_target_python2_is_not_used(world):
     _python2(world["stubs"] / "python2.7", world["record"])
-    _stub(world["stubs"] / "virtualenv", textwrap.dedent(f"""\
+    write_stub(world["stubs"] / "virtualenv", textwrap.dedent(f"""\
         if [[ "$1" == "--version" ]]; then echo "virtualenv 20.26.6 from /x"; exit 0; fi
         printf '%s\\n' "virtualenv $*" >> "{world['record']}"
         exit 0
