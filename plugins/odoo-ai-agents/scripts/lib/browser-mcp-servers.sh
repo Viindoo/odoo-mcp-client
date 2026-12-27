@@ -15,6 +15,8 @@
 #   browser_mcp_npx_args <server>   pin + base flags, one per line (no state-root flags)
 #   browser_mcp_spec <server>       JSON {"command","args","env"} with resolved state-root flags
 
+# shellcheck source=shared_python.sh
+. "$(dirname "${BASH_SOURCE[0]}")/shared_python.sh" 2>/dev/null || true
 _BROWSER_MCP_PY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/browser_mcp_servers.py"
 
 # The pin overrides are passed through explicitly so an unexported shell assignment still wins.

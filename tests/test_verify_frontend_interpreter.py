@@ -274,6 +274,26 @@ def test_the_series_catalog_interpreter_runs_the_checks_when_none_is_given(world
     assert res.returncode == EXIT_CANNOT_VERIFY, _out(res)
 
 
+def test_the_default_interpreter_is_the_hosts_never_the_plugins_own(world):
+    """Behaviour: with nothing recorded, the reference checks run on the host's python3, which can
+    have lxml; the plugin's own Python (ai-home/python) holds the standard library only.
+
+    Fails if the checks run on whatever `python3` the plugin's scripts themselves use.
+    """
+    tmp, git_base, repo = world
+    host, host_log = _fake_python(tmp / "bin", "python3", lxml=False)
+    _, shared_log = _fake_python(tmp / "ai-home" / "python" / "bin", "python3", lxml=False)
+    (tmp / "ai-home" / "python" / "ready").touch()
+    ext = _extension(repo, LXML_ONLY_XPATH)
+
+    res = _run(repo, git_base, _catalog(tmp / "c.toml", "19.0", None), ext,
+               PATH=f"{host.parent}{os.pathsep}{os.environ['PATH']}")
+
+    assert res.returncode == EXIT_CANNOT_VERIFY, _out(res)
+    assert shared_log.exists(), "premise: the script's own reads run on the plugin's Python"
+    assert host_log.exists(), _out(res)
+
+
 def test_only_the_row_of_the_resolved_series_supplies_the_interpreter(world):
     """Behaviour: a catalog row of another series is never used for this series' checks.
 

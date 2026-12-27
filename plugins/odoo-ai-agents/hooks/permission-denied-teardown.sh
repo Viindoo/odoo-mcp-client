@@ -31,6 +31,8 @@
 # model-facing gate reminds - a lease it still holds at session end is parked when it records a
 # run and a build, reclaimed otherwise (hooks/session-end-gc.sh).
 set -uo pipefail
+# shellcheck source=../scripts/lib/shared_python.sh
+. "${BASH_SOURCE[0]%/*}/../scripts/lib/shared_python.sh" 2>/dev/null || true
 
 _input="$(cat)"
 

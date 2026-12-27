@@ -30,7 +30,7 @@ session reaches the same artifacts by the same name.
 
 `instances.toml` (the instance catalog, read only through `catalog_read` / `catalog_locate`),
 `runtime/` (the lease registry), `logs/`, `conf/` (generated per-instance `odoo.conf`),
-`i18n.json` (the cross-project translation glossary), `venvs/`, `tools/pylint-<series>/`,
+`i18n.json` (the translation glossary), `python/`, `venvs/`, `tools/pylint-<series>/`,
 `workspaces/`, `.gitignore`.
 
 ## Tier-2 SHARE list

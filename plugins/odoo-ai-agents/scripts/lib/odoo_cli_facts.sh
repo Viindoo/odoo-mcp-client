@@ -60,11 +60,14 @@
 #       before the default file, so both name <conf>. On the `odoo` package OPENERP_SERVER is
 #       exported EMPTY: never read there (19.0+ only warns when it is non-empty). The 19.0+
 #       option --dev also reads $ODOO_DEV: it is unset, so a developer's shell never turns the
-#       developer features on in a server the plugin launches. Needs odoo_cli_facts run first
-#       (ODOO_CLI_CORE_PACKAGE).
+#       developer features on in a server the plugin launches. PATH is the host's: the plugin's
+#       own Python (shared_python.sh) is not the `python3` of an Odoo process. Needs
+#       odoo_cli_facts run first (ODOO_CLI_CORE_PACKAGE).
 #
 # Portable to bash 3.2 (macOS).
 
+# shellcheck source=shared_python.sh
+. "$(dirname "${BASH_SOURCE[0]}")/shared_python.sh" 2>/dev/null || true
 _ODOO_CLI_FACTS_PY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/odoo_source_facts.py"
 
 odoo_cli_facts() {
@@ -139,6 +142,7 @@ odoo_developer_flag() {
 }
 
 odoo_isolated_rc_env() {
+    use_host_path 2>/dev/null || true
     unset ODOO_DEV
     export ODOO_RC="${1:-}"
     if [[ "${ODOO_CLI_CORE_PACKAGE:-}" == "openerp" ]]; then

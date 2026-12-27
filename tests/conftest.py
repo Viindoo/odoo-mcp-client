@@ -92,6 +92,12 @@ from odoo_local_mcp_harness import scrub_ambient_values  # noqa: E402
 
 scrub_ambient_values(os.environ)
 
+# State-root determinism. The hooks, steps and scripts keep their state under $ODOO_AI_HOME, else
+# ~/.odoo-ai, and run on the plugin's own Python when that directory has one. A test that names no
+# state root gets an empty one, never the developer's.
+os.environ["ODOO_AI_HOME"] = tempfile.mkdtemp(prefix="odoo-ai-tests-state-")
+atexit.register(shutil.rmtree, os.environ["ODOO_AI_HOME"], True)
+
 # A launch on a host short of memory waits for room before it starts Odoo. A suite running on a
 # loaded machine would wait for its stub builds, so the wait is off unless a test sets it itself.
 os.environ["ODOO_AI_MEMORY_RESERVE"] = "0"

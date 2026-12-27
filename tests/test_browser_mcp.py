@@ -65,8 +65,9 @@ def test_eager_server_starts_through_the_bundled_launcher(mcp):
     set), so the eager server must start through the launcher that resolves it."""
     spec = mcp["mcpServers"][EAGER_SERVER]
     assert spec.get("type") == "stdio"
-    assert spec.get("command") == "python3"
+    assert spec.get("command") == "sh"
     assert spec.get("args") == [
+        "${CLAUDE_PLUGIN_ROOT}/scripts/run-python.sh",
         "${CLAUDE_PLUGIN_ROOT}/scripts/mcp/browser_mcp_launch.py", EAGER_SERVER
     ]
     assert LAUNCHER.is_file()

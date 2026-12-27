@@ -50,6 +50,7 @@ import plugin_mcp_servers  # noqa: E402  (sibling lib; resolves via the path ins
 import browser_mcp_servers  # noqa: E402  (sibling lib; the browser launch SSOT)
 
 # Gemini expands these in gemini-extension.json (extension directory, path separator).
+GEMINI_RUN_PYTHON_ARG = "${extensionPath}${/}scripts${/}run-python.sh"
 GEMINI_LAUNCHER_ARG = "${extensionPath}${/}scripts${/}mcp${/}browser_mcp_launch.py"
 
 
@@ -70,7 +71,7 @@ def _codex_entry(server: str) -> dict:
 
 def _gemini_entry(server: str) -> dict:
     """The bundled launcher, which adds the state-root flags at every start."""
-    return {"command": "python3", "args": [GEMINI_LAUNCHER_ARG, server]}
+    return {"command": "sh", "args": [GEMINI_RUN_PYTHON_ARG, GEMINI_LAUNCHER_ARG, server]}
 
 
 def build_gemini_extension(servers: list, plugin_meta: dict) -> dict:

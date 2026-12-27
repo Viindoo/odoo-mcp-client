@@ -81,6 +81,8 @@ browser MCP setup, and other-AI-tool configs are in each plugin's README.
 
 ## Requirements
 
+- **Python** - the `odoo-ai-agents` plugin prepares its own Python 3.12 or newer on first use; on a
+  machine with no network, install `uv` or Python 3.12 or newer first
 - **Odoo Semantic MCP server URL** - `https://odoo-semantic.viindoo.com/mcp` (or your self-hosted instance)
 - **API key** - format `osm_<alphanumeric>`, obtain from the [install page](https://odoo-semantic.viindoo.com/install/)
 - Claude Code with MCP support (v2.1.x or newer)

@@ -28,6 +28,8 @@
 #     (scripts/lib/auto_mode_facts.py `converge`, the same write as the step's `apply`): the
 #     machine facts are derived once and the settings file is written at most once.
 set -uo pipefail
+# shellcheck source=../scripts/lib/shared_python.sh
+. "${BASH_SOURCE[0]%/*}/../scripts/lib/shared_python.sh" 2>/dev/null || true
 
 if [ "${ODOO_AI_NO_AUTO_PERMS:-0}" = "1" ]; then
   exit 0

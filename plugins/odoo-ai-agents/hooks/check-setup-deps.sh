@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # check-setup-deps.sh - SessionStart readiness probe for odoo-ai-agents visual stack.
-# READ-ONLY: never writes, never installs, never blocks the session.
+# Never installs, never blocks the session; writes nothing except to retire the plugin's own Python
+# when that no longer starts (scripts/lib/shared_python.sh).
 # Prints a one-block hint (<=4 lines) when deps are missing; stays silent when all is well.
 # Its SessionStart context is the orchestration digest, the configured response language when set,
 # and, on an unattended session, one sentence saying so and where the gates are described.
 # Always exits 0.
 set -uo pipefail
+# shellcheck source=../scripts/lib/shared_python.sh
+. "${BASH_SOURCE[0]%/*}/../scripts/lib/shared_python.sh" 2>/dev/null || true
 
 missing=()
 
@@ -27,10 +30,15 @@ fi
 _plugin_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../scripts/lib" 2>/dev/null && pwd)"
 # The interpreter of every python read below: `sys.executable` of the `python3` on PATH, so a
 # version-manager shim (about forty processes per call) runs once, not once per read. Empty when
-# there is no python3; the reads are then skipped.
+# there is no python3; the reads are then skipped. When the plugin's own Python is the one that no
+# longer starts, the host's python3 takes its place here and in every later hook.
 _py=""
 if command -v python3 >/dev/null 2>&1; then
   _py="$(python3 -c 'import sys; print(sys.executable)' 2>/dev/null)"
+  if [ -z "${_py}" ] && use_shared_python 2>/dev/null && ! prove_shared_python; then
+    missing+=("the plugin's own Python (it no longer starts)")
+    _py="$(python3 -c 'import sys; print(sys.executable)' 2>/dev/null)"
+  fi
   [ -n "${_py}" ] && [ -x "${_py}" ] || _py=python3
 fi
 if [ -n "${_py}" ] && [ -f "${_plugin_lib}/browser_mcp_servers.py" ]; then

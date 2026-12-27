@@ -53,6 +53,8 @@
 #     one is not found, and the gate passes.
 
 set -uo pipefail
+# shellcheck source=../scripts/lib/shared_python.sh
+. "${BASH_SOURCE[0]%/*}/../scripts/lib/shared_python.sh" 2>/dev/null || true
 
 _pass() { exit 0; }
 

@@ -23,6 +23,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/shared_python.sh
+source "$SCRIPT_DIR/../lib/shared_python.sh"
 LIB="$SCRIPT_DIR/../lib/youtube_config.py"
 OAUTH="$SCRIPT_DIR/../lib/youtube_oauth.py"
 

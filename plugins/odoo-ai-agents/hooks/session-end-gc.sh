@@ -130,6 +130,8 @@
 # database at all (only capacity from provably-dead owners), so it is no longer a link.
 
 set -uo pipefail
+# shellcheck source=../scripts/lib/shared_python.sh
+. "${BASH_SOURCE[0]%/*}/../scripts/lib/shared_python.sh" 2>/dev/null || true
 
 # The real bound on the reaping, now that no hook budget truncates it. gc gets
 # room for several orphans at up to 10s of SIGTERM grace each (_stop_group);

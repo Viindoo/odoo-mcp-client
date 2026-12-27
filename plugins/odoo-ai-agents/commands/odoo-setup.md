@@ -120,7 +120,11 @@ Map: page 1 = `instance`, `venv`, `browser`, `auto-mode`; page 2 = `docs-site` +
 
 ## Steps for the AI agent
 
-0. **Preflight - two gates** (`references/odoo-setup/preflight.md`; no changes made, before the plan).
+0. **The plugin's Python, then the two gates** (before the plan).
+   - **Python** (every filter, the conversation included): `"$STEPS_DIR/02-python.sh" check`, else `apply`. It
+     writes only under the state root; `uv` may download a Python into its own directory. On a failure tell the
+     operator the machine needs `uv` or Python 3.12 or newer, and go on: the plugin runs on the host's `python3`.
+   - The gates (`references/odoo-setup/preflight.md`) make no changes.
    - **Gate #1 - Odoo Semantic MCP connection**: the tool call `mcp__plugin_odoo-semantic-mcp_odoo-semantic__list_available_versions`
      (fallback `cli_help`) is authoritative; `00-osm-gate.sh check` is a secondary signal. Not found: stop, no
      changes, tell the user `/odoo-semantic-mcp:connect`, `/reload-plugins`, re-run. 401: stop, suggest `connect`.
@@ -161,7 +165,7 @@ Map: page 1 = `instance`, `venv`, `browser`, `auto-mode`; page 2 = `docs-site` +
 
 ## Step notes (what each `apply` does)
 
-Read the note of a step before running it: `steps-core.md` for `10-browser-mcp`, `12-browser-mcp-optin`,
+Read the note of a step before running it: `steps-core.md` for `02-python`, `10-browser-mcp`, `12-browser-mcp-optin`,
 `20-browser-deps`, `30-permissions`, `32-permissions-state-root`, `34-auto-mode`, `35-skill-listing-budget`, `36-claude-tmpdir`, `38-project-state`,
 `40-instance-profile`, `45-venv` (rebuild and create), `46-server-wide`, `47-instance-reset` (only via `--reset`),
 `48-db-local-auth`, `50-instance-spinup`; `steps-publishing.md` for `60-docs-site`, `65-author-profile`,

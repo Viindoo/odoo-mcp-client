@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """odoo_media_server.py - entry point of the `odoo-media` stdio MCP server (narration speech and
 YouTube publishing: the tools that need a value the operator configured through the plugin's
-options). Launch: python3 <plugin>/scripts/mcp/odoo_media_server.py
+options). Launch: sh <plugin>/scripts/run-python.sh <plugin>/scripts/mcp/odoo_media_server.py
 
 Shares the protocol frame, the error table and the degraded PYTHON_TOO_OLD loop with odoo-local
 (scripts/mcp/odoo_local_server.py); the values reach this process as environment variables the

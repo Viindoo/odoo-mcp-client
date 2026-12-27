@@ -382,6 +382,8 @@ ODOO_DB_PY="$LIB_DIR/odoo_db.py"
 # Policy: snippets/odoo-bin-resource-limits.md. Values: scripts/lib/resource_limits.sh.
 # shellcheck source=../lib/resource_limits.sh
 source "$LIB_DIR/resource_limits.sh"
+# shellcheck source=../lib/shared_python.sh
+source "$LIB_DIR/shared_python.sh"
 # exec_memory_capped: every odoo-bin below runs in a memory-capped scope of its own, so exceeding
 # the cap kills odoo-bin alone (status 137), never the session that launched it.
 # shellcheck source=../lib/run_bounded.sh

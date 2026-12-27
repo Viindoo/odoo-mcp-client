@@ -34,6 +34,8 @@
 #   ODOO_GIT_BASE=/srv/odoo bash discover_odoo.sh
 
 set -euo pipefail
+# shellcheck source=shared_python.sh
+. "$(dirname "${BASH_SOURCE[0]}")/shared_python.sh" 2>/dev/null || true
 
 # ---------------------------------------------------------------------------
 # Defaults

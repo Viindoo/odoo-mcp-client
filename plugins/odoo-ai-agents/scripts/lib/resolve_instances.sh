@@ -41,6 +41,10 @@
 # are COMMA-separated, uniformly, across every indexed series 8.0-19.0.
 ADDONS_PATH_SEP=','
 
+# The launcher lookup below runs python3.
+# shellcheck source=shared_python.sh
+. "$(dirname "${BASH_SOURCE[0]}")/shared_python.sh" 2>/dev/null || true
+
 # Populate the NAMED array $1 by splitting addons-path string $2 on the SSOT
 # separator (tolerates a stray legacy colon so an old caller degrades, never
 # hard-fails). Every setup-step that scans addons_path entries for odoo-bin or

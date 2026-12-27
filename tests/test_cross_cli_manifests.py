@@ -205,16 +205,20 @@ def test_derived_manifests_launch_the_bundled_browser_families_from_the_launch_s
         assert codex_mcp_data.get(name) == {
             "command": "npx", "args": ["-y"] + launch_ssot.npx_args(name, {})}, name
         assert gemini_servers.get(name) == {
-            "command": "python3",
-            "args": ["${extensionPath}${/}scripts${/}mcp${/}browser_mcp_launch.py", name]}, name
+            "command": "sh",
+            "args": ["${extensionPath}${/}scripts${/}run-python.sh",
+                     "${extensionPath}${/}scripts${/}mcp${/}browser_mcp_launch.py", name]}, name
     assert set(codex_mcp_data) == set(bundled_browser_servers)
     assert set(gemini_servers) == set(bundled_browser_servers)
 
 
-def test_the_gemini_launcher_path_exists_in_the_extension(gemini_data):
+def test_the_gemini_launcher_paths_exist_in_the_extension(gemini_data):
     for entry in gemini_data.get("mcpServers", {}).values():
-        rel = entry["args"][0].replace("${extensionPath}", "").replace("${/}", "/").lstrip("/")
-        assert (PLUGIN_ROOT / rel).is_file(), rel
+        paths = [a for a in entry["args"] if a.startswith("${extensionPath}")]
+        assert len(paths) == 2, entry["args"]
+        for path in paths:
+            rel = path.replace("${extensionPath}", "").replace("${/}", "/").lstrip("/")
+            assert (PLUGIN_ROOT / rel).is_file(), rel
 
 
 # ---------------------------------------------------------------------------

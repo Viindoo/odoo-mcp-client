@@ -1,9 +1,9 @@
 {
   "mcpServers": {
-    "chrome-devtools": { "type": "stdio", "command": "python3", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/mcp/browser_mcp_launch.py", "chrome-devtools"] },
-    "odoo-local": { "type": "stdio", "command": "python3", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/mcp/odoo_local_server.py"] },
+    "chrome-devtools": { "type": "stdio", "command": "sh", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/run-python.sh", "${CLAUDE_PLUGIN_ROOT}/scripts/mcp/browser_mcp_launch.py", "chrome-devtools"] },
+    "odoo-local": { "type": "stdio", "command": "sh", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/run-python.sh", "${CLAUDE_PLUGIN_ROOT}/scripts/mcp/odoo_local_server.py"] },
     "odoo-media": {
-      "type": "stdio", "command": "python3", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/mcp/odoo_media_server.py"],
+      "type": "stdio", "command": "sh", "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/run-python.sh", "${CLAUDE_PLUGIN_ROOT}/scripts/mcp/odoo_media_server.py"],
       "env": {
         "SPEECH_API_KEY": "${user_config.speech_api_key}",
         "YOUTUBE_CLIENT_ID": "${user_config.youtube_client_id}",

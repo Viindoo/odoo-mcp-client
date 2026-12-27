@@ -16,7 +16,8 @@ paths:
   browser with long waits - is listed in `SERIAL_TESTS` in `tests/conftest.py` and nowhere else;
   it runs alone after the parallel pass.
 - During a session `python3` on PATH is the interpreter that runs pytest, so a script or hook
-  under test runs on it; a test that builds its own PATH names its own.
+  under test runs on it; a test that builds its own PATH names its own. The suite's default
+  state root is an empty throwaway directory, so a developer's shared interpreter never runs it.
 - The suite runs on Linux and on macOS. Ask the system about a process through `process_alive`,
   `process_running` and `process_command_line` of `tests/conftest.py`. `/proc` is named only by a
   test whose subject is a Linux facility; it skips, or leaves that one check out, where the

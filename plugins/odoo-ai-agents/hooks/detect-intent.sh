@@ -15,6 +15,8 @@
 # in the context, and every repeat was a few hundred tokens that stayed there too. Compaction drops
 # it, so it is said again once after one.
 set -uo pipefail
+# shellcheck source=../scripts/lib/shared_python.sh
+. "${BASH_SOURCE[0]%/*}/../scripts/lib/shared_python.sh" 2>/dev/null || true
 
 # --- Read stdin JSON ---
 _input=$(cat)

@@ -36,6 +36,8 @@
 # differ by orders of magnitude on tens of MB. Without python3 the readers fall back to grep and
 # jq, and _tl_prepare prepares nothing.
 
+# shellcheck source=../scripts/lib/shared_python.sh
+. "${BASH_SOURCE[0]%/*}/../scripts/lib/shared_python.sh" 2>/dev/null || true
 _TL_PY="${BASH_SOURCE[0]%/*}/transcript_lines.py"
 _TL_DIR=""
 _TL_OF=""

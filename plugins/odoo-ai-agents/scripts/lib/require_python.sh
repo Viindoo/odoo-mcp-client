@@ -27,6 +27,10 @@
 # The plugin supports hosts with and without Docker, and with and without a system python; a
 # preflight is how "without" becomes a diagnosable answer instead of a silent no-op.
 #
+# WHICH INTERPRETER. Sourcing this file loads shared_python.sh: `python3` is the plugin's shared
+# environment when it is usable, else the host's. An environment that no longer starts is retired
+# and the host's python3 is tried in its place.
+#
 # CONTRACT
 #   require_python3 [label] [module ...]
 #                           - 0 when the `python3` on PATH - the interpreter every step and
@@ -51,11 +55,18 @@
 # and the SessionStart hooks that run these steps have a few seconds in all.
 PROVEN_PYTHON3=python3
 
+# shellcheck source=shared_python.sh
+. "$(dirname "${BASH_SOURCE[0]}")/shared_python.sh"
+
 require_python3() {
     local label="${1:-this step}"; shift || true
     local out rc=0 resolved="" mods="" m
     for m in "${@:-tomllib}"; do mods="${mods:+$mods, }$m"; done
     out="$(python3 -c "import sys, $mods; sys.stdout.write(sys.executable)" 2>&1)" || rc=$?
+    if [[ "$rc" -ne 0 ]] && use_shared_python && ! prove_shared_python; then
+        rc=0
+        out="$(python3 -c "import sys, $mods; sys.stdout.write(sys.executable)" 2>&1)" || rc=$?
+    fi
     if [[ "$rc" -eq 0 && -n "$out" ]]; then
         if [[ -x "$out" ]]; then
             PROVEN_PYTHON3="$out"
@@ -75,6 +86,7 @@ require_python3() {
     echo "  instance catalog through python and would otherwise report an empty catalog instead" >&2
     echo "  of a missing interpreter." >&2
     echo "  Choose ONE:" >&2
+    echo "    - run /odoo-ai-agents:odoo-setup: it prepares a Python for the plugin; or" >&2
     echo "    - install a python3 providing: $mods" >&2
     echo "      (tomllib means 3.11 or newer - it is how instances.toml is read); or" >&2
     echo "    - if one IS installed, put it first on PATH and re-run this step: deactivate an" >&2

@@ -43,6 +43,11 @@ session holds (`lease_list` scope `all`, `age_s`) with the `lease_gc` remedy. Th
 
 ## Step notes (what each `apply` does)
 
+- **02-python** - builds the one Python the plugin's hooks, scripts and local servers run on,
+  under `<state root>/python/`, shared by every installed version of the plugin. The interpreter
+  is Python 3.12 or newer, from `uv` (which downloads one when the host has none), else from a
+  host Python that new. A working one is never replaced. Odoo itself and everything step 45
+  builds keep the interpreter of their instance row.
 - **10-browser-mcp** - wires the browser MCP *registry* for **Codex CLI** and
   **Gemini CLI** only (a `[mcp_servers.*]` table in `$CODEX_CONFIG` and an
   `mcpServers.*` entry with `"trust": true` in `$GEMINI_SETTINGS`). For
@@ -76,7 +81,7 @@ session holds (`lease_list` scope `all`, `age_s`) with the `lease_gc` remedy. Th
   rules are written for every state root.
   Writes `permissions.allow[]` ONLY (never `deny[]`/`ask[]`/
   `additionalDirectories`), and its Write/Edit rules cover ONLY
-  `$ODOO_AI_HOME/projects/**` (see `snippets/state-root-resolution.md`), EXCLUDING `bin/`,
+  `$ODOO_AI_HOME/projects/**` (see `snippets/state-root-resolution.md`), EXCLUDING `bin/`, `python/`,
   `venvs/`, `node_tools/`, `setup-scripts/`, `runtime/`, and `instances.toml`. Never
   writes the odoo-semantic-mcp permission prefix - that permission's owner is
   `plugins/odoo-semantic-mcp/commands/connect.md` step 5; this step's `check`
@@ -220,4 +225,4 @@ session holds (`lease_list` scope `all`, `age_s`) with the `lease_gc` remedy. Th
   (`odoo-bin` with no developer option, or `docker compose up -d`), polls the instance's start page
   until it answers HTTP 200, prints the URL. The series comes from CONFIRM #7 (never silently
   defaulted). The Python interpreter comes from the instance `python` field /
-  `$ODOO_PYTHON` / `python3`.
+  `$ODOO_PYTHON` / the host's `python3`.
