@@ -882,7 +882,7 @@ fi
 # ---------------------------------------------------------------------------
 # T2-REFS: new JS imports resolve, xpath insertions keep t-if/t-else chains whole, and the
 # added lines fix no colour scheme (dark sheets registered, no literal colour).
-# scripts/lib/frontend_static_checks.py prints BLOCK|WARN|INFO|<file>:<line>|<message>.
+# scripts/lib/frontend_static_checks.py prints BLOCK|WARN|INFO|UNRUN|<file>:<line>|<code>|<message>.
 # Addons dirs searched: the worktree top, the parent of every changed file's module, and the
 # resolved Odoo checkout's addons dirs (when the series resolved to one).
 # ---------------------------------------------------------------------------
@@ -944,13 +944,13 @@ else
         ${SCSS_FILES[@]+"${SCSS_FILES[@]}"} ${XML_FILES[@]+"${XML_FILES[@]}"} ${JS_FILES[@]+"${JS_FILES[@]}"}
     _REFS_BLOCK_BEFORE=$BLOCK_COUNT
     _REFS_WARN_BEFORE=$WARN_COUNT
-    while IFS='|' read -r _sev _loc _msg; do
+    while IFS='|' read -r _sev _loc _code _msg; do
         case "$_sev" in
-            BLOCK) _block "$_loc - $_msg" ;;
-            WARN)  _warn  "$_loc - $_msg" ;;
-            INFO)  _info  "$_loc - $_msg" ;;
+            BLOCK) _block "$_loc - $_code: $_msg" ;;
+            WARN)  _warn  "$_loc - $_code: $_msg" ;;
+            INFO)  _info  "$_loc - $_code: $_msg" ;;
             UNRUN)
-                _cannot_verify "$_loc - $_msg [interpreter source: $SERIES_PY_SRC] - DO NOT treat as pass"
+                _cannot_verify "$_loc - $_code: $_msg [interpreter source: $SERIES_PY_SRC] - DO NOT treat as pass"
                 [[ "$T2_REFS_STATUS" == RAN* ]] \
                     && T2_REFS_STATUS="DID NOT RUN (a reference check needs a library $SERIES_PY lacks)"
                 ;;

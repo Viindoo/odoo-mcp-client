@@ -145,7 +145,7 @@ TOOL_REMEDIES = {
     "SHARED_NOT_PARKABLE": "A shared lease cannot be parked and needs no teardown: leave it for its readers (lease_gc reclaims it once its server is gone); lease_release it only when the user explicitly asks to stop that render server.",
     "NOT_RUNNING": "The lease is already parked (or its registry row is orphaned), so there is nothing left to park and parking again would only re-stamp its budget: to use it again call instance_serve on it (a parked lease resumes); when you are done with it, lease_release it.",
     "NOT_PARKED": "The lease is not parked: call instance_serve normally.",
-    "RESUME_RACE": "Another caller already resumed this lease and its server is running: attach to that instance (instance_status) instead of launching a second one.",
+    "RESUME_RACE": "Another caller already resumed this lease and its server is running: call instance_serve again with the same lease_token - it attaches to that server and returns its url. If it still refuses after that server has had time to start: lease_park the lease, then instance_serve it again.",
     "DB_GONE": "The parked lease's database no longer exists: lease_release it, then lease_acquire and instance_build a fresh instance.",
     "WRONG_HOST": "The lease was recorded on another host: operate on it from that host, or lease_acquire your own.",
     "PID_NOT_ALIVE": "The server pid is not alive here: call instance_serve again; report to the user if it keeps failing.",

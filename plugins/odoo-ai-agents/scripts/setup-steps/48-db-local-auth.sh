@@ -26,6 +26,11 @@
 #   revert [--series X.Y] [--profile P]      Remove the managed block and reload.
 #   With no --series, every declared instance is processed.
 #
+# `apply` reports each verification verdict as one stdout line beside its words:
+#   RUNG_1=ok|failed|skipped CLUSTER=<container> [REASON=not_permitted|view_absent]
+#   RUNG_2=ok|failed|skipped CLUSTER=<container> USER=<role> [REASON=...]
+#   RUNG_3=ok|failed|undetermined INSTANCE=<series[:profile]> [EXIT=<preflight exit>]
+#
 # CONFIG (env overrides):
 #   ODOO_AI_HOME       machine-global state dir      (default $HOME/.odoo-ai)
 #   ODOO_AI_INSTANCES  full-path override for instances.toml
@@ -639,23 +644,30 @@ _verify_cluster_rungs() {
     local errs=""
     if ! errs="$(_psql_scalar docker "$container" "" "$su" "" \
             "SELECT count(*) FROM pg_hba_file_rules WHERE error IS NOT NULL")"; then
+        local why=""
         if pg_err_denied; then
+            why="not_permitted"
             echo "  rung 1 SKIPPED: role '$su' is not PERMITTED to read pg_hba_file_rules"
             echo "         (superuser-only) - the view exists, this role may not read it"
             echo "  rung 2 SKIPPED: same reason - so the parse-error regression check and"
             echo "         the read-back are both unavailable. Rung 3 still decides."
         else
+            why="view_absent"
             echo "  rung 1 SKIPPED: pg_hba_file_rules is not available on this cluster"
             echo "         (it exists from PostgreSQL 10)"
             echo "  rung 2 SKIPPED: same reason - the rule cannot be read back from the server"
         fi
+        echo "RUNG_1=skipped CLUSTER=$container REASON=$why"
+        echo "RUNG_2=skipped CLUSTER=$container USER=$user REASON=$why"
         return 0
     fi
     if [[ -n "$baseline" && "$errs" -gt "$baseline" ]]; then
+        echo "RUNG_1=failed CLUSTER=$container"
         echo "x $container: the edited pg_hba.conf has $errs parse error(s), up from" >&2
         echo "  $baseline before the edit. Revert with: $(basename "$0") revert" >&2
         return 1
     fi
+    echo "RUNG_1=ok CLUSTER=$container"
     echo "  rung 1 ok: pg_hba.conf parse errors $errs (baseline $baseline)"
     local a live=""
     for a in $addrs; do
@@ -664,6 +676,7 @@ _verify_cluster_rungs() {
                AND auth_method = 'trust' AND address = '${a%%/*}'
                AND '$user' = ANY(user_name)")" || live=""
         if [[ -z "$live" || "$live" -lt 1 ]]; then
+            echo "RUNG_2=failed CLUSTER=$container USER=$user"
             echo "x $container: the server does not parse a trust rule for role '$user' at" >&2
             echo "  ${a%%/*} out of the file it reads, so the bytes this step wrote are not" >&2
             echo "  the rule it needed to write. Revert with:" >&2
@@ -671,6 +684,7 @@ _verify_cluster_rungs() {
             return 1
         fi
     done
+    echo "RUNG_2=ok CLUSTER=$container USER=$user"
     echo "  rung 2 ok: the server parses the managed rule(s) for role '$user' from the file"
     echo "         (this reads the FILE, not the loaded ruleset - rung 3 checks that)"
     return 0
@@ -894,7 +908,8 @@ ${inst_container}
         _preflight_from_host "${INST_PYTHON:-}" "${INST_DB_HOST:-localhost}" \
             "${INST_DB_USER:-odoo}" "${INST_DB_PORT:-}" "${INST_ODOO_ROOT:-}" || rc=$?
         case "$rc" in
-            0) echo "  rung 3 ok: $label - Odoo authenticated from the host, no password"
+            0) echo "RUNG_3=ok INSTANCE=$label"
+               echo "  rung 3 ok: $label - Odoo authenticated from the host, no password"
                proven=$((proven + 1)) ;;
             # 20 means the QUESTION could not be asked: this instance declares no
             # runnable interpreter, which a `run_mode = "docker"` instance does BY
@@ -902,11 +917,13 @@ ${inst_container}
             # `check` already treats 20 as undeterminable; counting it as unproven
             # here made the step report FAILURE - and advise reverting the block
             # that had just made a sibling instance on the same cluster work.
-            20) echo "  rung 3 UNDETERMINED for $label: no runnable 'python' is declared, so"
+            20) echo "RUNG_3=undetermined INSTANCE=$label"
+                echo "  rung 3 UNDETERMINED for $label: no runnable 'python' is declared, so"
                 echo "         Odoo's own connection cannot be reproduced from here. Neither a"
                 echo "         yes nor a no; nothing is claimed for this instance."
                 echo "         fix (optional): 45-venv.sh record-env --series $series" ;;
-            *) echo "x rung 3 FAILED for $label (exit $rc): the reconnect above did not report" >&2
+            *) echo "RUNG_3=failed INSTANCE=$label EXIT=$rc"
+               echo "x rung 3 FAILED for $label (exit $rc): the reconnect above did not report" >&2
                echo "  DB_AUTH=ok, so this step's success is NOT claimed - the verdict and its" >&2
                echo "  remedy are the ones the reconnect printed. Undo with" >&2
                echo "  '$(basename "$0") revert', or restore the backup path printed above." >&2

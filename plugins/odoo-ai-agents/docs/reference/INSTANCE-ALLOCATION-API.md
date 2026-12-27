@@ -167,7 +167,7 @@ Every non-zero exit names one code with one exit code. Remedies are the CLI's; t
 | `DB_GONE` | 5 | the parked lease's database is gone | release the lease, then build a fresh instance |
 | `NO_ANCHOR` | 5 | the caller has no session anchor | run inside an agent session or export `ODOO_AI_SESSION_ANCHOR` |
 | `NO_CREATEDB` | 6 | the role lacks CREATEDB | grant CREATEDB, or use `--mode exclusive`, or `--no-create` |
-| `RESUME_RACE` | 6 | another caller already resumed this lease | stop the server you launched and attach to the running one |
+| `RESUME_RACE` | 6 | another caller already resumed this lease | stop the server you launched, then serve this lease again: that attaches to the running server |
 | `CREATEDB_UNDETERMINABLE` | 7 | CREATEDB could not be determined | `45-venv.sh record-env`, declare `db_run_mode`, or start the cluster |
 | `DB_AUTH_DENIED` | 8 | Odoo cannot authenticate to the cluster | run `/odoo-ai-agents:odoo-setup` |
 | `DB_UNREACHABLE` | 9 | the database cluster did not answer | start the cluster, or correct `db_host` / `db_port` |

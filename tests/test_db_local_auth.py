@@ -14,8 +14,8 @@ something" but the four properties that make that acceptable:
   * success is claimed only after RECONNECTING - the two rungs that read the
     server's opinion of its own config can explain a failure, never prove one.
 
-The step reports in sentences; a case reads its exit code, the file, the backups, the docker calls,
-the rung markers (`rung N ok|FAILED|SKIPPED|UNDETERMINED`) and the commands it names.
+A case reads the step's exit code, the file, the backups, the docker calls, its `RUNG_<n>=` verdict
+lines and the commands it names - never the sentences around them.
 
 Everything is CONSTRUCTED: `docker` and `sudo` are made unreachable and replaced
 by recording stubs, the "container filesystem" is a tmp directory, and the
@@ -606,6 +606,24 @@ def test_an_idempotent_reapply_adds_no_backup_and_changes_no_byte(tmp_path):
 # --------------------------------------------------------------------------- #
 # Guard 23 - the anti-assumption guard: verify by RECONNECTING
 # --------------------------------------------------------------------------- #
+def _rungs(res):
+    """{(rung, instance label or cluster): fields} of the `RUNG_<n>=<result> KEY=value` lines."""
+    out = {}
+    for line in res.stdout.splitlines():
+        if not line.startswith("RUNG_"):
+            continue
+        head, *fields = line.split()
+        rung, result = head[len("RUNG_"):].split("=")
+        facts = dict(field.split("=", 1) for field in fields)
+        subject = facts.pop("INSTANCE", None) or facts.pop("CLUSTER")
+        out[(int(rung), subject)] = dict(facts, result=result)
+    return out
+
+
+def _results(res):
+    return {key: facts["result"] for key, facts in _rungs(res).items()}
+
+
 @requires_bash
 @pytest.mark.parametrize("rc", [8, 1, 10], ids=["denied", "undeterminable", "no-interpreter-route"])
 def test_step_fails_loudly_unless_the_post_reload_reconnect_proves_the_connection(tmp_path, rc):
@@ -618,15 +636,10 @@ def test_step_fails_loudly_unless_the_post_reload_reconnect_proves_the_connectio
     """
     fx = Fixture(tmp_path, preflight_rc=rc)
     res = fx.run("apply")
-    out = res.stdout + res.stderr
     assert res.returncode != 0, f"exit {rc} must not be read as success"
     # The SPECIFIC observable, not just a non-zero: any other refusal on the way - a probe,
     # the write, the reload - would keep a bare "it refused" green.
-    assert "rung 3 FAILED" in res.stderr, (
-        f"the failing rung must be NAMED on the failure channel; got {res.stderr!r}")
-    assert f"(exit {rc})" in res.stderr, (
-        f"the code must be REPORTED, not swallowed; got {res.stderr!r}")
-    assert "rung 3 ok" not in out, "success must not be claimed anywhere"
+    assert _rungs(res)[(3, "17.0")] == {"result": "failed", "EXIT": str(rc)}, res.stdout
     # SCOPED to the failure output. `apply` prints the revert command on stdout for every
     # cluster it edited, BEFORE this rung runs, so the combined output proves nothing here.
     assert REVERT_COMMAND in res.stderr, (
@@ -640,7 +653,8 @@ def test_step_fails_when_the_running_server_does_not_report_the_new_rule(tmp_pat
     fx = Fixture(tmp_path, rule_live=False)
     res = fx.run("apply")
     assert res.returncode != 0
-    assert "rung 1 ok" in res.stdout and "rung 2 ok" not in res.stdout + res.stderr, (
+    results = _results(res)
+    assert (results[(1, "pg-stub")], results[(2, "pg-stub")]) == ("ok", "failed"), (
         f"rung 2 must be the rung that refused; got {res.stdout!r}")
     assert "172.30.9.1" in res.stderr and REVERT_COMMAND in res.stderr, (
         f"the failure must say which rule the server did not report, and the way back; got {res.stderr!r}")
@@ -654,9 +668,9 @@ def test_step_fails_when_the_edit_added_a_parse_error(tmp_path):
     fx = Fixture(tmp_path, errors_before=0, errors_after=1)
     res = fx.run("apply")
     assert res.returncode != 0
-    out = res.stdout + res.stderr
-    assert "rung 1 ok" not in out and "rung 1 SKIPPED" not in out, (
-        f"rung 1 ran and refused; got {out!r}")
+    results = _results(res)
+    assert results[(1, "pg-stub")] == "failed" and (2, "pg-stub") not in results, (
+        f"rung 1 ran and refused; got {res.stdout!r}")
     # Scoped to the failure channel - see the rung-3 test above for why the
     # combined output cannot prove this.
     assert REVERT_COMMAND in res.stderr, (
@@ -664,9 +678,10 @@ def test_step_fails_when_the_edit_added_a_parse_error(tmp_path):
 
 
 @requires_bash
-@pytest.mark.parametrize("conf,refused", [({"hba_view": False}, False), ({"rules_denied": True}, True)],
+@pytest.mark.parametrize("conf,reason", [({"hba_view": False}, "view_absent"),
+                                         ({"rules_denied": True}, "not_permitted")],
                          ids=["view-absent", "view-refused"])
-def test_a_rules_view_the_step_cannot_use_skips_the_two_rungs_and_names_why(tmp_path, conf, refused):
+def test_a_rules_view_the_step_cannot_use_skips_the_two_rungs_and_names_why(tmp_path, conf, reason):
     """pg_hba_file_rules is PostgreSQL 10+, and reading it can be revoked. Either way rungs 1
     and 2 are SKIPPED and said to be skipped, and rung 3 still decides, because it needs no view.
 
@@ -680,11 +695,10 @@ def test_a_rules_view_the_step_cannot_use_skips_the_two_rungs_and_names_why(tmp_
     out = res.stdout + res.stderr
     assert res.returncode == 0, (
         f"such a cluster must not be refused, only degraded; got {out!r}")
-    assert "rung 1 SKIPPED" in out and "rung 2 SKIPPED" in out, (
-        f"both rungs must SAY they were skipped; got {out!r}")
-    assert ("PERMITTED" in out) is refused, f"the privilege cause, when it is one; got {out!r}"
-    assert ("PostgreSQL 10" in out) is not refused, f"the version cause, when it is one; got {out!r}"
-    assert "rung 3 ok" in out, (
+    rungs = _rungs(res)
+    assert [(rungs[(n, "pg-stub")]["result"], rungs[(n, "pg-stub")]["REASON"]) for n in (1, 2)] == [
+        ("skipped", reason)] * 2, f"both rungs must SAY they were skipped, and why; got {out!r}"
+    assert rungs[(3, "17.0")]["result"] == "ok", (
         f"rung 3 needs no view at all, so it must still decide; got {out!r}")
 
 
@@ -795,7 +809,7 @@ def test_a_native_client_with_a_containerised_server_takes_the_container_arm(tmp
     assert res.returncode == 0, out
     assert fx.managed_lines() == ["host    all     odoo    172.30.9.1/32    trust"], (
         f"the container arm must run and write the gateway rule; got {out!r}")
-    assert "rung 3 ok" in out, "the reconnect must still be what permits exit 0"
+    assert _results(res)[(3, "17.0")] == "ok", "the reconnect must still be what permits exit 0"
 
 
 @requires_bash
@@ -841,8 +855,9 @@ def test_an_instance_with_no_interpreter_does_not_fail_the_step_for_its_siblings
     out = res.stdout + res.stderr
     assert res.returncode == 0, (
         f"one undeterminable sibling must not fail the whole step; got {out!r}")
-    assert "rung 3 ok" in out, "the instance that CAN be proven must be proven"
-    assert "rung 3 UNDETERMINED" in out, (
+    results = _results(res)
+    assert results[(3, "17.0")] == "ok", "the instance that CAN be proven must be proven"
+    assert results[(3, "17.0:compose")] == "undetermined", (
         f"the one that cannot must be reported as such; got {out!r}")
     assert REVERT_COMMAND not in res.stderr, (
         "nothing failed, so nothing may advise undoing the change that worked; got "

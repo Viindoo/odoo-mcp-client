@@ -35,6 +35,12 @@ def _kv(stdout):
     return dict(line.split("=", 1) for line in stdout.splitlines() if "=" in line)
 
 
+def _failure(proc):
+    """(ERROR_CODE, ERROR_STEP) of a failed run; the step is None where no action failed."""
+    out = _kv(proc.stdout)
+    return out.get("ERROR_CODE"), out.get("ERROR_STEP")
+
+
 pytestmark = pytest.mark.skipif(
     _run("install-check").returncode != 0, reason="node >= 20 and the pinned playwright library are not installed"
 )
@@ -306,7 +312,7 @@ def unmet_waits(_unmet_started):
 def test_an_unmet_selector_exits_3_naming_the_step(unmet_waits):
     (proc, _elapsed, d), _ = unmet_waits
     assert proc.returncode == 3, proc.stdout + proc.stderr
-    assert "ERROR=step 2 click #nope: not found" in proc.stdout
+    assert _failure(proc) == ("TARGET_NOT_FOUND", "2")
     assert not list((d / "out").glob("*.webm"))
 
 
@@ -371,10 +377,27 @@ def test_an_element_without_size_is_not_visible_and_a_missing_one_is_not_found(t
         assert proc.returncode == 3, proc.stdout + proc.stderr
         # `timeout_s` replaces the 30 s default of a selector wait
         assert time.monotonic() - started < 15
-        return proc.stdout
+        return _failure(proc)
 
-    assert "ERROR=step 2 wait_for #empty: not visible" in fail("#empty")
-    assert "ERROR=step 2 wait_for #absent: not found" in fail("#absent")
+    assert fail("#empty") == ("TARGET_NOT_VISIBLE", "2")
+    assert fail("#absent") == ("TARGET_NOT_FOUND", "2")
+
+
+@pytest.mark.parametrize("action,exit_code,failure", [
+    ({"do": "dance"}, 3, ("UNKNOWN_ACTION", "2")),
+    ({"do": "goto", "url": "http://127.0.0.1:1/"}, 5, ("UNEXPECTED", None)),
+], ids=["unknown-action", "unreachable-page"])
+def test_each_way_a_scene_fails_has_its_own_code(tmp_path, site, action, exit_code, failure):
+    actions = [{"do": "goto", "url": "/index.html"}, action]
+    proc = _run("prepare", "--script", str(_scene(tmp_path, site, actions)))
+    assert proc.returncode == exit_code, proc.stdout + proc.stderr
+    assert _failure(proc) == failure
+
+
+def test_a_scene_script_that_cannot_be_read_exits_4_saying_so(tmp_path):
+    proc = _run("prepare", "--script", str(tmp_path / "absent.json"))
+    assert proc.returncode == 4, proc.stdout + proc.stderr
+    assert _failure(proc) == ("SCRIPT_UNREADABLE", None)
 
 
 def _video_size(webm):
@@ -483,4 +506,5 @@ def test_an_unusable_viewport_or_scale_factor_exits_4(tmp_path, site):
     with ThreadPoolExecutor(len(extras)) as pool:
         for extra, proc in zip(extras, pool.map(take, enumerate(extras))):
             assert proc.returncode == 4, (extra, proc.stdout + proc.stderr)
+            assert _failure(proc) == ("SIZE_UNUSABLE", None), (extra, proc.stdout)
     assert not list(tmp_path.glob("*/out/*.webm"))

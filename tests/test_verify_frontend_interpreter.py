@@ -202,6 +202,8 @@ def test_an_xpath_needing_lxml_on_an_interpreter_without_it_is_cannot_verify(wor
     assert _ledger_row(res, REFS_ROW).split(":", 1)[1].strip().startswith("DID NOT RUN")
     verdict = [ln for ln in _out(res).splitlines() if "RESULT:" in ln]
     assert verdict and "CANNOT-VERIFY" in verdict[0] and "xpath" in verdict[0], verdict
+    unrun = [ln for ln in _out(res).splitlines() if "[CANNOT-VERIFY]" in ln]
+    assert any("- XPATH_NEEDS_LIBRARY: " in ln for ln in unrun), _out(res)
 
 
 def test_an_xpath_the_stdlib_can_evaluate_is_still_checked_without_lxml(world):
@@ -218,6 +220,8 @@ def test_an_xpath_the_stdlib_can_evaluate_is_still_checked_without_lxml(world):
 
     assert res.returncode == EXIT_FAIL, _out(res)
     assert _ledger_row(res, REFS_ROW).split(":", 1)[1].strip().startswith("RAN")
+    blocks = [ln for ln in _out(res).splitlines() if "[BLOCK]" in ln]
+    assert any("- XPATH_BREAKS_CHAIN: " in ln for ln in blocks), _out(res)
 
 
 def test_the_same_input_is_evaluated_on_an_interpreter_that_has_lxml(world):

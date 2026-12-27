@@ -3,8 +3,9 @@
 
 Stdlib only; lxml is used for XPath evaluation when it is installed.
 
-Subcommands (each prints one finding per line as `BLOCK|<file>:<line>|<msg>`,
+Subcommands (each prints one finding per line as `BLOCK|<file>:<line>|<code>|<msg>`,
 `WARN|...`, `INFO|...` or `UNRUN|...`, and exits 0 - the caller decides what a BLOCK means).
+`<code>` names what was found; `<msg>` says it to a person.
 `UNRUN` is a check that could not run because the interpreter lacks a library it needs
 (lxml, for an XPath the stdlib cannot evaluate): it is never a pass, and the caller reports
 the gate as not run.
@@ -61,9 +62,9 @@ XPATH_GUIDE = "coding_guidelines/<series>/xml.md § Inheriting QWeb templates"
 UI_CONTRACT = "snippets/odoo-ui-contract.md § 2"
 
 
-def _emit(sev, file, line, msg):
+def _emit(sev, file, line, code, msg):
     loc = f"{file}:{line}" if line else str(file)
-    print(f"{sev}|{loc}|{msg}")
+    print(f"{sev}|{loc}|{code}|{msg}")
 
 
 # ---------------------------------------------------------------------------
@@ -109,7 +110,8 @@ def check_imports(files, addons_dirs, base):
     for path in files:
         added = _added_lines(path, base)
         if added is None:
-            _emit("INFO", path, 0, f"cannot diff against {base}; imports not checked")
+            _emit("INFO", path, 0, "DIFF_UNAVAILABLE",
+                  f"cannot diff against {base}; imports not checked")
             continue
         for lineno, text in added:
             stripped = text.lstrip()
@@ -121,7 +123,7 @@ def check_imports(files, addons_dirs, base):
                     continue
                 known = [d for d in addons_dirs if os.path.isdir(os.path.join(d, module))]
                 if not known:
-                    _emit("INFO", path, lineno,
+                    _emit("INFO", path, lineno, "IMPORT_MODULE_UNKNOWN",
                           f"import @{module}/{rel}: module {module} is in no known addons "
                           "dir, not checked")
                     continue
@@ -133,7 +135,7 @@ def check_imports(files, addons_dirs, base):
                         break
                 if not resolved:
                     d = known[0]
-                    _emit("BLOCK", path, lineno,
+                    _emit("BLOCK", path, lineno, "IMPORT_UNRESOLVED",
                           f"import @{module}/{rel} does not resolve: "
                           f"{d}/{module}/static/src/{rel}(.js) missing")
 
@@ -328,7 +330,7 @@ class NeedsLibrary(Exception):
 
 
 def _first_match(root, expr):
-    """(element|None, reason). Evaluate `expr` against the template copy `root`.
+    """(element|None, code, reason). Evaluate `expr` against the template copy `root`.
 
     Raises NeedsLibrary when only lxml could evaluate `expr` and lxml is not importable.
     """
@@ -336,7 +338,7 @@ def _first_match(root, expr):
         try:
             hits = root.xpath(expr)
         except Exception as exc:
-            return None, f"xpath cannot be evaluated ({type(exc).__name__})"
+            return None, "XPATH_NOT_EVALUABLE", f"xpath cannot be evaluated ({type(exc).__name__})"
         hits = [h for h in hits if isinstance(getattr(h, "tag", None), str)]
     else:
         e = expr.strip()
@@ -352,11 +354,11 @@ def _first_match(root, expr):
                 hits = None
         if hits is None:
             if _is_unbalanced(expr):
-                return None, "xpath cannot be evaluated (malformed)"
+                return None, "XPATH_NOT_EVALUABLE", "xpath cannot be evaluated (malformed)"
             raise NeedsLibrary("lxml")
     if not hits:
-        return None, "xpath matches nothing in the inherited template"
-    return hits[0], ""
+        return None, "XPATH_NO_MATCH", "xpath matches nothing in the inherited template"
+    return hits[0], "", ""
 
 
 def _chain_continues_before(node):
@@ -373,8 +375,8 @@ def check_xpath_branch(files, addons_dirs):
         try:
             trees[path] = _parse(path)
         except Exception as exc:
-            _emit("WARN", path, 0, f"xml not parsed ({type(exc).__name__}); xpath-branch "
-                  "not checked")
+            _emit("WARN", path, 0, "XML_NOT_PARSED",
+                  f"xml not parsed ({type(exc).__name__}); xpath-branch not checked")
     finder = _TemplateFinder(addons_dirs, list(trees.values()))
     for path, root in trees.items():
         for kind, ref, container in _extensions(root):
@@ -388,24 +390,24 @@ def check_xpath_branch(files, addons_dirs):
                 line = _line(xp)
                 tmpl = finder.find(kind, ref)
                 if tmpl is None:
-                    _emit("WARN", path, line,
+                    _emit("WARN", path, line, "TEMPLATE_NOT_FOUND",
                           f"inherited template {ref} not found in the known addons dirs; "
                           "xpath position not checked")
                     continue
                 eval_root = _as_eval_root(tmpl)
                 if eval_root is None:
-                    _emit("WARN", path, line, f"inherited template {ref} has no arch; "
-                          "xpath position not checked")
+                    _emit("WARN", path, line, "TEMPLATE_NO_ARCH",
+                          f"inherited template {ref} has no arch; xpath position not checked")
                     continue
                 try:
-                    target, reason = _first_match(eval_root, xp.get("expr", ""))
+                    target, code, reason = _first_match(eval_root, xp.get("expr", ""))
                 except NeedsLibrary as lib:
-                    _emit("UNRUN", path, line,
+                    _emit("UNRUN", path, line, "XPATH_NEEDS_LIBRARY",
                           f"xpath {xp.get('expr', '')!r} needs {lib}, which the interpreter "
                           f"{sys.executable} lacks; the xpath position was not checked")
                     continue
                 if target is None:
-                    _emit("WARN", path, line, f"{reason}; position not checked")
+                    _emit("WARN", path, line, code, f"{reason}; position not checked")
                     continue
                 parents = _parent_map(eval_root)
                 parent = parents.get(target)
@@ -425,7 +427,7 @@ def check_xpath_branch(files, addons_dirs):
                     continue
                 if all(i.get("t-elif") is not None for i in inserted):
                     continue
-                _emit("BLOCK", path, line,
+                _emit("BLOCK", path, line, "XPATH_BREAKS_CHAIN",
                       "inserting between a t-if/t-elif and its t-elif/t-else breaks the "
                       f"conditional chain - see {XPATH_GUIDE}")
 
@@ -533,7 +535,7 @@ def _scheme_stylesheet(path, added):
     for lineno, _ in added:
         lit = _css_literal(code[lineno - 1]) if 0 < lineno <= len(code) else None
         if lit:
-            _emit("WARN", path, lineno,
+            _emit("WARN", path, lineno, "LITERAL_COLOUR",
                   f"literal colour {lit}: use a core SCSS variable, or a component custom "
                   f"property with a core variable as fallback - see {UI_CONTRACT}")
 
@@ -554,7 +556,7 @@ def _scheme_xml(path, added):
         if name.endswith("class"):
             hit = SCHEME_CLASS_RE.search(val)
             if hit:
-                _emit("WARN", path, lines[0],
+                _emit("WARN", path, lines[0], "SCHEME_CLASS",
                       f"class {hit.group(1)} fixes a colour scheme: use a core class that "
                       f"follows the theme (bg-view, text-body, text-muted, text-bg-<status>) - "
                       f"see {UI_CONTRACT}")
@@ -562,7 +564,7 @@ def _scheme_xml(path, added):
         for decl in STYLE_COLOR_DECL_RE.finditer(val):
             lit = _literal_colour(decl.group("val"), names=True)
             if lit:
-                _emit("WARN", path, lines[0],
+                _emit("WARN", path, lines[0], "STYLE_COLOUR",
                       f"style attribute fixes the colour {lit}: use a core class or a "
                       f"component custom property instead - see {UI_CONTRACT}")
                 break
@@ -604,7 +606,7 @@ def _scheme_js(path, added):
         lines = [n for n in range(first, last + 1) if n in changed]
         lit = _literal_colour(content) if lines else None
         if lit:
-            _emit("WARN", path, lines[0],
+            _emit("WARN", path, lines[0], "JS_COLOUR",
                   f"literal colour {lit} in a string: take it from a core CSS variable or "
                   f"class, or the web client's colour helpers - see {UI_CONTRACT}")
 
@@ -679,13 +681,14 @@ def _check_dark_registration(path, facts):
     module = _module_dir(path)
     manifest = facts.module_manifest(module) if module else None
     if manifest is None:
-        _emit("WARN", path, 1, "manifest not readable, dark registration not checked")
+        _emit("WARN", path, 1, "MANIFEST_UNREADABLE",
+              "manifest not readable, dark registration not checked")
         return
     assets = manifest.get("assets")
     assets = assets if isinstance(assets, dict) else {}
     rel = os.path.relpath(os.path.abspath(path), os.path.dirname(module)).replace(os.sep, "/")
     if not any(_is_dark_bundle(b) and _bundle_holds(e, rel) for b, e in assets.items()):
-        _emit("BLOCK", path, 1,
+        _emit("BLOCK", path, 1, "DARK_UNREGISTERED",
               f"{rel} is in no dark bundle of the module manifest: add it to the dark "
               f"bundle, as core does with web.assets_web_dark - see {UI_CONTRACT}")
     for bundle, entries in assets.items():
@@ -693,7 +696,7 @@ def _check_dark_registration(path, facts):
         # the bundle that includes it owns the removal.
         private = str(bundle).rsplit(".", 1)[-1].startswith("_")
         if not private and not _is_dark_bundle(bundle) and _bundle_holds(entries, rel):
-            _emit("BLOCK", path, 1,
+            _emit("BLOCK", path, 1, "DARK_IN_LIGHT_BUNDLE",
                   f"{rel} stays in the light bundle {bundle}: add ('remove', '{rel}') or a "
                   f"glob covering it to that bundle - see {UI_CONTRACT}")
 
@@ -704,7 +707,7 @@ def check_scheme(files, base, odoo_root):
     if odoo_root and facts.locate_odoo_root(odoo_root) and not facts.dark_asset_bundle(odoo_root):
         registration = False
         if any(f.endswith(".dark.scss") for f in files):
-            _emit("INFO", odoo_root, 0,
+            _emit("INFO", odoo_root, 0, "DARK_CHECK_SKIPPED",
                   "web declares no dark asset bundle on this series; dark registration "
                   "not checked")
     scanners = {".scss": _scheme_stylesheet, ".css": _scheme_stylesheet,
@@ -719,7 +722,8 @@ def check_scheme(files, base, odoo_root):
             continue
         added = _added_lines(path, base)
         if added is None:
-            _emit("INFO", path, 0, f"cannot diff against {base}; colour scheme not checked")
+            _emit("INFO", path, 0, "DIFF_UNAVAILABLE",
+                  f"cannot diff against {base}; colour scheme not checked")
             continue
         scan(path, added)
 

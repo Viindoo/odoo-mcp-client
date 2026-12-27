@@ -3126,7 +3126,8 @@ ERROR_CODES = {
     "NOT_PARKED": {"rc": 3, "summary": "the lease is not parked and no live server holds it",
                    "remedy": "bind the pid instead"},
     "RESUME_RACE": {"rc": 6, "summary": "another caller already resumed this lease",
-                    "remedy": "stop the server you launched and attach to the running one"},
+                    "remedy": "stop the server you launched, then serve this lease again: that "
+                              "attaches to the running server"},
     "DB_GONE": {"rc": 5, "summary": "the parked lease's database no longer exists",
                 "remedy": "release the lease, then build a fresh instance"},
     "WRONG_HOST": {"rc": 4, "summary": "the lease was recorded on another host",
@@ -4541,8 +4542,9 @@ def cmd_resume(opts):
                     "it is NOT parked and pid {holder} is ALREADY running as its server on this "
                     "host. Another caller resumed it first; binding your pid here would take the "
                     "lease off the server that actually holds this database and port. STOP the "
-                    "server you just launched - it is a second process on this lease's port - and "
-                    "attach to the running one instead.\n".format(
+                    "server you just launched - it is a second process on this lease's port - then "
+                    "serve this lease again (instance_serve with the same lease_token, or the same "
+                    "50-instance-spinup.sh apply): that attaches to the running server.\n".format(
                         db=target.get("db_name"), pid=pid, holder=holder)
                 )
                 return _fail("RESUME_RACE", 6)
