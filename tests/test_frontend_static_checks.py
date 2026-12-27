@@ -10,8 +10,8 @@ Three checks that a green eslint run cannot give:
   line, and every `*.dark.scss` registered in a `*_dark` bundle and out of the light ones, so a
   theme can restyle the module and core's dark bundle applies.
 
-Tests assert on the findings a caller reads (severity, file:line, message), never on how the
-helper walks the tree, so both XPath engines (lxml, or the stdlib fallback) must satisfy them.
+Tests assert on the findings a caller reads (severity, file:line, code and the names a message
+quotes), never on its sentence or on how the helper walks the tree, so both XPath engines (lxml, or the stdlib fallback) must satisfy them.
 
 Run with: python3 -m pytest tests/test_frontend_static_checks.py -v
 """
@@ -46,11 +46,15 @@ def _write(path: Path, text: str) -> Path:
 
 
 def _findings(capsys):
-    return [ln.split("|", 2) for ln in capsys.readouterr().out.splitlines() if ln]
+    return [ln.split("|", 3) for ln in capsys.readouterr().out.splitlines() if ln]
 
 
 def _by(findings, sev):
     return [f for f in findings if f[0] == sev]
+
+
+def _codes(findings):
+    return [f[2] for f in findings]
 
 
 @pytest.fixture(scope="module")
@@ -89,8 +93,8 @@ def test_a_new_import_whose_module_exists_but_file_does_not_blocks(repo, capsys)
                 '/** @odoo-module **/\nimport { a } from "@other/missing";\n')
     blocks = _by(_imports(capsys, repo, js), "BLOCK")
     assert len(blocks) == 1
-    assert blocks[0][1].endswith("new.js:2")
-    assert "@other/missing" in blocks[0][2] and "other/static/src/missing" in blocks[0][2]
+    assert blocks[0][1].endswith("new.js:2") and blocks[0][2] == "IMPORT_UNRESOLVED"
+    assert "@other/missing" in blocks[0][3] and "other/static/src/missing" in blocks[0][3]
 
 
 def test_an_import_resolving_to_static_src_passes(repo, capsys):
@@ -124,8 +128,8 @@ def test_an_import_of_a_module_outside_the_known_addons_is_never_a_block(repo, c
                 'import { m } from "@elsewhere/models/thing";\n')
     found = _imports(capsys, repo, js)
     assert _by(found, "BLOCK") == []
-    assert [f[0] for f in found] == ["INFO"]
-    assert "elsewhere" in found[0][2]
+    assert [(f[0], f[2]) for f in found] == [("INFO", "IMPORT_MODULE_UNKNOWN")]
+    assert "elsewhere" in found[0][3]
 
 
 def test_only_added_import_lines_are_checked(repo, capsys):
@@ -139,7 +143,7 @@ def test_only_added_import_lines_are_checked(repo, capsys):
                   encoding="utf-8")
     blocks = _by(_imports(capsys, repo, js), "BLOCK")
     assert len(blocks) == 1
-    assert "added_gap" in blocks[0][2] and blocks[0][1].endswith("old.js:3")
+    assert "added_gap" in blocks[0][3] and blocks[0][1].endswith("old.js:3")
 
 
 def test_odoo_alias_imports_are_never_checked(repo, capsys):
@@ -158,7 +162,7 @@ def test_import_check_cli_prints_block_lines_and_exits_zero(repo):
         capture_output=True, text=True, cwd=repo,
     )
     assert res.returncode == 0, res.stderr
-    assert res.stdout.startswith("BLOCK|") and "new.js:1|" in res.stdout
+    assert res.stdout.startswith("BLOCK|") and "new.js:1|IMPORT_UNRESOLVED|" in res.stdout
 
 
 # ---------------------------------------------------------------------------
@@ -212,14 +216,13 @@ def test_inserting_after_a_t_if_whose_sibling_is_t_else_blocks(addons, capsys):
     found = _xpath(capsys, addons, _client_ext("//div[@t-elif]", "after"))
     blocks = _by(found, "BLOCK")
     assert len(blocks) == 1 and blocks[0][1].endswith("ext.xml:3")
-    # What is broken and which guideline section rules it: the finding has no field for either.
-    assert "breaks the conditional chain" in blocks[0][2]
-    assert "Inheriting QWeb templates" in blocks[0][2] and checks.XPATH_GUIDE in blocks[0][2]
+    assert blocks[0][2] == "XPATH_BREAKS_CHAIN"
+    assert checks.XPATH_GUIDE in blocks[0][3], "the finding points at the guideline that rules it"
 
 
 def test_inserting_before_a_t_else_blocks(addons, capsys):
     found = _xpath(capsys, addons, _client_ext("//div[@t-else]", "before"))
-    assert len(_by(found, "BLOCK")) == 1
+    assert _codes(_by(found, "BLOCK")) == ["XPATH_BREAKS_CHAIN"]
 
 
 def test_inserting_a_t_elif_branch_into_the_chain_is_allowed(addons, capsys):
@@ -241,19 +244,45 @@ def test_an_unresolvable_inherited_template_warns_never_blocks(addons, capsys):
                                                          "web.Nowhere\" t-inherit-mode")
     found = _xpath(capsys, addons, xml)
     assert _by(found, "BLOCK") == []
-    assert len(_by(found, "WARN")) == 1 and "web.Nowhere" in _by(found, "WARN")[0][2]
+    assert _codes(_by(found, "WARN")) == ["TEMPLATE_NOT_FOUND"]
+    assert "web.Nowhere" in _by(found, "WARN")[0][3]
 
 
 def test_an_unevaluable_xpath_warns_never_blocks(addons, capsys):
     found = _xpath(capsys, addons, _client_ext("//div[", "after"))
     assert _by(found, "BLOCK") == []
-    assert len(_by(found, "WARN")) == 1
+    assert _codes(_by(found, "WARN")) == ["XPATH_NOT_EVALUABLE"]
 
 
 def test_an_xpath_matching_nothing_warns_never_blocks(addons, capsys):
     found = _xpath(capsys, addons, _client_ext("//section", "after"))
     assert _by(found, "BLOCK") == []
-    assert "matches nothing" in _by(found, "WARN")[0][2]
+    assert _codes(_by(found, "WARN")) == ["XPATH_NO_MATCH"]
+
+
+def test_an_inherited_view_without_an_arch_warns_never_blocks(addons, capsys):
+    _write(addons / "web" / "views" / "bare.xml",
+           '<odoo>\n  <record id="bare_view" model="ir.ui.view"/>\n</odoo>\n')
+    found = _xpath(capsys, addons, """\
+        <odoo>
+          <template id="ext_tpl" inherit_id="web.bare_view">
+            <xpath expr="//div" position="after"><span>x</span></xpath>
+          </template>
+        </odoo>
+    """, name="ext/views/ext.xml")
+    assert [(f[0], f[2]) for f in found] == [("WARN", "TEMPLATE_NO_ARCH")]
+
+
+def test_an_xml_file_that_does_not_parse_warns_never_blocks(addons, capsys):
+    found = _xpath(capsys, addons, "<templates><t></templates>\n")
+    assert [(f[0], f[2]) for f in found] == [("WARN", "XML_NOT_PARSED")]
+
+
+def test_an_xpath_only_lxml_can_evaluate_is_unrun_where_lxml_is_absent(addons, capsys, monkeypatch):
+    """Never a pass and never a warning: the check did not run."""
+    monkeypatch.setattr(checks, "LET", None)
+    found = _xpath(capsys, addons, _client_ext("//div[contains(@class, 'head')]", "after"))
+    assert [(f[0], f[2]) for f in found] == [("UNRUN", "XPATH_NEEDS_LIBRARY")]
 
 
 def test_a_server_inherit_id_template_with_the_same_shape_blocks(addons, capsys):
@@ -287,7 +316,7 @@ def test_xpath_branch_cli_prints_block_lines_and_exits_zero(addons):
         capture_output=True, text=True,
     )
     assert res.returncode == 0, res.stderr
-    assert res.stdout.startswith("BLOCK|") and "ext.xml:3|" in res.stdout
+    assert res.stdout.startswith("BLOCK|") and "ext.xml:3|XPATH_BREAKS_CHAIN|" in res.stdout
 
 
 # ---------------------------------------------------------------------------
@@ -339,7 +368,7 @@ def test_a_literal_colour_in_an_added_stylesheet_line_warns(repo, capsys, value)
     css = _sheet(repo, f".o_panel {{\n    border: {value};\n}}\n")
     warns = _by(_scheme(capsys, css), "WARN")
     assert len(warns) == 1 and warns[0][1].endswith("panel.scss:2")
-    assert "odoo-ui-contract.md" in warns[0][2]
+    assert warns[0][2] == "LITERAL_COLOUR" and "odoo-ui-contract.md" in warns[0][3]
 
 
 @pytest.mark.parametrize("line", [
@@ -412,7 +441,7 @@ def test_a_style_attribute_fixing_a_colour_warns(repo, capsys, attr, value):
     xml = _view(repo, f'<div {attr}="{value}">x</div>')
     warns = _by(_scheme(capsys, xml), "WARN")
     assert len(warns) == 1 and warns[0][1].endswith("v.xml:3")
-    assert "odoo-ui-contract.md" in warns[0][2]
+    assert warns[0][2] == "STYLE_COLOUR" and "odoo-ui-contract.md" in warns[0][3]
 
 
 @pytest.mark.parametrize("attr, value", [
@@ -435,7 +464,7 @@ def test_a_class_that_fixes_a_scheme_warns(repo, capsys, attr, cls):
     xml = _view(repo, f'<div {attr}="p-2 {cls} rounded">x</div>')
     warns = _by(_scheme(capsys, xml), "WARN")
     assert len(warns) == 1 and warns[0][1].endswith("v.xml:3")
-    assert cls in warns[0][2]
+    assert warns[0][2] == "SCHEME_CLASS" and cls in warns[0][3]
 
 
 @pytest.mark.parametrize("cls", [
@@ -481,7 +510,7 @@ def test_a_literal_colour_in_a_js_string_warns(repo, capsys, literal):
                 f"/** @odoo-module **/\nconst c = {literal};\n")
     warns = _by(_scheme(capsys, js), "WARN")
     assert len(warns) == 1 and warns[0][1].endswith("chart.js:2")
-    assert "odoo-ui-contract.md" in warns[0][2]
+    assert warns[0][2] == "JS_COLOUR" and "odoo-ui-contract.md" in warns[0][3]
 
 
 def test_js_colours_in_comments_or_derived_from_values_are_not_findings(repo, capsys):
@@ -524,7 +553,7 @@ def test_a_dark_sheet_missing_from_every_dark_bundle_blocks(repo, capsys):
                                                ("remove", "mymod/static/src/**/*.dark.scss")]})
     blocks = _by(_scheme(capsys, dark), "BLOCK")
     assert len(blocks) == 1 and blocks[0][1].endswith("panel.dark.scss:1")
-    assert "_dark" in blocks[0][2]
+    assert blocks[0][2] == "DARK_UNREGISTERED"
 
 
 def test_a_dark_sheet_left_in_a_light_bundle_blocks(repo, capsys):
@@ -534,7 +563,7 @@ def test_a_dark_sheet_left_in_a_light_bundle_blocks(repo, capsys):
                         "web.assets_web_dark": ["mymod/static/src/**/*.dark.scss"]})
     blocks = _by(_scheme(capsys, dark), "BLOCK")
     assert len(blocks) == 1 and blocks[0][1].endswith("panel.dark.scss:1")
-    assert "web.assets_backend" in blocks[0][2]
+    assert blocks[0][2] == "DARK_IN_LIGHT_BUNDLE" and "web.assets_backend" in blocks[0][3]
 
 
 @pytest.mark.parametrize("dark_entry", [
@@ -552,7 +581,7 @@ def test_a_glob_that_does_not_cover_the_dark_sheet_does_not_register_it(repo, ca
     """`*` stays inside one directory; a glob for another folder covers nothing."""
     dark = _dark(repo, {"web.assets_web_dark": ["mymod/static/src/*.dark.scss",
                                                 "other/static/src/**/*.dark.scss"]})
-    assert len(_by(_scheme(capsys, dark), "BLOCK")) == 1
+    assert _codes(_by(_scheme(capsys, dark), "BLOCK")) == ["DARK_UNREGISTERED"]
 
 
 def test_a_remove_that_comes_before_the_include_does_not_take_the_sheet_out(repo, capsys):
@@ -561,7 +590,8 @@ def test_a_remove_that_comes_before_the_include_does_not_take_the_sheet_out(repo
                                                "mymod/static/src/**/*"],
                         "web.assets_web_dark": ["mymod/static/src/**/*.dark.scss"]})
     blocks = _by(_scheme(capsys, dark), "BLOCK")
-    assert len(blocks) == 1 and "web.assets_backend" in blocks[0][2]
+    assert len(blocks) == 1 and blocks[0][2] == "DARK_IN_LIGHT_BUNDLE"
+    assert "web.assets_backend" in blocks[0][3]
 
 
 def test_a_remove_covering_the_sheet_by_a_wider_glob_takes_it_out(repo, capsys):
@@ -591,6 +621,7 @@ def test_an_unreadable_manifest_warns_and_never_blocks(repo, capsys):
     assert _by(found, "BLOCK") == []
     warns = _by(found, "WARN")
     assert len(warns) == 1 and warns[0][1].endswith("panel.dark.scss:1")
+    assert warns[0][2] == "MANIFEST_UNREADABLE"
 
 
 def test_a_dark_sheet_outside_any_module_warns_and_never_blocks(tmp_path, capsys):
@@ -620,7 +651,7 @@ def test_a_series_without_a_dark_bundle_skips_registration_with_one_info_line(
     css = _sheet(repo, ".o_panel {\n    color: #fff;\n}\n")
     found = _scheme(capsys, dark, other, css, odoo_root=str(root))
     assert _by(found, "BLOCK") == []
-    assert len(_by(found, "INFO")) == 1
+    assert _codes(_by(found, "INFO")) == ["DARK_CHECK_SKIPPED"]
     assert _lines(_by(found, "WARN")) == ["2"]
 
 
@@ -633,7 +664,8 @@ def test_registration_is_checked_unless_the_checkout_says_the_series_has_no_dark
         root = _checkout_with_web(tmp_path / "odoo_new", web_assets)
     dark = _dark(repo, {"web.assets_backend": ["mymod/static/src/**/*"]})
     found = _scheme(capsys, dark, odoo_root=str(root))
-    assert len(_by(found, "BLOCK")) == 2 and _by(found, "INFO") == []
+    assert sorted(_codes(_by(found, "BLOCK"))) == ["DARK_IN_LIGHT_BUNDLE", "DARK_UNREGISTERED"]
+    assert _by(found, "INFO") == []
 
 
 def test_scheme_cli_prints_findings_and_exits_zero(repo):
@@ -643,4 +675,4 @@ def test_scheme_cli_prints_findings_and_exits_zero(repo):
         capture_output=True, text=True, cwd=repo,
     )
     assert res.returncode == 0, res.stderr
-    assert res.stdout.startswith("BLOCK|") and "panel.dark.scss:1|" in res.stdout
+    assert res.stdout.startswith("BLOCK|") and "panel.dark.scss:1|DARK_" in res.stdout

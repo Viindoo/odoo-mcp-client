@@ -355,18 +355,23 @@ def test_demo_and_languages_are_facts_of_the_database_every_lease_on_it_sees(wor
 # --------------------------------------------------------------------------- #
 # extra_args may not carry a build fact
 # --------------------------------------------------------------------------- #
-BUILD_FACT_TOKENS = [("--load=base,web", "server_wide argument"),
-                     ("--load-language=fr_FR", "languages argument"),
-                     ("-lfr_FR", "languages argument"),
-                     ("--without-demo=all", "demo argument"),
-                     ("--with-demo", "demo argument")]
+BUILD_FACT_TOKENS = [("--load=base,web", "server_wide"),
+                     ("--load-language=fr_FR", "languages"),
+                     ("--language=fr_FR", "languages"),
+                     ("-lfr_FR", "languages"),
+                     ("--without-demo=all", "demo"),
+                     ("--with-demo", "demo"),
+                     ("--limit-memory-hard=999", "memory_cap_mb"),
+                     # a flag the tool owns that no single argument sets
+                     ("--database=other", None)]
 
 
 def test_a_build_fact_in_extra_args_is_refused_naming_the_input_that_sets_it(client, world):
     lease = _lease(client, world)
-    for token, points_at in BUILD_FACT_TOKENS:
+    for token, argument in BUILD_FACT_TOKENS:
         err = _err(_build(client, world, lease["token"], extra_args=[token]))
-        assert err["code"] == "INVALID_ARGUMENTS" and points_at in err["message"], (token, err["message"])
+        assert err["code"] == "INVALID_ARGUMENTS", (token, err)
+        assert err["diagnostics"]["argument"] == argument, (token, err["diagnostics"])
 
 
 # --------------------------------------------------------------------------- #
@@ -809,7 +814,7 @@ def test_the_auto_install_option_is_refused_inside_extra_args_and_conf_options(c
         err = _err(_build(client, world, lease["token"], extra_args=[token]))
         assert err["code"] == "INVALID_ARGUMENTS", (token, err)
         assert err["diagnostics"]["flag"] == SKIP_FLAG and err["diagnostics"]["token"] == token
-        assert "skip_auto_install" in err["message"], "names the argument to use instead"
+        assert err["diagnostics"]["argument"] == "skip_auto_install", "the argument to use instead"
     err = _err(_build(client, world, lease["token"], conf_options={"skip_auto_install": True}))
     assert err["code"] == "INVALID_ARGUMENTS"
     assert "arguments.conf_options.skip_auto_install" in err["message"]

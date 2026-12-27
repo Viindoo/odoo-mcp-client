@@ -149,27 +149,34 @@ def _isolate_for(cwd):
 def destination_hint(family, cwd, root, environ):
     """Where to write instead: a fresh adhoc run dir (slug per the visual-evidence lifecycle
     contract, Clause 1) under the session's ISOLATE dir; when none resolves, or this family cannot
-    write there, the family's way out."""
+    write there, the family's way out.
+
+    The text ends with `CAPTURE_WAY_OUT=<code>`, naming which of these it is: USE_RUN_DIR (write
+    under the named run dir), RUN_DIR_UNWRITABLE (the run dir resolves but this family cannot
+    write there), OMIT_PATH (no run dir: take the capture inline), NO_RUN_DIR (no run dir and no
+    inline form: stop)."""
     ssot, _prefixes = _lib()
     brief = "a dispatched agent writes under the ISOLATE_DIR from its brief instead"
     isolate = _isolate_for(cwd)
     if isolate and not any(ssot.is_inside(isolate, r)
                            for r in ssot.allowed_roots(family, root, environ)):
         return ("This session's run dir (%s) is outside what %s can write (%s): make this capture "
-                "with chrome-devtools, or stop with BLOCKED(run dir outside the %s capture area)."
+                "with chrome-devtools, or stop with BLOCKED(run dir outside the %s capture area). "
+                "CAPTURE_WAY_OUT=RUN_DIR_UNWRITABLE"
                 % (isolate, family, ssot.capture_area(root), family))
     if isolate:
         slug = "capture-%s-%02x%02x" % ((time.strftime("%Y%m%d"),) + tuple(bytearray(os.urandom(2))))
         target = os.path.join(isolate, "visual", "adhoc", slug) + os.sep
         return ("Write it under %s (%s), keep it there and cite that path. Move only a final "
                 "image a module doc embeds, to where that doc resolves it - never to the refused "
-                "path or elsewhere in the working tree. Never retry with a relative path."
-                % (target, brief))
+                "path or elsewhere in the working tree. Never retry with a relative path. "
+                "CAPTURE_WAY_OUT=USE_RUN_DIR" % (target, brief))
     if ssot.backend(family) == "chrome-devtools":
         return ("No run dir resolves for this session's directory (%s): omit filePath to get the "
-                "image inline. Never retry with a relative path." % brief)
+                "image inline. Never retry with a relative path. CAPTURE_WAY_OUT=OMIT_PATH" % brief)
     return ("No run dir resolves for this session's directory (%s): stop with "
-            "BLOCKED(state root unresolvable - cannot place evidence)." % brief)
+            "BLOCKED(state root unresolvable - cannot place evidence). "
+            "CAPTURE_WAY_OUT=NO_RUN_DIR" % brief)
 
 
 def native_path(path):

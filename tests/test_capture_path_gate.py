@@ -82,6 +82,12 @@ def _suggested_dirs(reason):
     return [Path(d) for d in re.findall(r"(\S+/visual/adhoc/[a-z0-9-]+-\d{8}-[0-9a-f]{4})", reason)]
 
 
+def _way_out(text):
+    """The one way out a message offers, as its code."""
+    (code,) = re.findall(r"CAPTURE_WAY_OUT=([A-Z_]+)", text)
+    return code
+
+
 def _advised(out):
     return bool(out) and "odoo-setup browser" in out.get("systemMessage", "") \
         and out["hookSpecificOutput"].get("permissionDecision") is None
@@ -124,6 +130,7 @@ def test_a_relative_screenshot_path_is_denied_with_a_concrete_destination(world)
     reason = _reason(out)
     assert "<" not in reason and ">" not in reason, f"unresolved placeholder: {reason}"
     assert reason.isascii(), reason
+    assert _way_out(reason) == "USE_RUN_DIR"
     (target,) = _suggested_dirs(reason)
     assert target.parent == Path(_isolate_of(world, proj)) / "visual" / "adhoc"
 
@@ -163,14 +170,12 @@ def test_the_destination_follows_a_worktree_dir_override(world):
     assert not override.exists(), "naming the destination must not create it"
 
 
-@pytest.mark.parametrize("tool,key,remedy", [
-    (BUNDLED + "take_screenshot", "filePath", "omit filePath"),
-    ("mcp__playwright__browser_take_screenshot", "filename",
-     "BLOCKED(state root unresolvable - cannot place evidence)"),
-    ("mcp__pagecast__convert_to_gif", "webmPath",
-     "BLOCKED(state root unresolvable - cannot place evidence)"),
+@pytest.mark.parametrize("tool,key,way_out", [
+    (BUNDLED + "take_screenshot", "filePath", "OMIT_PATH"),
+    ("mcp__playwright__browser_take_screenshot", "filename", "NO_RUN_DIR"),
+    ("mcp__pagecast__convert_to_gif", "webmPath", "NO_RUN_DIR"),
 ])
-def test_without_a_resolvable_run_dir_the_remedy_is_the_familys_way_out(world, tool, key, remedy):
+def test_without_a_resolvable_run_dir_the_remedy_is_the_familys_way_out(world, tool, key, way_out):
     """No git repo and no project marker above the session's directory: there is no ISOLATE dir
     to name, so the refusal says what to do instead - never a path with a placeholder in it."""
     _register(world, "playwright", ["-y", "@playwright/mcp@0.0.83",
@@ -182,8 +187,7 @@ def test_without_a_resolvable_run_dir_the_remedy_is_the_familys_way_out(world, t
     out = _run(world, tool, {key: "x.png"}, cwd=str(bare))
     assert _denied(out), out
     reason = _reason(out)
-    assert remedy in reason and not _suggested_dirs(reason), reason
-    assert ("BLOCKED(" in reason) == remedy.startswith("BLOCKED("), reason
+    assert _way_out(reason) == way_out and not _suggested_dirs(reason), reason
     assert "<" not in reason and reason.isascii(), reason
 
 
@@ -287,9 +291,8 @@ def test_playwright_is_sent_to_chrome_devtools_when_the_run_dir_is_unwritable_fo
     assert _denied(out), out
     reason = _reason(out)
     assert not _suggested_dirs(reason), reason
+    assert _way_out(reason) == "RUN_DIR_UNWRITABLE", "the state root DID resolve here"
     assert "chrome-devtools" in reason, "the family that can write there is named"
-    assert "BLOCKED(run dir outside the playwright capture area)" in reason
-    assert "BLOCKED(state root unresolvable" not in reason, "the state root DID resolve here"
     assert reason.isascii() and "<" not in reason, reason
 
 
@@ -298,6 +301,7 @@ def test_playwright_gets_a_concrete_dir_when_its_run_dir_is_in_the_capture_area(
     proj = _project(world)
     reason = _reason(_run(world, "mcp__playwright__browser_take_screenshot",
                           {"filename": "a.png"}, cwd=str(proj)))
+    assert _way_out(reason) == "USE_RUN_DIR"
     (target,) = _suggested_dirs(reason)
     assert world["state"] / "projects" in target.parents, reason
     assert _run(world, "mcp__playwright__browser_take_screenshot",
@@ -373,6 +377,7 @@ def test_an_opt_in_family_without_the_flag_is_allowed_with_a_setup_advisory(worl
     out = _run(world, "mcp__chrome-devtools-headed__take_screenshot", {"filePath": "a.png"})
     assert _advised(out), out
     assert "filePath='a.png'" in out["systemMessage"], "this call's destination is named"
+    assert _way_out(out["systemMessage"]) == "OMIT_PATH", "no run dir resolves for /repo"
     assert out["hookSpecificOutput"]["additionalContext"] == out["systemMessage"]
 
 

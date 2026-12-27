@@ -359,18 +359,21 @@ TOOL_CONTROLLED_LONG = ("database", "db-filter", "db-host", "db-port", "db-user"
                         "skip-auto-install", "limit-memory-hard")
 
 # The build facts among them, and the tool input that sets each instead (named in the refusal).
+# Option -> (the instance_build argument that sets what the option would, what to tell the caller).
 _BUILD_FACT_OWNER = {
-    "load": "server-wide modules are applied by the tool (core default + the catalog's "
-            "server_wide_modules); to load a different set for this call use the server_wide "
-            "argument (exclude / include), to change it for every build change the catalog via "
-            "/odoo-ai-agents:odoo-setup",
-    "load-language": "use the languages argument",
-    "language": "use the languages argument to load a language (-l/--language only selects an "
-                "i18n export/import file)",
-    "with-demo": "use the demo argument",
-    "without-demo": "use the demo argument",
-    "skip-auto-install": "use the skip_auto_install argument",
-    "limit-memory-hard": "use the memory_cap_mb argument, which caps the launcher too",
+    "load": ("server_wide",
+             "server-wide modules are applied by the tool (core default + the catalog's "
+             "server_wide_modules); to load a different set for this call use the server_wide "
+             "argument (exclude / include), to change it for every build change the catalog via "
+             "/odoo-ai-agents:odoo-setup"),
+    "load-language": ("languages", "use the languages argument"),
+    "language": ("languages", "use the languages argument to load a language (-l/--language only "
+                              "selects an i18n export/import file)"),
+    "with-demo": ("demo", "use the demo argument"),
+    "without-demo": ("demo", "use the demo argument"),
+    "skip-auto-install": ("skip_auto_install", "use the skip_auto_install argument"),
+    "limit-memory-hard": ("memory_cap_mb", "use the memory_cap_mb argument, which caps the "
+                                           "launcher too"),
 }
 
 # instance_build conf_options: extra `[options]` keys for the config file the build's Odoo reads
@@ -523,15 +526,15 @@ def _refuse_extra_args(extra, row, lease, token):
         refused = refused_extra_flag(a, shorts)
         if refused:
             name = refused[2:] if refused.startswith("--") else shorts[refused[1:]]["long"]
-            owner = _BUILD_FACT_OWNER.get(name)
+            argument, hint = _BUILD_FACT_OWNER.get(name, (None, None))
             raise ToolError("INVALID_ARGUMENTS",
                             "arguments.extra_args: %r sets %s, which instance_build controls itself "
-                            "(%s) - drop it" % (a, refused, owner or
+                            "(%s) - drop it" % (a, refused, hint or
                                                 "database, connection, addons path, config file and "
                                                 "--save, data dir, module ops, test switches, ports, "
                                                 "log destination; use the tool's own arguments or "
                                                 "another lease"),
-                            {"flag": refused, "token": a})
+                            {"flag": refused, "token": a, "argument": argument})
         unknown = undeclared_long_option(a, options) if complete else None
         if unknown:
             raise ToolError("INVALID_ARGUMENTS",

@@ -19,7 +19,10 @@
 # Subcommands:
 #   describe
 #   suggest <series> [--profile P]   print the supported range + recommended Python
-#                                    for a declared instance (source-derived)
+#                                    for a declared instance (source-derived): the
+#                                    PY_* lines of odoo_source_facts.py
+#                                    python-suggest, then the same in words.
+#                                    PY_SOURCE=none when nothing is known.
 #   apply                            advise-only: explain venv options
 #   create-venv --series X.Y [--python VER] [--tool uv|pip]
 #               [--path DIR] [--requirements FILE]... [--rebuild] [--extra SPEC]...
@@ -159,9 +162,11 @@ cmd_suggest() {
     facts="$(_python_recommendation "$series" "$profile")"
     rec="$(_py_fact PY_RECOMMENDED "$facts")"
     if [[ -z "$rec" ]]; then
+        echo "PY_SOURCE=none"
         echo "No Python facts for Odoo $series: no readable checkout and no fallback entry."
         return 0
     fi
+    printf '%s\n' "$facts"
     lo="$(_py_fact PY_MIN "$facts")"; hi="$(_py_fact PY_MAX "$facts")"; src="$(_py_fact PY_SOURCE "$facts")"
     case "$src" in debian) src="debian/control" ;; shebang) src="launcher shebang" ;; esac
     if [[ "$src" == "matrix" ]]; then

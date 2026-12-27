@@ -991,7 +991,9 @@ cmd_apply() {
                 echo "    5 - the database was dropped while the lease was parked: \`allocator.py" >&2
                 echo "        release <token>\` cleans the lease up, then build a fresh instance." >&2
                 echo "    6 - another caller already resumed this lease and its server is running:" >&2
-                echo "        attach to that instance; do NOT launch a second one on this port." >&2
+                echo "        serve this lease again (instance_serve with the same lease_token, or" >&2
+                echo "        this apply with the same arguments): it attaches to that server. If it" >&2
+                echo "        keeps refusing, park the lease (lease_park) and serve it again." >&2
                 echo "    4 - ownership of the launched pid could not be corroborated, or the lease" >&2
                 echo "        was parked on another host: report it, do not retry blindly." >&2
                 echo "    1 - --alloc-token names no lease: re-read the token from the acquire." >&2

@@ -489,30 +489,24 @@ def _catalog_with_core(tmp_path: Path, core: Path | None, series: str = "17.0") 
                   '[[instance]]\nseries = "%s"\naddons_path = ["%s"]\n' % (series, addons))
 
 
-def _recommended(stdout: str, series: str) -> str:
-    """The interpreter `45-venv.sh suggest` recommends: only its report line carries it."""
-    found = re.findall(r"^Recommended Python for Odoo %s: (\S+)" % re.escape(series), stdout, re.M)
-    assert len(found) == 1, stdout
-    return found[0]
-
-
 @requires_bash
 def test_suggest_reads_the_range_from_the_checkout_not_the_table(tmp_path):
     table = json.loads(MATRIX.read_text())["odoo_python_matrix"]["17.0"]
     core = _core(tmp_path, min_py=(3, 11), max_py=(3, 13))
     res = _run([STEP45, "suggest", "17.0"], _env(tmp_path, _catalog_with_core(tmp_path, core)))
     assert res.returncode == 0, res.stderr
-    assert "3.11-3.13" in res.stdout and "release.py" in res.stdout
-    assert "(%s-%s" % (table["min"], table["max"]) not in res.stdout
+    facts = _kv(res.stdout)
+    assert (facts["PY_MIN"], facts["PY_MAX"], facts["PY_SOURCE"]) == ("3.11", "3.13", "release.py")
     # the table's editorial pick is honoured while it lies inside the source range
-    assert _recommended(res.stdout, "17.0") == table["recommended"]
+    assert facts["PY_RECOMMENDED"] == table["recommended"]
+    assert facts["PY_PYTHON2"] == "0"
 
 
 @requires_bash
 def test_suggest_recommends_the_source_minimum_when_the_table_pick_is_out_of_range(tmp_path):
     core = _core(tmp_path, min_py=(3, 40), max_py=(3, 41))
     res = _run([STEP45, "suggest", "17.0"], _env(tmp_path, _catalog_with_core(tmp_path, core)))
-    assert _recommended(res.stdout, "17.0") == "3.40"
+    assert _kv(res.stdout)["PY_RECOMMENDED"] == "3.40"
 
 
 @requires_bash
@@ -520,15 +514,26 @@ def test_suggest_covers_a_series_the_table_does_not_know(tmp_path):
     core = _core(tmp_path, min_py=(3, 13), max_py=(3, 15))
     res = _run([STEP45, "suggest", "99.0"],
                _env(tmp_path, _catalog_with_core(tmp_path, core, series="99.0")))
-    assert "3.13-3.15" in res.stdout and _recommended(res.stdout, "99.0") == "3.13"
+    facts = _kv(res.stdout)
+    assert (facts["PY_MIN"], facts["PY_MAX"], facts["PY_RECOMMENDED"]) == ("3.13", "3.15", "3.13")
 
 
 @requires_bash
 def test_suggest_falls_back_to_the_table_only_without_a_readable_checkout(tmp_path):
     table = json.loads(MATRIX.read_text())["odoo_python_matrix"]["17.0"]
     res = _run([STEP45, "suggest", "17.0"], _env(tmp_path, _catalog_with_core(tmp_path, None)))
-    assert "%s-%s" % (table["min"], table["max"]) in res.stdout and "release.py" not in res.stdout
-    assert _recommended(res.stdout, "17.0") == table["recommended"]
+    facts = _kv(res.stdout)
+    assert (facts["PY_MIN"], facts["PY_MAX"], facts["PY_SOURCE"]) == (table["min"], table["max"], "matrix")
+    assert facts["PY_RECOMMENDED"] == table["recommended"]
+
+
+@requires_bash
+def test_suggest_without_a_checkout_or_a_table_entry_recommends_nothing(tmp_path):
+    res = _run([STEP45, "suggest", "99.0"],
+               _env(tmp_path, _catalog_with_core(tmp_path, None, series="99.0")))
+    assert res.returncode == 0, res.stderr
+    facts = _kv(res.stdout)
+    assert facts["PY_SOURCE"] == "none" and "PY_RECOMMENDED" not in facts
 
 
 @requires_bash

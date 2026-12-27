@@ -24,8 +24,16 @@
  * pixels (both products even whole numbers), rendered at that density.
  *
  * Every result is a KEY=VALUE line on stdout. Exit codes: 0 ok, 1 self-test failed, 3 a step
- * did not find its target (`ERROR=step N <do> <selector>: not found`, or `not visible` when an element matches but has no size or is hidden; N counts from 1), 4 unusable script or arguments, 5 unexpected failure, 6 the take
- * showed a key (the video is deleted, the events file is kept).
+ * could not be done, 4 unusable script or arguments, 5 unexpected failure, 6 the take showed a key
+ * (the video is deleted, the events file is kept).
+ *
+ * A failure of exit 3, 4 or 5 prints `ERROR_CODE=` (what failed) and `ERROR=` (the same in words);
+ * exit 3 also prints `ERROR_STEP=N`, the failing action counted from 1. Codes:
+ *   3  TARGET_NOT_FOUND (nothing matches), TARGET_NOT_VISIBLE (an element matches but has no size
+ *      or is hidden), SIGN_IN_FAILED (the sign-in never left the login page), AI_WAIT_TIMEOUT,
+ *      UNKNOWN_ACTION
+ *   4  USAGE, PLAYWRIGHT_UNRESOLVABLE, SCRIPT_UNREADABLE, SIZE_UNUSABLE
+ *   5  UNEXPECTED
  *
  * The `playwright` library is resolved through NODE_PATH, never from a relative node_modules.
  */
@@ -51,7 +59,26 @@ const KEY_NAME_RE = `(key|token|${['sec', 'ret'].join('')}|api[-_ ]?key|${MASKED
 
 const MAX_TEXT = 2000;
 
-class StepError extends Error {}
+/** A step that could not be done: `code` says why, `step` which action (counted from 1). */
+class StepError extends Error {
+  constructor(code, step, message) {
+    super(message);
+    this.code = code;
+    this.step = step;
+  }
+}
+
+/** @param {string} code the stable name of the failure @param {string} message the same in words */
+function reportFailure(code, message) {
+  console.log(`ERROR_CODE=${code}`);
+  console.log(`ERROR=${message}`);
+}
+
+/** @param {StepError} err */
+function reportStepFailure(err) {
+  console.log(`ERROR_STEP=${err.step}`);
+  reportFailure(err.code, err.message);
+}
 
 /**
  * @param {string[]} argv
@@ -310,14 +337,16 @@ class Driver {
     }
   }
 
-  /** @param {string} why `not found` (nothing matches) or `not visible` (an element matches but has no size or is hidden) */
-  fail(act, what, why = 'not found') {
-    throw new StepError(`step ${this.step} ${act.do} ${what}: ${why}`);
+  /** @param {string} code TARGET_NOT_FOUND, TARGET_NOT_VISIBLE or AI_WAIT_TIMEOUT */
+  fail(act, what, code) {
+    const why = code === 'TARGET_NOT_VISIBLE' ? 'not visible' : 'not found';
+    throw new StepError(code, this.step, `step ${this.step} ${act.do} ${what}: ${why}`);
   }
 
-  /** @returns {Promise<string>} why a wait for `state` on `loc` gave up */
+  /** @returns {Promise<string>} the code of why a wait for `state` on `loc` gave up */
   async whyMissing(loc, state) {
-    return state !== 'hidden' && state !== 'detached' && (await loc.count()) > 0 ? 'not visible' : 'not found';
+    const hidden = state !== 'hidden' && state !== 'detached' && (await loc.count()) > 0;
+    return hidden ? 'TARGET_NOT_VISIBLE' : 'TARGET_NOT_FOUND';
   }
 
   /** Reaches the instance as `ui_user` through the web client's own form; no script key means just open base_url. */
@@ -336,7 +365,7 @@ class Driver {
     try {
       await p.waitForURL((u) => !u.pathname.startsWith('/web/login'), { timeout: WAIT_TIMEOUT_MS });
     } catch {
-      throw new StepError(`step ${this.step} reach ${user}: not found`);
+      throw new StepError('SIGN_IN_FAILED', this.step, `step ${this.step} reach ${user}: not found`);
     }
     await this.idle();
   }
@@ -411,7 +440,7 @@ class Driver {
     const limit = Date.now() + WAIT_TIMEOUT_MS;
     let clear = 0;
     while (seen && clear < 2) {
-      if (Date.now() > limit) this.fail(act, 'ai_wait');
+      if (Date.now() > limit) this.fail(act, 'ai_wait', 'AI_WAIT_TIMEOUT');
       clear = (await this.page.evaluate(() => window.__rec.active())) ? 0 : clear + 1;
       await this.page.waitForTimeout(150);
     }
@@ -509,7 +538,7 @@ class Driver {
         break;
       }
       default:
-        throw new StepError(`step ${this.step} ${act.do}: unknown action`);
+        throw new StepError('UNKNOWN_ACTION', this.step, `step ${this.step} ${act.do}: unknown action`);
     }
   }
 
@@ -530,7 +559,7 @@ function loadPlaywright() {
   try {
     return require('playwright');
   } catch {
-    console.log('ERROR=the playwright library is not resolvable through NODE_PATH');
+    reportFailure('PLAYWRIGHT_UNRESOLVABLE', 'the playwright library is not resolvable through NODE_PATH');
     process.exit(4);
   }
 }
@@ -545,7 +574,7 @@ async function runScene(mode, args) {
   try {
     script = JSON.parse(fs.readFileSync(args.script, 'utf8'));
   } catch (err) {
-    console.log(`ERROR=cannot read the scene script: ${err.code || err.message}`);
+    reportFailure('SCRIPT_UNREADABLE', `cannot read the scene script: ${err.code || err.message}`);
     return 4;
   }
   const recording = mode === 'record';
@@ -554,7 +583,7 @@ async function runScene(mode, args) {
   const allowKeys = script.allow_key_fields === true;
   const size = pageSize(script);
   if (!size) {
-    console.log('ERROR=the scene script has an unusable viewport or device_scale_factor');
+    reportFailure('SIZE_UNUSABLE', 'the scene script has an unusable viewport or device_scale_factor');
     return 4;
   }
   const { viewport, scale } = size;
@@ -591,10 +620,10 @@ async function runScene(mode, args) {
       } catch (err) {
         await prep.close().catch(() => {});
         if (err instanceof StepError) {
-          console.log(`ERROR=${err.message}`);
+          reportStepFailure(err);
           return 3;
         }
-        console.log(`ERROR=${String(err.message).split('\n')[0]}`);
+        reportFailure('UNEXPECTED', String(err.message).split('\n')[0]);
         return 5;
       }
       await prep.close();
@@ -648,10 +677,10 @@ async function runScene(mode, args) {
       await driver.runAll(script.actions);
     } catch (err) {
       if (err instanceof StepError) {
-        console.log(`ERROR=${err.message}`);
+        reportStepFailure(err);
         code = 3;
       } else {
-        console.log(`ERROR=${String(err.message).split('\n')[0]}`);
+        reportFailure('UNEXPECTED', String(err.message).split('\n')[0]);
         code = 5;
       }
     }
@@ -702,7 +731,7 @@ async function runScene(mode, args) {
 /** @returns {Promise<number>} 0 when fake media and video recording both work */
 async function selfTest(args) {
   if (!args.outDir) {
-    console.log('ERROR=usage: record.mjs self-test --out-dir DIR');
+    reportFailure('USAGE', 'usage: record.mjs self-test --out-dir DIR');
     return 4;
   }
   const { chromium } = loadPlaywright();
@@ -767,13 +796,13 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.mode === 'self-test') return selfTest(args);
   if (!['record', 'prepare', 'trial'].includes(args.mode) || !args.script) {
-    console.log('ERROR=usage: record.mjs <record|prepare|trial|self-test> --script SCENE.json [--out-dir DIR]');
+    reportFailure('USAGE', 'usage: record.mjs <record|prepare|trial|self-test> --script SCENE.json [--out-dir DIR]');
     return 4;
   }
   return runScene(args.mode, args);
 }
 
 main().then((code) => process.exit(code), (err) => {
-  console.log(`ERROR=${String(err && err.message).split('\n')[0]}`);
+  reportFailure('UNEXPECTED', String(err && err.message).split('\n')[0]);
   process.exit(5);
 });
