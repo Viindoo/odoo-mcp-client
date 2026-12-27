@@ -40,12 +40,13 @@ setup: $(VENV_STAMP)
 # `make workflows-check` / `make orchestration-check` targets instead (those stay warn-first
 # by default; opt into their own strict mode with WORKFLOWS_STRICT=1 / ORCH_STRICT=1).
 validate: $(VENV_STAMP)
-	@command -v claude >/dev/null 2>&1 && { \
+	@if command -v claude >/dev/null 2>&1; then \
 		claude plugin validate plugins/odoo-ai-agents && \
 		claude plugin validate plugins/odoo-semantic-mcp && \
 		claude plugin validate plugins/git-toolkit; \
-	} || \
-		echo "(claude CLI not found - skipping 'claude plugin validate'; running pytest checks)"
+	else \
+		echo "(claude CLI not found - skipping 'claude plugin validate'; running pytest checks)"; \
+	fi
 	$(PYTHON) -m pytest tests/test_plugin_schema.py tests/test_skill_format.py tests/test_skill_description_budget.py -q
 	$(PYTHON) plugins/odoo-ai-agents/generator/check_workflows.py --strict
 	$(PYTHON) plugins/odoo-ai-agents/generator/check_orchestration.py --strict
