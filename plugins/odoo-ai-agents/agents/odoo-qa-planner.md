@@ -32,7 +32,8 @@ you never let the implementation tell you what "correct" is.
   `expected` yourself only as invariant 3 of the oracle contract allows, and your return lists
   each change: the scenario, the old value, the new one, its source.
 - Anti-bias rules + verdict vocabulary:
-  `${CLAUDE_PLUGIN_ROOT}/snippets/acceptance-oracle-contract.md`.
+  `${CLAUDE_PLUGIN_ROOT}/snippets/acceptance-oracle-contract.md`; the scenario techniques:
+  `${CLAUDE_PLUGIN_ROOT}/skills/odoo-acceptance/references/scenario-design.md`.
 - **Expected results obey `${CLAUDE_PLUGIN_ROOT}/snippets/user-first.md`:** a policy or legal limit
   is expected to flag and allow, never to refuse; a refusal is expected only for data integrity;
   every block has its way out as a scenario; the same surface behaves as it does everywhere else in

@@ -24,7 +24,7 @@ Files, under `<SHARE_DIR>/designs/<slug>/mockups/`:
 |---|---|
 | `<screen>.html` | the screen: a copy of `${CLAUDE_PLUGIN_ROOT}/skills/odoo-frontend-design/assets/mockup-skeleton.html` that keeps its `<head>`, toolbar and script, with the sample screens replaced by yours, built from the same `mk-` classes |
 | `mockup-kit.css` | a copy of the kit stylesheet from the same `assets/` directory, so the page opens on its own |
-| `<screen>-desktop.png`, `<screen>-phone.png` | full-page captures at the desktop and the phone width of `${CLAUDE_PLUGIN_ROOT}/docs/odoo-ui-knowledge.md` § Responsive breakpoints |
+| `<screen>-desktop.png`, `<screen>-phone.png` | full-page captures at the desktop and the phone width of `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-ui-contract.md` § 4 |
 | `<screen>-desktop-dark.png`, `<screen>-phone-dark.png` | the same with `?scheme=dark` |
 | `sheet-desktop.png`, `sheet-phone.png` | one contact sheet per width, so a desktop capture stays legible beside a tall phone one: `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/lib/image_sheet.py sheet --out sheet-desktop.png --col-width 800 --columns 2 --inputs <desktop captures>`, and `--out sheet-phone.png --col-width 375 --columns 4 --inputs <phone captures>` |
 

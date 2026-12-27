@@ -23,7 +23,7 @@ Front door for every instance lifecycle operation, for every Odoo series the ind
 
 ## Dispatch
 
-Gather the parameters from the caller's request; anything strictly required that the caller omits: ask ONE clarifying question covering all of it before dispatching. The list below decides a dispatch; a parameter whose line leaves its value open has its full wording in `${CLAUDE_PLUGIN_ROOT}/skills/odoo-instance/references/dispatch-parameters.md` (§ Parameters, § Brief shape) - read that row, then dispatch.
+Gather the parameters from the caller's request; anything strictly required that the caller omits: ask ONE clarifying question covering all of it before dispatching. The list below decides a dispatch; read `${CLAUDE_PLUGIN_ROOT}/skills/odoo-instance/references/dispatch-parameters.md` when a line leaves a value open that the dispatch turns on (a profile the catalog may not declare, `demo` with no stated purpose, a database this run did not create).
 
 - `operation`: `create` / `drop` / `park` / `resume` / `init` / `update` / `run-tests` / `ensure-up` / `status` / `load-language`. `series`: required for create/init/update/run-tests/resume.
 - `lease_token` (park only, the `INSTANCE_HANDLE`'s field), `park_ttl_s` (park, optional). `park` and `drop` of a lease the CALLER holds run inline (exception (d)), never via `odoo-instance-ops`.
@@ -50,7 +50,7 @@ Gather the parameters from the caller's request; anything strictly required that
 
 **Confirmation.** No operation asks: what a run may drop is only what its own lease created.
 
-**Brief shape.** Launch `odoo-instance-ops` with a worker brief per `${CLAUDE_PLUGIN_ROOT}/snippets/worker-brief.md`, filled from `${CLAUDE_PLUGIN_ROOT}/snippets/dispatch-brief.md` § Universal skeleton plus the agent's family delta (never inline that file into a hard-leaf brief). The full block: `references/dispatch-parameters.md` § Brief shape. Fields:
+**Brief shape.** Launch `odoo-instance-ops` with a worker brief per `${CLAUDE_PLUGIN_ROOT}/snippets/worker-brief.md`, filled from `${CLAUDE_PLUGIN_ROOT}/snippets/dispatch-brief.md` § Universal skeleton plus the agent's family delta (never inline that file into a hard-leaf brief). Fields:
 
 ```
 OPERATION: SERIES: PROFILE: (omit when empty) MODULES: DEMO: (init/create) TEST_TAGS: MODE: LOG_MODE:

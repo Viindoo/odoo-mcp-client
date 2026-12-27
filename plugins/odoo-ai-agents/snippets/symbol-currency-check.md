@@ -1,9 +1,4 @@
-# Symbol Currency Check - per-phase combo + tiering
-
-Param-safe per `generator/server-surface.json`: `lookup_core_api` requires `name,odoo_version`;
-`api_version_diff` requires `symbol,from_version,to_version`; `lint_check` requires
-`code,odoo_version` and takes an optional `language`; `impact_analysis` requires
-`entity_type,entity_name,odoo_version`; `find_deprecated_usage` requires `odoo_version`.
+# Symbol currency check
 
 ## Modules in the worktree set `W`
 
@@ -67,57 +62,13 @@ existing ON-DISK code only, never a fresh in-session snippet -
 bidirectional-impact result you already computed (`${CLAUDE_PLUGIN_ROOT}/snippets/bidirectional-impact.md`)
 as the escalation signal - do NOT add a new probe.
 
-## Backend
+## By kind of work
 
-Backend Python/XML (pre-write, Tier-0):
+What each kind of work adds to Tier-0:
 
-| # | Tool call (example) | Assert |
-|---|---|---|
-| 0 | `set_active_version(odoo_version='18.0')` | reachability probe + pin (once); pass concrete version on every later call |
-| 1 | `model_inspect(model='sale.order', method='fields', odoo_version='18.0')` / `entity_lookup(kind='field', model='sale.order', field='amount_total', odoo_version='18.0')` | EXISTENCE + type + declaring module |
-| 2 | `lookup_core_api(name='name_get', odoo_version='18.0')` per DIRECTLY-called core symbol | CURRENCY: `stable`; else replacement (`name_get -> _compute_display_name`). N=0 for pure custom |
-| 3 | `lint_check(code=<python hunk>, odoo_version='18.0', language='python')` when overriding / reusing a remembered idiom | FLOOR: removed decorators/sigs (`@api.multi`) that `lookup_core_api` misses; trust `[pattern]` |
-| 4 | `validate_domain(model='sale.order', domain="[('state','=','draft')]", odoo_version='18.0')` / `resolve_orm_chain(model='sale.order', dotted_path='partner_id.country_id.code', odoo_version='18.0')` / `validate_relation(model='sale.order', field='partner_id', target_model='res.partner', odoo_version='18.0')` | ORM-path correctness pre-write |
-| - | POST-write: `validate_depends(model='sale.order', method='_compute_x', odoo_version='18.0')` | depends paths - method not indexed until it exists |
-
-XML has NO snippet-level validator: `lint_check` with `language='xml'` IGNORES its `code` arg.
-XML currency = `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-version-pivots.md` §XML views +
-`entity_lookup(kind='view', xmlid='account.view_move_form', odoo_version='18.0')` for referenced
-xml_ids + `model_inspect` for surfaced fields.
-
-## Frontend
-
-Frontend JS/OWL/SCSS (pre-write, Tier-0) - `lookup_core_api` is NOT the JS authority:
-
-| # | Tool call (example) | Assert |
-|---|---|---|
-| 0 | `set_active_version(odoo_version='18.0')` | pin |
-| 1 | `module_inspect(name='web', method='owl', odoo_version='18.0')` (or `'qweb'`/`'js'`) | existing component/patch-chain existence |
-| 2 | `api_version_diff(symbol='web.Widget', from_version='16.0', to_version='18.0')` + `find_examples(query='OWL patch FormController', odoo_version='18.0')` | JS currency (the Python-only `lookup_core_api` returns not-found here); pivots §JavaScript/OWL for module header / `patch()` arity |
-| 3 | `resolve_stylesheet(module='web', odoo_version='18.0')` + `find_style_override(selector_or_variable='--primary', odoo_version='18.0')` | token currency (no invented `--bs-*`) |
-| 4 | `bash scripts/verify-frontend.sh --series <series> <files>` (post-write) | eslint + OWL pitfall, import-resolution and QWeb-inherit gates (already wired) |
-
-## Test
-
-Test (pre-write, Tier-0) - split by symbol class:
-
-| # | Tool call (example) | Assert |
-|---|---|---|
-| 0 | `set_active_version(odoo_version='18.0')` | pin |
-| 1 | `test_base_classes(odoo_version='18.0')` | base-class currency (the tool states each class's window/deprecation/removal for the queried version - see `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-era-boundaries.md` row 3; `cr.commit()` forbidden) - already wired; NOT `lookup_core_api` |
-| 2 | `js_test_inspect(module='account', odoo_version='18.0')` | JS-framework currency (Hoot v18+ vs QUnit) - already wired; NOT `lookup_core_api` |
-| 3 | `lookup_core_api(name='<core ORM/action method>', odoo_version='18.0')` for setUp/factory/assert symbols | CURRENCY of core ORM/action symbols the test calls only |
-| 4 | `model_inspect(model='account.move', method='fields', odoo_version='18.0')` + `resolve_orm_chain(model='account.move', dotted_path='partner_id.country_id.code', odoo_version='18.0')` | create()/assert field names + relational paths |
-| - | adapt mode only: `api_version_diff(symbol='name_get', from_version='17.0', to_version='18.0')` | cross-version rename mapping (already wired) |
-
-## Review
-
-Review (per touched symbol):
-
-| # | Tool call (example) | Assert |
-|---|---|---|
-| 0 | `set_active_version(odoo_version='18.0')` | pin (already) |
-| 1 | `entity_lookup(kind='field', model='sale.order', field='amount_total', odoo_version='18.0')` / `model_inspect(model='sale.order', method='fields', odoo_version='18.0')` | EXISTENCE - a miss is CRITICAL (already) |
-| 2 | `lookup_core_api(name='<symbol>', odoo_version='18.0')` + `lint_check(code=<hunk>, odoo_version='18.0', language='python')` per touched core symbol | CURRENCY - present-but-deprecated = HIGH; removed-decorator = HIGH |
-| 3 | Tier-1 (fp/ diff, or rename/removal in the diff): `api_version_diff(symbol='sale.order.x', from_version='17.0', to_version='18.0')` + `impact_analysis(entity_type='field', entity_name='sale.order.x', odoo_version='18.0')` | cross-version status + blast radius |
-| - | `find_deprecated_usage(odoo_version='18.0')` ONLY if the diff is already indexed/merged (corpus) - else `lint_check` is the pre-merge substitute | corpus deprecations (post-merge only) |
+| Work | Checks |
+|---|---|
+| Backend Python, XML | after writing a compute, `validate_depends` on it (a method is indexed only once it exists). XML has no snippet validator - `lint_check` with `language='xml'` ignores its `code`: use `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-version-pivots.md` § XML views, `entity_lookup` (`kind='view'`) for each referenced xml_id and `model_inspect` for the fields the view surfaces |
+| Frontend JS, OWL, SCSS | `module_inspect` (`method` `owl`, `qweb` or `js`) for the existing component or patch chain; `api_version_diff` and `find_examples` for JS currency, with the pivots § JavaScript/OWL for the module header and the `patch()` arity; `resolve_stylesheet` and `find_style_override` for tokens (no invented `--bs-*`); after writing, `scripts/verify-frontend.sh` |
+| Test | `test_base_classes` for the base class (its window, deprecation and removal at the queried version; `cr.commit()` forbidden); `js_test_inspect` for the JS framework; `lookup_core_api` only for the core ORM and action symbols the test calls; `model_inspect` and `resolve_orm_chain` for the field names and relational paths of `create()` and the assertions; adapt mode adds `api_version_diff` for the rename mapping |
+| Review | per touched symbol: a symbol that does not exist is CRITICAL; a present but deprecated symbol or a removed decorator is HIGH. Tier-1 on a forward-port diff or a rename or removal in the diff. `find_deprecated_usage` only when the diff is already indexed; before that, `lint_check` |

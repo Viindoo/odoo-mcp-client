@@ -26,7 +26,7 @@ cross-referenced sections):
    `python` on the series' row, build the venv first with `45-venv.sh create-venv` per
    `${CLAUDE_PLUGIN_ROOT}/snippets/venv-resolution.md` § If no suitable venv exists yet - the lease
    copies the catalog's interpreter at acquire time, so acquire only after it exits 0. Then
-   `lease_acquire` (`series`, `profile` = `PROFILE` when a catalog row declares it (`dispatch-parameters.md` § Parameters, `PROFILE`), mode `ephemeral`, your `run_id`, `cwd` = the
+   `lease_acquire` (`series`, `profile` = `PROFILE` when a catalog row declares it (`dispatch-parameters.md`, `PROFILE`), mode `ephemeral`, your `run_id`, `cwd` = the
    tree you build, `addons_path` from `references/worktree-addons-path.md` when you work in a worktree;
    `ports` 1 for a test build or a listening instance - a test build binds an HTTP port on every
    series - else 0). Never reuse the single declared db/port for a mutation. A refused acquire

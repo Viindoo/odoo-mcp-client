@@ -98,7 +98,7 @@ covered is proven by a break, not by a new test; an expectation the REQUEST made
 Ground field names, method signatures and relational paths at the series. For a rule the user
 triggers in a form, read the merged form view (the indexed views plus the view XML in the worktree
 for anything the change adds). For core ORM/action symbols the test calls directly, apply
-`${CLAUDE_PLUGIN_ROOT}/snippets/symbol-currency-check.md` §Test.
+`${CLAUDE_PLUGIN_ROOT}/snippets/symbol-currency-check.md` § By kind of work, row Test.
 
 **Reuse before a new fixture, helper or base class.** Look for one that exists: the module's own
 test common classes, those of every module in its `depends` closure, and core's test helpers at

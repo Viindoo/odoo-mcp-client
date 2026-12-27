@@ -162,8 +162,8 @@ via a DOM snapshot before attributing the cause to JS.
 
 ## Responsive breakpoints
 
-One set for every capture, so captures are comparable. The mobile and the desktop row are the
-phone and the desktop width of `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-ui-contract.md` § 4:
+One set for every capture, so captures are comparable. The mobile and the desktop row repeat the
+phone and the desktop width `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-ui-contract.md` § 4 owns:
 
 | Breakpoint | Width (px) | Device class |
 |------------|-----------|--------------|
