@@ -186,7 +186,7 @@ def test_the_public_reader_normalizes_both_declared_shapes(declared, expected):
 
 def _lease_row(sandbox: Sandbox, token: str) -> dict:
     """The lease row as the allocator's OWN command surface reports it - the same
-    `list --show-tokens` read `50-instance-spinup.sh::_lease_addons_path` performs."""
+    `list --show-tokens` read `50-instance-spinup.sh::_lease_facts` performs."""
     res = subprocess.run(
         [sys.executable, str(ALLOCATOR), "list", "--show-tokens"],
         capture_output=True, text=True, env=sandbox.env(), timeout=60,

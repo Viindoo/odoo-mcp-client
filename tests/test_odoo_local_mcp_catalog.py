@@ -19,6 +19,7 @@ import sys
 import textwrap
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -418,6 +419,58 @@ def test_job_wait_times_out_while_still_running(home, work, monkeypatch):
         assert st["state"] == "running" and st["timed_out"] is True
     finally:
         os.killpg(rec["pid"], signal.SIGKILL)
+
+
+def _job_wait_on(monkeypatch, work, timeout_s, running_looks):
+    """Run job_wait against a job that answers "running" for the first `running_looks` looks, on a
+    clock only the requested pauses move. Returns (the pauses asked for, the tool's answer)."""
+    from odoo_local import protocol, tools_instance
+
+    pauses, now, looks = [], [0.0], []
+
+    class Recorder:
+        def is_set(self):
+            return False
+
+        def wait(self, seconds):
+            pauses.append(round(seconds, 6))
+            now[0] = round(now[0] + seconds, 6)
+            return False
+
+    def status(job_id):
+        looks.append(job_id)
+        if len(looks) <= running_looks:
+            return {"state": "running", "exit_code": None}
+        return {"state": "exited", "exit_code": 0}
+
+    output = _write(work / "export.out", "STATUS=ok\n")
+    record = {"cwd": str(work), "log_path": str(output),
+              "meta": {"kind": tools_instance.EXPORT_JOB_KIND}}
+    monkeypatch.setattr(jobs, "read_record", lambda job_id: record)
+    monkeypatch.setattr(jobs, "status", status)
+    monkeypatch.setattr(protocol, "cancel_event", Recorder)
+    monkeypatch.setattr(tools_instance, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    answer = tools_instance._job_wait({"job_id": "job-paced", "timeout_s": timeout_s}, None)
+    return pauses, answer
+
+
+@pytest.mark.parametrize("timeout_s,expected", [
+    (1, [0.1, 0.2, 0.4, 0.3]),
+    (5, [0.1, 0.2, 0.4, 0.8, 1.0, 1.0, 1.0, 0.5]),
+])
+def test_job_wait_pauses_grow_to_one_second_and_stop_at_its_bound(monkeypatch, work, timeout_s,
+                                                                  expected):
+    pauses, answer = _job_wait_on(monkeypatch, work, timeout_s, running_looks=10_000)
+    assert pauses == expected
+    assert answer["result"] == "timeout" and answer["state"] == "running"
+
+
+@pytest.mark.parametrize("running_looks,expected", [(0, []), (1, [0.1]), (2, [0.1, 0.2])])
+def test_job_wait_sees_an_early_finish_after_only_short_pauses(monkeypatch, work, running_looks,
+                                                               expected):
+    pauses, answer = _job_wait_on(monkeypatch, work, 300, running_looks)
+    assert pauses == expected
+    assert answer["result"] == "success" and answer["exit_code"] == 0
 
 
 def test_killed_job_is_reported_lost_not_running(home, work):

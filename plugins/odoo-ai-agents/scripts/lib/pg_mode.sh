@@ -36,6 +36,8 @@ PG_MODE_NATIVE_BINS=(psql dropdb)
 # bash and re-sources it to bound a shell FUNCTION (see there); resolving the
 # path here is the only place it is knowable.
 PG_MODE_SH_SELF="${BASH_SOURCE[0]}"
+# shellcheck source=poll_wait.sh
+source "${PG_MODE_SH_SELF%/*}/poll_wait.sh"
 
 _pg_mode_have() { command -v "$1" >/dev/null 2>&1; }
 
@@ -274,7 +276,7 @@ pg_bounded_run() {
     # bound holds even when the pacing `sleep` below is missing or fails - an
     # iteration-counting loop would silently collapse the bound to ~0s on
     # exactly the hosts that have no `timeout` binary to check it with.
-    local started=$SECONDS
+    local started=$SECONDS poll_ms="$POLL_FIRST_MS" poll_waited_ms=0
     while kill -0 "$pid" 2>/dev/null; do
         if (( SECONDS - started >= secs )); then
             _pg_mode_kill_tree "$pid"
@@ -282,7 +284,7 @@ pg_bounded_run() {
             return 124
         fi
         # Pacing only - best effort by design (see the wall-clock note above).
-        sleep 1 2>/dev/null || true
+        poll_pause 1000 2>/dev/null || true
     done
     wait "$pid" || rc=$?
     return "$rc"
