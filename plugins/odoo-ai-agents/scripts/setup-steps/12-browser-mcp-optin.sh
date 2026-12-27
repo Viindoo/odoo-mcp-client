@@ -40,41 +40,12 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LIB="$SCRIPT_DIR/../lib/config_merge.py"
 # shellcheck source=../lib/browser-mcp-servers.sh
 . "$SCRIPT_DIR/../lib/browser-mcp-servers.sh"
 
 CLAUDE_BIN="${CLAUDE_BIN:-claude}"
 
 _have_claude() { command -v "$CLAUDE_BIN" >/dev/null 2>&1; }
-
-# The file Claude Code keeps user-scope MCP servers in (top-level "mcpServers").
-_claude_user_config() { _browser_mcp_py claude-config; }
-
-# 0 when <server> is registered at user scope exactly as the SSOT specifies.
-_claude_matches() {
-    local spec
-    spec="$(browser_mcp_spec "$1")" || return 1
-    printf '%s' "$spec" | python3 "$LIB" mcp-server-matches json "$(_claude_user_config)" "$1" >/dev/null 2>&1
-}
-
-# The user-scope entry of <server> as compact JSON on stdout (exit 0), or nothing (exit 1) when it
-# has none. Captured BEFORE apply removes a drifted entry, so a failed add can put it back.
-_claude_user_entry() {
-    python3 - "$(_claude_user_config)" "$1" <<'PY' 2>/dev/null
-import json, sys
-try:
-    with open(sys.argv[1], encoding="utf-8") as fh:
-        data = json.load(fh)
-except Exception:
-    sys.exit(1)
-servers = (data.get("mcpServers") or {}) if isinstance(data, dict) else {}
-entry = servers.get(sys.argv[2]) if isinstance(servers, dict) else None
-if entry is None:
-    sys.exit(1)
-sys.stdout.write(json.dumps(entry, separators=(",", ":")))
-PY
-}
 
 # ---------------------------------------------------------------------------
 # describe
@@ -89,16 +60,47 @@ cmd_describe() {
 cmd_check() {
     # No Claude CLI -> cannot (and need not) wire; nothing to do.
     _have_claude || return 0
-    local s missing=0
-    for s in "${BROWSER_MCP_OPTIN_SERVERS[@]}"; do
-        _claude_matches "$s" || missing=1
-    done
-    return "$missing"
+    local plan
+    plan="$(_browser_mcp_py claude-plan)" || return 1
+    case $'\n'"$plan" in
+        *$'\n'"drift "*) return 1 ;;
+    esac
+    return 0
 }
 
 # ---------------------------------------------------------------------------
 # apply
 # ---------------------------------------------------------------------------
+# _claude_register <server> <previous entry JSON or empty> - (re-)register one family with the
+# arguments in the caller's `add_args`; non-zero when it could not be wired.
+_claude_register() {
+    local s="$1" previous="$2"
+    # Claude refuses to add a name that exists, so a drifted entry is removed first; its JSON is
+    # kept so a failed add restores it instead of leaving the family unregistered.
+    if [[ -n "$previous" ]]; then
+        if ! "$CLAUDE_BIN" mcp remove --scope user "$s" >/dev/null; then
+            echo "  x claude: could not remove drifted $s (user scope) - left as it was" >&2
+            return 1
+        fi
+        echo "  claude: removed drifted $s (user scope)"
+    fi
+    # The server name goes BEFORE -e: --env takes several KEY=VALUE pairs and would read a
+    # name that follows it as one more.
+    if "$CLAUDE_BIN" mcp add --scope user "$s" "${add_args[@]}"; then
+        echo "  claude: added $s (user scope) -> ${add_args[*]}"
+        return 0
+    fi
+    echo "  x claude: could not add $s (user scope)" >&2
+    if [[ -n "$previous" ]]; then
+        if "$CLAUDE_BIN" mcp add-json --scope user "$s" "$previous" >/dev/null; then
+            echo "  claude: restored the previous $s registration (still drifted)" >&2
+        else
+            echo "  x claude: could not restore the previous $s registration: $previous" >&2
+        fi
+    fi
+    return 1
+}
+
 cmd_apply() {
     if ! _have_claude; then
         echo "  claude CLI not found on PATH - skipping Claude opt-in wiring."
@@ -106,55 +108,22 @@ cmd_apply() {
         return 0
     fi
     echo "Wiring opt-in browser MCP families into Claude (user scope)..."
-    local s spec line previous failed=0
+    local plan s="" line previous="" failed=0
     local -a add_args
-    for s in "${BROWSER_MCP_OPTIN_SERVERS[@]}"; do
-        if _claude_matches "$s"; then
-            echo "  claude: $s already registered as specified - skip"
-            continue
-        fi
-        spec="$(browser_mcp_spec "$s")" || { echo "  x cannot resolve the launch spec for $s" >&2; return 1; }
-        add_args=()
-        while IFS= read -r line; do
-            add_args+=("$line")
-        done < <(printf '%s' "$spec" | python3 -c '
-import json, sys
-spec = json.load(sys.stdin)
-for key, value in sorted(spec.get("env", {}).items()):
-    print("-e")
-    print("%s=%s" % (key, value))
-print("--")
-print(spec["command"])
-for arg in spec["args"]:
-    print(arg)
-')
-        # Claude refuses to add a name that exists, so a drifted entry is removed first; its JSON is
-        # kept so a failed add restores it instead of leaving the family unregistered.
-        previous=""
-        if previous="$(_claude_user_entry "$s")"; then
-            if ! "$CLAUDE_BIN" mcp remove --scope user "$s" >/dev/null; then
-                echo "  x claude: could not remove drifted $s (user scope) - left as it was" >&2
-                failed=1
-                continue
-            fi
-            echo "  claude: removed drifted $s (user scope)"
-        fi
-        # The server name goes BEFORE -e: --env takes several KEY=VALUE pairs and would read a
-        # name that follows it as one more.
-        if "$CLAUDE_BIN" mcp add --scope user "$s" "${add_args[@]}"; then
-            echo "  claude: added $s (user scope) -> ${add_args[*]}"
-            continue
-        fi
-        failed=1
-        echo "  x claude: could not add $s (user scope)" >&2
-        if [[ -n "$previous" ]]; then
-            if "$CLAUDE_BIN" mcp add-json --scope user "$s" "$previous" >/dev/null; then
-                echo "  claude: restored the previous $s registration (still drifted)" >&2
-            else
-                echo "  x claude: could not restore the previous $s registration: $previous" >&2
-            fi
-        fi
-    done
+    plan="$(_browser_mcp_py claude-plan)" || {
+        echo "  x cannot resolve the launch spec for ${BROWSER_MCP_OPTIN_SERVERS[0]}" >&2
+        return 1
+    }
+    # The plan is read on fd 3, so the claude CLI keeps this script's own stdin.
+    while IFS= read -r line <&3; do
+        case "$line" in
+            "matched "*) echo "  claude: ${line#matched } already registered as specified - skip" ;;
+            "drift "*) s="${line#drift }"; add_args=(); previous="" ;;
+            "arg "*) add_args+=("${line#arg }") ;;
+            "previous "*) previous="${line#previous }" ;;
+            end) _claude_register "$s" "$previous" || failed=1 ;;
+        esac
+    done 3<<<"$plan"
     if [[ "$failed" -ne 0 ]]; then
         echo "x some opt-in browser MCP families were not wired (see above); re-run this step." >&2
         return 1
@@ -174,7 +143,8 @@ if [[ -r "$_REQ_PY" ]]; then
     . "$_REQ_PY"
     case "${1:-}" in
         describe|-h|--help|"") ;;
-        *) require_python3 "$(basename "$0") ${1:-}" json || exit 2 ;;
+        *) require_python3 "$(basename "$0") ${1:-}" json || exit 2
+           _BROWSER_MCP_PYTHON="$PROVEN_PYTHON3" ;;
     esac
 fi
 

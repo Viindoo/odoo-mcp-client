@@ -18,6 +18,8 @@
 # shellcheck source=shared_python.sh
 . "$(dirname "${BASH_SOURCE[0]}")/shared_python.sh" 2>/dev/null || true
 _BROWSER_MCP_PY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/browser_mcp_servers.py"
+# The interpreter of the calls below; a step that has preflighted one assigns it after sourcing.
+_BROWSER_MCP_PYTHON=python3
 
 # The pin overrides are passed through explicitly so an unexported shell assignment still wins.
 _browser_mcp_py() {
@@ -25,28 +27,30 @@ _browser_mcp_py() {
     BROWSER_MCP_PLAYWRIGHT_PIN="${BROWSER_MCP_PLAYWRIGHT_PIN:-}" \
     BROWSER_MCP_PAGECAST_PIN="${BROWSER_MCP_PAGECAST_PIN:-}" \
     PLAYWRIGHT_PIN="${PLAYWRIGHT_PIN:-}" \
-        python3 "$_BROWSER_MCP_PY" "$@"
-}
-
-_browser_mcp_lines_into() {
-    # $1 = array name, rest = SSOT CLI args. Portable to bash 3.2 (no mapfile).
-    local __name="$1" __line __out
-    shift
-    __out="$(_browser_mcp_py "$@" 2>/dev/null || true)"
-    eval "$__name=()"
-    while IFS= read -r __line; do
-        if [[ -n "$__line" ]]; then eval "$__name+=(\"\$__line\")"; fi
-    done <<<"$__out"
-    return 0
+        "$_BROWSER_MCP_PYTHON" "$_BROWSER_MCP_PY" "$@"
 }
 
 browser_mcp_npx_args() { _browser_mcp_py npx-args "$1"; }
 browser_mcp_spec() { _browser_mcp_py spec "$1"; }
 
-BROWSER_MCP_CHROME_PIN="$(_browser_mcp_py pin chrome-devtools 2>/dev/null || true)"
-BROWSER_MCP_PLAYWRIGHT_PIN="$(_browser_mcp_py pin playwright 2>/dev/null || true)"
-BROWSER_MCP_PAGECAST_PIN="$(_browser_mcp_py pin pagecast 2>/dev/null || true)"
-BROWSER_MCP_BROWSER_PLAYWRIGHT_VERSION="$(_browser_mcp_py browser-playwright-version 2>/dev/null || true)"
-BROWSER_MCP_EAGER_SERVER="$(_browser_mcp_py servers eager 2>/dev/null || true)"
-_browser_mcp_lines_into BROWSER_MCP_ALL_SERVERS servers all
-_browser_mcp_lines_into BROWSER_MCP_OPTIN_SERVERS servers optin
+# Every value in ONE interpreter start.
+_browser_mcp_facts="$(_browser_mcp_py shell-facts 2>/dev/null || true)"
+BROWSER_MCP_CHROME_PIN=""
+BROWSER_MCP_PLAYWRIGHT_PIN=""
+BROWSER_MCP_PAGECAST_PIN=""
+BROWSER_MCP_BROWSER_PLAYWRIGHT_VERSION=""
+BROWSER_MCP_EAGER_SERVER=""
+BROWSER_MCP_ALL_SERVERS=()
+BROWSER_MCP_OPTIN_SERVERS=()
+while IFS=' ' read -r _browser_mcp_key _browser_mcp_value; do
+    case "$_browser_mcp_key" in
+        chrome-pin) BROWSER_MCP_CHROME_PIN="$_browser_mcp_value" ;;
+        playwright-pin) BROWSER_MCP_PLAYWRIGHT_PIN="$_browser_mcp_value" ;;
+        pagecast-pin) BROWSER_MCP_PAGECAST_PIN="$_browser_mcp_value" ;;
+        browser-playwright-version) BROWSER_MCP_BROWSER_PLAYWRIGHT_VERSION="$_browser_mcp_value" ;;
+        eager) BROWSER_MCP_EAGER_SERVER="$_browser_mcp_value" ;;
+        all) BROWSER_MCP_ALL_SERVERS+=("$_browser_mcp_value") ;;
+        optin) BROWSER_MCP_OPTIN_SERVERS+=("$_browser_mcp_value") ;;
+    esac
+done <<<"$_browser_mcp_facts"
+unset _browser_mcp_facts _browser_mcp_key _browser_mcp_value

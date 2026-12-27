@@ -219,6 +219,8 @@
 #             The DEFAULT bound is deliberately below the harness's per-call
 #             ceiling (see _WAIT_LOG_DEFAULT_TIMEOUT_S) so ONE call always
 #             returns a verdict; for a longer build, re-invoke it.
+#             --interval is the longest pause between two reads of the log: the
+#             first pauses are shorter (scripts/lib/poll_wait.sh).
 #             Deterministic build-completion detector for a build running
 #             DETACHED (the MCP `instance_build` job, which reads it through
 #             `job_wait`; or a CLI-fallback caller). Polls <logf> for a TERMINAL
@@ -401,6 +403,8 @@ source "$LIB_DIR/resolve_instances.sh"
 # bounds this same call; this script was the only one that did not.
 # shellcheck source=../lib/pg_mode.sh
 source "$LIB_DIR/pg_mode.sh"
+# shellcheck source=../lib/poll_wait.sh
+source "$LIB_DIR/poll_wait.sh"
 # Tier-1 run-artifact reclamation SSOT - odoo_ai_state_root (the ONE spelling of
 # the state root, previously re-derived in this file twice) plus the single
 # lease-guarded sweeper (prune_stale_run_artifacts / _prune_stale_logs) and its
@@ -1976,7 +1980,7 @@ cmd_wait_log() {
     # Any status OTHER than 2 is terminal and ends the poll loop below - so a
     # verdict added to _scan_build_markers is decided by construction and can
     # never leave a caller polling a finished run.
-    local waited=0 rc=2 marker=""
+    local rc=2 marker="" poll_ms="$POLL_FIRST_MS" poll_waited_ms=0
     while :; do
         # _scan_build_markers returns non-zero for failure(1)/none(2); capture its
         # status without tripping `set -e` on the command substitution.
@@ -1987,12 +1991,11 @@ cmd_wait_log() {
         if [[ "$rc" -ne 2 ]]; then
             break
         fi
-        if [[ "$waited" -ge "$timeout" ]]; then
+        if (( poll_waited_ms >= timeout * 1000 )); then
             rc=2
             break
         fi
-        sleep "$interval"
-        waited=$(( waited + interval ))
+        poll_pause "$(( interval * 1000 ))" "$(( timeout * 1000 - poll_waited_ms ))"
     done
 
     # _scan_build_markers emits BOTH keys on every path, so the block below is
@@ -2678,7 +2681,7 @@ cmd_test() {
     _log_start="$(wc -c <"$logf" 2>/dev/null || true)"
     _log_start="${_log_start//[[:space:]]/}"  # BSD wc pads the count with blanks
     [[ "$_log_start" =~ ^[0-9]+$ ]] || _log_start=0
-    local _odoo_pid _shutdown_at="" _forced=0 _i _scan_from="$_log_start" _size
+    local _odoo_pid _shutdown_at="" _forced=0 _scan_from="$_log_start" _size
     _await_memory
     # shellcheck disable=SC2086
     # Scoped subshell: the memory cap applies only to this one odoo-bin
@@ -2736,8 +2739,9 @@ cmd_test() {
     # A stop aimed at this script alone still takes odoo-bin down with it.
     trap 'kill -TERM "$_odoo_pid" 2>/dev/null; exit 143' TERM
     trap 'kill -TERM "$_odoo_pid" 2>/dev/null; exit 130' INT
+    local poll_ms="$POLL_FIRST_MS" poll_waited_ms=0
     while kill -0 "$_odoo_pid" 2>/dev/null; do
-        sleep 1
+        poll_pause 1000
         if [[ -z "$_shutdown_at" ]]; then
             # Only the bytes written since the last pass are read, with a
             # 256-byte overlap so a line split across two passes is still seen.
@@ -2757,9 +2761,10 @@ cmd_test() {
         elif (( SECONDS - _shutdown_at >= _grace )) && kill -0 "$_odoo_pid" 2>/dev/null; then
             _forced=1
             kill -TERM "$_odoo_pid" 2>/dev/null || true
-            for _i in 1 2 3 4 5 6 7 8 9 10; do
+            poll_ms="$POLL_FIRST_MS" poll_waited_ms=0
+            while (( poll_waited_ms < 10000 )); do
                 kill -0 "$_odoo_pid" 2>/dev/null || break
-                sleep 1
+                poll_pause 1000 "$(( 10000 - poll_waited_ms ))"
             done
             kill -KILL "$_odoo_pid" 2>/dev/null || true
             break

@@ -56,6 +56,13 @@ CLI (for shell callers; nothing but data on stdout):
                                      exit 1 with the reason (missing / outdated / incomplete)
     spec <server>                    JSON {"command","args","env"} with resolved state-root flags
     claude-config                    the file Claude Code keeps user-scope MCP servers in
+    shell-facts                      "<key> <value>" per line: the pins, the pagecast playwright
+                                     version and the family names - all browser-mcp-servers.sh
+                                     holds in variables, in one start
+    claude-plan                      per opt-in family, its Claude user-scope registration against
+                                     the spec: "matched <server>", or "drift <server>", one
+                                     "arg <value>" per `claude mcp add` argument after the name,
+                                     "previous <json>" when an entry exists, then "end"
     drift                            "<runtime> <server>" per registration that differs from spec,
                                      "<runtime> ?" when that runtime's config exists but could not
                                      be read (drift unknown)
@@ -495,6 +502,51 @@ def drifted_registrations(root, environ=None):
     return out
 
 
+def claude_plan(root, environ=None):
+    """[(server, add_args, previous)] for each opt-in family: add_args is None when the Claude
+    user scope registers it exactly as specified; else the `claude mcp add` arguments that follow
+    the name, and previous is the entry it has now as compact JSON (None when it has none). A
+    missing or unreadable config registers nothing."""
+    environ = os.environ if environ is None else environ
+    try:
+        with open(claude_config_path(environ), encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        data = {}
+    servers = data.get("mcpServers") if isinstance(data, dict) else None
+    if not isinstance(servers, dict):
+        servers = {}
+    out = []
+    for name in OPTIN_SERVERS:
+        desired = desired_spec(name, root, environ)
+        entry = servers.get(name)
+        try:
+            matched = spec_matches(entry, desired)
+        except (TypeError, ValueError):
+            matched = False
+        if matched:
+            out.append((name, None, None))
+            continue
+        add_args = []
+        for key, value in sorted(desired["env"].items()):
+            add_args += ["-e", "%s=%s" % (key, value)]
+        add_args += ["--", desired["command"]] + desired["args"]
+        previous = None if entry is None else json.dumps(entry, separators=(",", ":"))
+        out.append((name, add_args, previous))
+    return out
+
+
+def shell_facts(environ=None):
+    """[(key, value)] of everything browser-mcp-servers.sh holds in shell variables."""
+    return ([("chrome-pin", pin("chrome-devtools", environ)),
+             ("playwright-pin", pin("playwright", environ)),
+             ("pagecast-pin", pin("pagecast", environ)),
+             ("browser-playwright-version", browser_playwright_version(environ)),
+             ("eager", EAGER_SERVER)]
+            + [("all", name) for name in ALL_SERVERS]
+            + [("optin", name) for name in OPTIN_SERVERS])
+
+
 # --------------------------------------------------------------------------- #
 # byproduct pruning
 # --------------------------------------------------------------------------- #
@@ -607,8 +659,8 @@ def prune_browser_byproducts(root, now=None, max_age_s=BYPRODUCT_MAX_AGE_S,
 def main(argv):
     usage = ("Usage: browser_mcp_servers.py {servers all|optin|eager | npx-args <server> | "
              "pin <server> | browser-playwright-version | chrome-path | "
-             "chromium-record {write <loc>...|check} | spec <server> | claude-config | drift | "
-             "prune}")
+             "chromium-record {write <loc>...|check} | spec <server> | claude-config | "
+             "shell-facts | claude-plan | drift | prune}")
     if not argv:
         sys.stderr.write(usage + "\n")
         return 2
@@ -647,6 +699,22 @@ def main(argv):
             return 0
         if cmd == "claude-config" and not rest:
             sys.stdout.write(claude_config_path() + "\n")
+            return 0
+        if cmd == "shell-facts" and not rest:
+            sys.stdout.write("".join("%s %s\n" % fact for fact in shell_facts()))
+            return 0
+        if cmd == "claude-plan" and not rest:
+            lines = []
+            for name, add_args, previous in claude_plan(state_root()):
+                if add_args is None:
+                    lines.append("matched " + name)
+                    continue
+                lines.append("drift " + name)
+                lines += ["arg " + a for a in add_args]
+                if previous is not None:
+                    lines.append("previous " + previous)
+                lines.append("end")
+            sys.stdout.write("".join(ln + "\n" for ln in lines))
             return 0
         if cmd == "drift" and not rest:
             for runtime, name in drifted_registrations(state_root()):

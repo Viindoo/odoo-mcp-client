@@ -170,6 +170,10 @@ _RUN_BOUNDED_SH="$SCRIPT_DIR/../lib/run_bounded.sh"
 # Postgres client dispatch (pg_run_client) + db_run_mode vocabulary SSOT.
 # shellcheck source=../lib/pg_mode.sh
 source "$SCRIPT_DIR/../lib/pg_mode.sh"
+# shellcheck source=../lib/poll_wait.sh
+source "$SCRIPT_DIR/../lib/poll_wait.sh"
+# The interpreter the preflight below proves (scripts/lib/require_python.sh PROVEN_PYTHON3).
+PROVEN_PYTHON3=python3
 # Tier-1 run-artifact reclamation SSOT - odoo_ai_state_root (the ONE spelling of
 # the state root) plus the single lease-guarded sweeper
 # (prune_stale_run_artifacts), shared with 55-instance-ops.sh. This script is one
@@ -212,7 +216,7 @@ ARG_GEVENT_PORT_KEY=""
 # (odoo-instance-ops) acquires the lease, then forwards its token here so this
 # script can bind the launched server pid onto that lease (see _bind_exclusive)
 # AND so this script can read WHICH TREE that lease reserved (see
-# _lease_addons_path / the served-tree resolution in cmd_apply).
+# _lease_facts / the served-tree resolution in cmd_apply).
 ARG_ALLOC_TOKEN=""
 # Explicit served-tree override: the addons_path this launch must serve, when
 # the caller states it rather than leaving it to the lease/catalog. Highest
@@ -306,7 +310,7 @@ _read_instance() {
     # Prints shell-safe KEY=VALUE lines (values shlex.quote'd) so the caller can
     # `eval` them even when a path contains spaces or shell metacharacters.
     [[ -f "$INSTANCES_TOML" ]] || return 1
-    python3 "$INSTANCES_IO" read "$INSTANCES_TOML" "${1:-}" "${2:-}"
+    "$PROVEN_PYTHON3" "$INSTANCES_IO" read "$INSTANCES_TOML" "${1:-}" "${2:-}"
 }
 
 # ---------------------------------------------------------------------------
@@ -395,12 +399,15 @@ _addons_path_verdict() {
 }
 
 # ---------------------------------------------------------------------------
-# _lease_addons_path - the addons_path RESERVED by an allocator lease.
-#   $1 = allocator.py path, $2 = lease token. Prints that lease row's
-#   `addons_path` (the allocator writes it comma-joined) and returns 0 when the
-#   token names a row in the registry; prints nothing and returns NON-ZERO when
-#   the registry cannot be read or holds no such token - which cmd_apply treats
-#   as "the tree to serve is unresolved" and BLOCKS on, never as "use the
+# _lease_facts - what an allocator lease records about this launch, in ONE registry read.
+#   $1 = allocator.py path, $2 = lease token. Prints `<field>=<value>` for each fact the row
+#   records non-empty - db_name (the database reserved for the build leg), addons_path (the tree
+#   the lease reserved, comma-joined), and python, odoo_root, db_host, db_user, db_port (what the
+#   build leg, 55-instance-ops.sh, was handed from the same row) - and
+#   `server_wide_modules=<a,b>` whenever the row carries that key, even empty (an empty list is
+#   the lease's real value; a row an older allocator wrote has no key, and the catalog row's value
+#   stands). Returns NON-ZERO when the registry cannot be read or holds no such token - which
+#   cmd_apply treats as "the tree to serve is unresolved" and BLOCKS on, never as "use the
 #   catalog row".
 #
 #   Read-only, and through the allocator's OWN command surface (`list
@@ -408,16 +415,12 @@ _addons_path_verdict() {
 #   and schema stay the allocator's business, exactly as _register_shared /
 #   _bind_exclusive already do for the write side.
 # ---------------------------------------------------------------------------
-_lease_field() {
-    # $1 = allocator path, $2 = token, $3 = lease field name. Prints the field's
-    # value (empty when the row records none); non-zero when the registry cannot
-    # be read or carries no such token, which callers must treat as UNRESOLVED
-    # and never as "the field is empty".
-    local alloc="${1:-}" token="${2:-}" field="${3:-}" registry=""
-    [[ -n "$alloc" && -f "$alloc" && -n "$token" && -n "$field" ]] || return 1
-    registry="$(python3 "$alloc" list --show-tokens 2>/dev/null)" || return 1
+_lease_facts() {
+    local alloc="${1:-}" token="${2:-}" registry=""
+    [[ -n "$alloc" && -f "$alloc" && -n "$token" ]] || return 1
+    registry="$("$PROVEN_PYTHON3" "$alloc" list --show-tokens --tokens "$token" 2>/dev/null)" || return 1
     [[ -n "$registry" ]] || return 1
-    printf '%s' "$registry" | python3 -c '
+    printf '%s' "$registry" | "$PROVEN_PYTHON3" -c '
 import json, sys
 try:
     registry = json.load(sys.stdin)
@@ -425,14 +428,17 @@ except Exception:
     sys.exit(1)
 for lease in registry.get("leases") or []:
     if lease.get("token") == sys.argv[1]:
-        print(lease.get(sys.argv[2]) or "")
+        for field in ("db_name", "addons_path", "python", "odoo_root", "db_host", "db_user", "db_port"):
+            value = str(lease.get(field) or "")
+            if value and "\n" not in value:
+                print("%s=%s" % (field, value))
+        if isinstance(lease.get("server_wide_modules"), list):
+            mods = [str(m).strip() for m in lease["server_wide_modules"] if str(m).strip()]
+            if all("\n" not in m and "," not in m for m in mods):
+                print("server_wide_modules=%s" % ",".join(mods))
         sys.exit(0)
 sys.exit(1)
-' "$token" "$field"
-}
-
-_lease_addons_path() {
-    _lease_field "${1:-}" "${2:-}" addons_path
+' "$token"
 }
 
 _lease_is_unserved_reservation() {
@@ -443,9 +449,9 @@ _lease_is_unserved_reservation() {
     # (exit 6 when another live server already holds it) - so only a POSITIVE read skips it.
     local alloc="${1:-}" token="${2:-}" registry=""
     [[ -n "$alloc" && -f "$alloc" && -n "$token" ]] || return 1
-    registry="$(python3 "$alloc" list --show-tokens --tokens "$token" 2>/dev/null)" || return 1
+    registry="$("$PROVEN_PYTHON3" "$alloc" list --show-tokens --tokens "$token" 2>/dev/null)" || return 1
     [[ -n "$registry" ]] || return 1
-    printf '%s' "$registry" | python3 -c '
+    printf '%s' "$registry" | "$PROVEN_PYTHON3" -c '
 import json, sys
 try:
     registry = json.load(sys.stdin)
@@ -455,38 +461,6 @@ for lease in registry.get("leases") or []:
     if lease.get("token") == sys.argv[1]:
         owner = lease.get("owner") or {}
         sys.exit(0 if lease.get("parked_at") is None and owner.get("pid") is None else 1)
-sys.exit(1)
-' "$token"
-}
-
-_lease_launch_facts() {
-    # $1 = allocator path, $2 = token. Prints `<field>=<value>` for each LAUNCH fact the lease row
-    # records non-empty - python, odoo_root, db_host, db_user, db_port: the facts the build leg
-    # (55-instance-ops.sh) was handed from the same row - and `server_wide_modules=<a,b>` whenever
-    # the row carries that key, even empty (an empty list is the lease's real value; a row an older
-    # allocator wrote has no key, and the catalog row's value stands). One registry read for all of
-    # them. Non-zero when the registry cannot be read or carries no such token.
-    local alloc="${1:-}" token="${2:-}" registry=""
-    [[ -n "$alloc" && -f "$alloc" && -n "$token" ]] || return 1
-    registry="$(python3 "$alloc" list --show-tokens 2>/dev/null)" || return 1
-    [[ -n "$registry" ]] || return 1
-    printf '%s' "$registry" | python3 -c '
-import json, sys
-try:
-    registry = json.load(sys.stdin)
-except Exception:
-    sys.exit(1)
-for lease in registry.get("leases") or []:
-    if lease.get("token") == sys.argv[1]:
-        for field in ("python", "odoo_root", "db_host", "db_user", "db_port"):
-            value = str(lease.get(field) or "")
-            if value and "\n" not in value:
-                print("%s=%s" % (field, value))
-        if isinstance(lease.get("server_wide_modules"), list):
-            mods = [str(m).strip() for m in lease["server_wide_modules"] if str(m).strip()]
-            if all("\n" not in m and "," not in m for m in mods):
-                print("server_wide_modules=%s" % ",".join(mods))
-        sys.exit(0)
 sys.exit(1)
 ' "$token"
 }
@@ -583,6 +557,15 @@ _identity_marker_path() {
     printf '%s/%s.token\n' "$dir" "$1"
 }
 
+_short_sha256() {
+    # The first 16 hex digits of sha256($1): coreutils `sha256sum`, else `shasum` (macOS).
+    if command -v sha256sum >/dev/null 2>&1; then
+        printf '%s' "$1" | sha256sum
+    else
+        printf '%s' "$1" | shasum -a 256
+    fi | cut -c1-16
+}
+
 _identity_token() {
     # $1 = addons_path (any separator format). CANONICALIZED before hashing via
     # _addons_csv (this file's one join site - folds a stray legacy colon to the
@@ -599,10 +582,7 @@ _identity_token() {
     # already written under that raw-hash behavior.)
     local canon
     canon="$(_addons_csv "$1")"
-    python3 -c '
-import hashlib, sys
-print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:16])
-' "$canon"
+    _short_sha256 "$canon"
 }
 
 _identity_token_legacy() {
@@ -619,10 +599,7 @@ _identity_token_legacy() {
     local _idtok_paths legacy
     _addons_path_to_array _idtok_paths "$1"
     legacy="$(IFS=':'; echo "${_idtok_paths[*]:-}")"
-    python3 -c '
-import hashlib, sys
-print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:16])
-' "$legacy"
+    _short_sha256 "$legacy"
 }
 
 _write_identity_marker() {
@@ -688,19 +665,18 @@ _poll_until_up() {
     # Returns 0 on success. On timeout, BLOCKs (returns 1) with the last
     # probe's endpoint + status - it NEVER waits forever and NEVER falls back
     # to tailing a log.
-    local port="$1" elapsed=0
+    local port="$1" poll_ms="$POLL_FIRST_MS" poll_waited_ms=0
     local _last_ready_status="" _last_ready_path=""
     echo "  Polling http://localhost:$port/web/database/selector (fallback /web/login; timeout ${SPINUP_TIMEOUT}s)..."
-    while (( elapsed < SPINUP_TIMEOUT )); do
+    while (( poll_waited_ms < SPINUP_TIMEOUT * 1000 )); do
         if _probe_ready "$port"; then
-            echo "  ok ready at $_last_ready_path after ${elapsed}s"
+            echo "  ok ready at $_last_ready_path after $(( poll_waited_ms / 1000 ))s"
             return 0
         fi
-        sleep 3
-        elapsed=$((elapsed + 3))
+        poll_pause 3000 "$(( SPINUP_TIMEOUT * 1000 - poll_waited_ms ))"
     done
     if _probe_ready_fallback "$port"; then
-        echo "  ok ready at $_last_ready_path after ${elapsed}s (fallback)"
+        echo "  ok ready at $_last_ready_path after $(( poll_waited_ms / 1000 ))s (fallback)"
         return 0
     fi
     echo "  x timed out after ${SPINUP_TIMEOUT}s (last: $_last_ready_path -> ${_last_ready_status:-000})" >&2
@@ -786,6 +762,39 @@ cmd_apply() {
     # SERVE_RESUMED by _emit_serve_facts); 0 for a first launch or an attach.
     local _serve_resumed=0
 
+    # ---- WHAT THE LEASE RECORDS ------------------------------------------
+    # One registry read before the launch for every fact the lease named by
+    # --alloc-token states (_lease_facts). _lease_rc stays non-zero when that
+    # lease cannot be read.
+    #
+    # The lease's own interpreter and cluster win:
+    # the catalog row read above is chosen by series (+ --profile when given);
+    # on a series declaring several profiles, a caller that omits --profile gets
+    # the FIRST row - another venv than the one the build leg used. The lease
+    # named by --alloc-token recorded the python / odoo_root / Postgres
+    # coordinates it was acquired with, and 55-instance-ops.sh built from
+    # exactly those, so they outrank the catalog row here: the listening leg
+    # runs the same interpreter against the same cluster as the build leg. A
+    # field the row does not record leaves the catalog value in place; an
+    # unreadable lease is the served-tree resolution's refusal below.
+    local _lease_rc=1 _lease_db="" _lease_addons="" _lf_out="" _lf_line _lf_key _lf_val
+    if [[ -n "${ARG_ALLOC_TOKEN:-}" ]] && _lf_out="$(_lease_facts "$alloc_py" "$ARG_ALLOC_TOKEN")"; then
+        _lease_rc=0
+        while IFS= read -r _lf_line; do
+            _lf_key="${_lf_line%%=*}"; _lf_val="${_lf_line#*=}"
+            case "$_lf_key" in
+                db_name) _lease_db="$_lf_val" ;;
+                addons_path) _lease_addons="$_lf_val" ;;
+                python) INST_PYTHON="$_lf_val" ;;
+                odoo_root) INST_ODOO_ROOT="$_lf_val" ;;
+                server_wide_modules) INST_SERVER_WIDE_MODULES="$_lf_val" ;;
+                db_host) INST_DB_HOST="$_lf_val" ;;
+                db_user) INST_DB_USER="$_lf_val" ;;
+                db_port) INST_DB_PORT="$_lf_val" ;;
+            esac
+        done <<<"$_lf_out"
+    fi
+
     # ---- ONE DATABASE, BOTH LEGS -----------------------------------------
     # An isolated listening instance is built in two legs: `55-instance-ops.sh
     # init` installs the module set into a database and exits, then THIS script
@@ -798,46 +807,18 @@ cmd_apply() {
     # anything is launched or written. Only a POSITIVE read acts: an unreadable
     # lease is already the served-tree resolution's refusal below (one cause,
     # one message), and a row recording no db_name makes no claim to check.
-    if [[ -n "${ARG_ALLOC_TOKEN:-}" && -n "${ARG_DB_NAME:-}" ]]; then
-        local _lease_db=""
-        if _lease_db="$(_lease_field "$alloc_py" "$ARG_ALLOC_TOKEN" db_name)" \
-           && [[ -n "$_lease_db" && "$_lease_db" != "$ARG_DB_NAME" ]]; then
-            echo "" >&2
-            echo "x BLOCKED: --db-name does not match the database this lease reserved." >&2
-            echo "  --db-name:        ${ARG_DB_NAME}" >&2
-            echo "  lease db_name:    ${_lease_db}" >&2
-            echo "  Token:            ${ARG_ALLOC_TOKEN}" >&2
-            echo "  NOTHING was launched. This script installs no modules, so launching the" >&2
-            echo "  other name would serve a database Odoo creates EMPTY on the spot while the" >&2
-            echo "  port still answers HTTP 200 - green against code nobody installed. Pass the" >&2
-            echo "  db name the build leg used (the acquire's \$ALLOC_DB_NAME), or the token of" >&2
-            echo "  the lease that actually holds this database." >&2
-            return 1
-        fi
-    fi
-    # ---- THE LEASE'S OWN INTERPRETER AND CLUSTER --------------------------
-    # The catalog row read above is chosen by series (+ --profile when given);
-    # on a series declaring several profiles, a caller that omits --profile gets
-    # the FIRST row - another venv than the one the build leg used. The lease
-    # named by --alloc-token recorded the python / odoo_root / Postgres
-    # coordinates it was acquired with, and 55-instance-ops.sh built from
-    # exactly those, so they outrank the catalog row here: the listening leg
-    # runs the same interpreter against the same cluster as the build leg. A
-    # field the row does not record leaves the catalog value in place; an
-    # unreadable lease is the served-tree resolution's refusal below.
-    if [[ -n "${ARG_ALLOC_TOKEN:-}" ]]; then
-        local _lf_line _lf_key _lf_val
-        while IFS= read -r _lf_line; do
-            _lf_key="${_lf_line%%=*}"; _lf_val="${_lf_line#*=}"
-            case "$_lf_key" in
-                python) INST_PYTHON="$_lf_val" ;;
-                odoo_root) INST_ODOO_ROOT="$_lf_val" ;;
-                server_wide_modules) INST_SERVER_WIDE_MODULES="$_lf_val" ;;
-                db_host) INST_DB_HOST="$_lf_val" ;;
-                db_user) INST_DB_USER="$_lf_val" ;;
-                db_port) INST_DB_PORT="$_lf_val" ;;
-            esac
-        done < <(_lease_launch_facts "$alloc_py" "$ARG_ALLOC_TOKEN" 2>/dev/null || true)
+    if [[ -n "${ARG_DB_NAME:-}" && -n "$_lease_db" && "$_lease_db" != "$ARG_DB_NAME" ]]; then
+        echo "" >&2
+        echo "x BLOCKED: --db-name does not match the database this lease reserved." >&2
+        echo "  --db-name:        ${ARG_DB_NAME}" >&2
+        echo "  lease db_name:    ${_lease_db}" >&2
+        echo "  Token:            ${ARG_ALLOC_TOKEN}" >&2
+        echo "  NOTHING was launched. This script installs no modules, so launching the" >&2
+        echo "  other name would serve a database Odoo creates EMPTY on the spot while the" >&2
+        echo "  port still answers HTTP 200 - green against code nobody installed. Pass the" >&2
+        echo "  db name the build leg used (the acquire's \$ALLOC_DB_NAME), or the token of" >&2
+        echo "  the lease that actually holds this database." >&2
+        return 1
     fi
 
     _alloc_diag_target() {
@@ -915,7 +896,7 @@ cmd_apply() {
         # relayed, as SHARED_LEASE_TOKEN.
         local _diag _out="" _rc=0 _token=""
         _diag="$(_alloc_diag_target)"
-        _out="$(python3 "$alloc_py" "${args[@]}" 2>>"$_diag")" || _rc=$?
+        _out="$("$PROVEN_PYTHON3" "$alloc_py" "${args[@]}" 2>>"$_diag")" || _rc=$?
         _token="$(printf '%s\n' "$_out" | sed -n 's/^ALLOC_TOKEN=//p' | head -n 1)"
         _token="${_token//\'/}"
         if [[ "$_rc" -ne 0 || -z "$_token" ]]; then
@@ -972,13 +953,13 @@ cmd_apply() {
             if _lease_is_unserved_reservation "$alloc_py" "${ARG_ALLOC_TOKEN}"; then
                 _resume_rc=3
             else
-                python3 "$alloc_py" resume "${ARG_ALLOC_TOKEN}" --pid "$1" >/dev/null 2>>"$_diag" \
+                "$PROVEN_PYTHON3" "$alloc_py" resume "${ARG_ALLOC_TOKEN}" --pid "$1" >/dev/null 2>>"$_diag" \
                     || _resume_rc=$?
             fi
             if [[ "$_resume_rc" -eq 0 ]]; then
                 _serve_resumed=1
             elif [[ "$_resume_rc" -eq 3 ]]; then
-                python3 "$alloc_py" bind "${ARG_ALLOC_TOKEN}" --pid "$1" >/dev/null 2>>"$_diag" || true
+                "$PROVEN_PYTHON3" "$alloc_py" bind "${ARG_ALLOC_TOKEN}" --pid "$1" >/dev/null 2>>"$_diag" || true
             elif [[ "$_resume_rc" -ne 0 ]]; then
                 echo "" >&2
                 echo "x BLOCKED: the allocator REFUSED to resume this parked lease (resume exit $_resume_rc)." >&2
@@ -1047,11 +1028,10 @@ cmd_apply() {
             kill -TERM "$pid" 2>/dev/null || true
         fi
         # Bounded wait for the leader to exit (poll the leader pid, like _stop_group).
-        local waited=0
-        while (( waited < SPINUP_STOP_GRACE )); do
+        local poll_ms="$POLL_FIRST_MS" poll_waited_ms=0
+        while (( poll_waited_ms < SPINUP_STOP_GRACE * 1000 )); do
             kill -0 "$pid" 2>/dev/null || return 0
-            sleep 1
-            waited=$((waited + 1))
+            poll_pause 1000 "$(( SPINUP_STOP_GRACE * 1000 - poll_waited_ms ))"
         done
         # Escalate: SIGKILL the group (fall back to the single pid).
         if [[ -n "$pgid" ]]; then
@@ -1106,8 +1086,6 @@ cmd_apply() {
         _served_addons="$ARG_ADDONS_PATH"
         _served_from="argument"
     elif [[ -n "${ARG_ALLOC_TOKEN:-}" ]]; then
-        local _lease_addons="" _lease_rc=0
-        _lease_addons="$(_lease_addons_path "$alloc_py" "$ARG_ALLOC_TOKEN")" || _lease_rc=$?
         if (( _lease_rc != 0 )); then
             # The caller HOLDS a lease but this run cannot read which tree it
             # reserved, so the two candidate trees cannot be told apart. A loud
@@ -1197,7 +1175,7 @@ cmd_apply() {
         fi
     elif [[ -z "${ARG_LOAD:-}" ]]; then
         local _sw_out="" _sw_rc=0
-        _sw_out="$(python3 "$INSTANCES_IO" server-wide \
+        _sw_out="$("$PROVEN_PYTHON3" "$INSTANCES_IO" server-wide \
             --declared "${INST_SERVER_WIDE_MODULES:-}" \
             --odoo-root "${INST_ODOO_ROOT:-}" \
             --addons-path "${INST_ADDONS_PATH:-}")" || _sw_rc=$?
@@ -1286,7 +1264,7 @@ cmd_apply() {
         # About to launch: wait until the host has memory for one more server
         # (lib/memory_admission.py). A host that cannot run the waiter launches at once.
         local _wait_out="" _wait_rc=0
-        _wait_out="$(python3 "$SCRIPT_DIR/../lib/memory_admission.py" wait --kind serve --holder-pid "$$")" \
+        _wait_out="$("$PROVEN_PYTHON3" "$SCRIPT_DIR/../lib/memory_admission.py" wait --kind serve --holder-pid "$$")" \
             || _wait_rc=$?
         if [[ "$_wait_rc" -eq 3 ]]; then
             echo "SERVE_REFUSED=CANCELLED"
@@ -1752,7 +1730,7 @@ cmd_apply() {
 # dispatch
 # ---------------------------------------------------------------------------
 # --- interpreter preflight ------------------------------------------------------------------
-# This step reads the instance catalog (tomllib) and hashes registry state through python, with
+# This step reads the instance catalog (tomllib) and registry state through python, with
 # stderr suppressed in places - a broken interpreter reads as an empty registry rather than as a
 # missing interpreter. SSOT: scripts/lib/require_python.sh. `describe` and the usage arm are pure
 # text and stay runnable on a host with no python at all.

@@ -183,6 +183,8 @@ MEMORY_CAP_PROP = {
 
 WAIT_MAX_S = 540
 WAIT_DEFAULT_S = 300
+# job_wait's pauses between two looks at the job: the first one, then doubling up to WAIT_POLL_S.
+WAIT_FIRST_POLL_S = 0.1
 WAIT_POLL_S = 1.0
 WAIT_LOG_TIMEOUT_S = 60
 SERVE_TIMEOUT_S = 180
@@ -1088,11 +1090,13 @@ def _job_wait(args, ctx):
         raise ToolError("JOB_NOT_FOUND", "no job %r on this machine" % job_id, {"job_id": job_id})
     deadline = time.monotonic() + args["timeout_s"]
     cancel = protocol.cancel_event()  # set when the client cancels this call or disconnects
+    pause_s = WAIT_FIRST_POLL_S
     while True:
         st = jobs.status(job_id)
         if st["state"] != "running" or time.monotonic() >= deadline or cancel.is_set():
             break
-        cancel.wait(min(WAIT_POLL_S, max(0.0, deadline - time.monotonic())))
+        cancel.wait(min(pause_s, max(0.0, deadline - time.monotonic())))
+        pause_s = min(pause_s * 2, WAIT_POLL_S)
     meta = rec.get("meta") or {}
     log_path = meta.get("log_path") or rec.get("log_path")
     output_path = meta.get("output_path") or rec.get("log_path")
