@@ -72,13 +72,15 @@ def hermetic_env(home: Path, **extra) -> dict:
 
 
 class McpClient:
-    def __init__(self, env: dict, cwd: Path, timeout: float = 30.0, launcher=(), server=None):
+    def __init__(self, env: dict, cwd: Path, timeout: float = 30.0, launcher=(), server=None,
+                 command=None):
         """`launcher` prefixes the server command line - a staged parent process tree the server
         is started through (its stdio must pass through to the server untouched). `server` picks
-        the entry point (odoo-local by default; MEDIA_SERVER for odoo-media)."""
+        the entry point (odoo-local by default; MEDIA_SERVER for odoo-media). `command` is a whole
+        command line that starts a server, in place of all that."""
         self.timeout = timeout
         self.proc = subprocess.Popen(
-            [str(a) for a in launcher] + [sys.executable, str(server or SERVER)],
+            command or [str(a) for a in launcher] + [sys.executable, str(server or SERVER)],
             cwd=str(cwd),
             env=env,
             stdin=subprocess.PIPE,

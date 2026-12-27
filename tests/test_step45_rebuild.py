@@ -128,6 +128,19 @@ def test_rebuild_replaces_the_venv_in_place_records_extras_and_override_and_drop
     assert "SUGGESTED_EXTRA=pylint-odoo" in proc.stdout
 
 
+def test_the_odoo_environment_is_built_with_the_host_python_never_the_plugins_own(world):
+    shared = world["home"] / "python"; (shared / "bin").mkdir(parents=True)
+    _write_exec(shared / "bin" / "python3", '#!/bin/sh\nexec "%s" "$@"\n' % sys.executable)
+    (shared / "ready").touch()
+    uv, seen = world["tmp"] / "bin" / "uv", world["tmp"] / "python3.log"
+    uv.rename(uv.with_name("uv-stub"))
+    _write_exec(uv, '#!/bin/sh\ncommand -v python3 >> "%s"\nexec uv-stub "$@"\n' % seen)
+    proc = _run(world, "create-venv", "--series", SERIES, "--profile", "std", "--rebuild", "--extra", "requests")
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    used = seen.read_text().split()
+    assert len(used) > 2 and str(shared / "bin" / "python3") not in used
+
+
 def test_a_later_rebuild_reapplies_the_recorded_extras_and_override_unless_told_otherwise(world, tmp_path):
     override = tmp_path / "ovr.txt"; override.write_text("werkzeug==2.0.3\n", encoding="utf-8")
     assert _run(world, "create-venv", "--series", SERIES, "--profile", "std", "--rebuild", "--extra", "requests",

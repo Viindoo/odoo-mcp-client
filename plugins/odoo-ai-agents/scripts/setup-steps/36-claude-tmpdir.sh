@@ -36,6 +36,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/shared_python.sh
+source "$SCRIPT_DIR/../lib/shared_python.sh"
 LIB="$SCRIPT_DIR/../lib/claude_tmp.py"
 CONFIG_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 export CLAUDE_CONFIG_DIR="$CONFIG_DIR"

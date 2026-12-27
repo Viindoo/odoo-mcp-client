@@ -90,6 +90,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 ALLOC = 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/lib/allocator.py"'
+RUN_PYTHON = '"${CLAUDE_PLUGIN_ROOT}/scripts/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/lib/allocator.py"'
 _ALLOC_PATH = '"${CLAUDE_PLUGIN_ROOT}/scripts/lib/allocator.py"'
 
 
@@ -196,6 +197,8 @@ def test_the_rightful_owner_is_never_blocked(command):
     f'eval "$({ALLOC} release tok)"',
     f"eval {ALLOC} release tok",
     f'echo "released: $(echo $({ALLOC} release tok))"',
+    f"{RUN_PYTHON} release tok",
+    f"sh {RUN_PYTHON} park tok",
 ])
 def test_an_owner_naming_verb_without_an_owner_is_denied_in_every_executed_shape(command):
     """A1 covers `adopt` (it moves who vouches for a live lease) and `park` (it stops the lease's

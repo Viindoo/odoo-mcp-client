@@ -51,8 +51,9 @@ cmd_describe() {
 }
 
 _have() { command -v "$1" >/dev/null 2>&1; }
-_have_docutils() { python3 -c "import docutils" >/dev/null 2>&1; }
-_have_pillow() { python3 -c "import PIL" >/dev/null 2>&1; }
+# Agents run the scripts that use these with the host's python3, so that is the one asked.
+_have_docutils() { "$(host_python3)" -c "import docutils" >/dev/null 2>&1; }
+_have_pillow() { "$(host_python3)" -c "import PIL" >/dev/null 2>&1; }
 
 # True when the instance steps (40/50) are in scope for the active filter.
 _needs_instance() { [[ "$SETUP_FILTER" == "all" || "$SETUP_FILTER" == "instance" ]]; }

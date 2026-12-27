@@ -25,6 +25,8 @@
 # hooks/auto-approve-local.sh's job, a category apart (some local tools are
 # destructive; no browser tool is).
 set -uo pipefail
+# shellcheck source=../scripts/lib/shared_python.sh
+. "${BASH_SOURCE[0]%/*}/../scripts/lib/shared_python.sh" 2>/dev/null || true
 
 # Opt-out: respect a user who turned auto-permissioning off.
 if [ "${ODOO_AI_NO_AUTO_PERMS:-0}" = "1" ]; then

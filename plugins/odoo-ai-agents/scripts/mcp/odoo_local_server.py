@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """odoo_local_server.py - entry point of the `odoo-local` stdio MCP server.
 
-Launch: python3 <plugin>/scripts/mcp/odoo_local_server.py   (speaks MCP on stdin/stdout)
+Launch: sh <plugin>/scripts/run-python.sh <plugin>/scripts/mcp/odoo_local_server.py   (speaks MCP on stdin/stdout)
 
 stdout is reserved for protocol messages: before anything else runs, the real stdout is duplicated
 into a private stream for the server and fd 1 is re-pointed at stderr, so a stray print() or a

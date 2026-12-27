@@ -20,6 +20,8 @@
 # scripts/lib/run_bounded.sh. Unreadable -> no bounded call -> fail open.
 # shellcheck source=../scripts/lib/run_bounded.sh
 . "${BASH_SOURCE[0]%/*}/../scripts/lib/run_bounded.sh" 2>/dev/null || true
+# shellcheck source=../scripts/lib/shared_python.sh
+. "${BASH_SOURCE[0]%/*}/../scripts/lib/shared_python.sh" 2>/dev/null || true
 
 # One `allocator.py list` call, JSON envelope in, the lease array out ("" on any failure).
 _alloc_list_json() {

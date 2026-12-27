@@ -40,6 +40,8 @@
 # the script's JSON, the script exiting 2 or running out of time. The exit code is ALWAYS 0.
 
 set -uo pipefail
+# shellcheck source=../scripts/lib/shared_python.sh
+. "${BASH_SOURCE[0]%/*}/../scripts/lib/shared_python.sh" 2>/dev/null || true
 _pass() { exit 0; }
 
 command -v jq >/dev/null 2>&1 || _pass

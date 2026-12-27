@@ -280,6 +280,8 @@ _alloc_verb() {
       # `bash -c "python3 .../allocator.py release tok"` stays caught, while `bash teardown.sh`
       # lands on a script this gate cannot read and passes - a residual the header already names.
       command|exec|eval|nohup|time|timeout|sudo|nice|stdbuf|env|bash|sh|zsh|ksh|dash) (( i++ )); continue ;;
+      # the plugin's own launcher: it runs the script named next
+      run-python.sh|*/run-python.sh) (( i++ )); continue ;;
     esac
     break
   done

@@ -1346,11 +1346,11 @@ cmd_apply() {
                 return 1
             }
             # Resolve the Python interpreter: the instance's own `python` field
-            # (a venv with Odoo deps) wins, then $ODOO_PYTHON, else system python3.
+            # (a venv with Odoo deps) wins, then $ODOO_PYTHON, else the host's python3.
             local py
             py="${INST_PYTHON:-}"
             [[ -z "$py" ]] && py="${ODOO_PYTHON:-}"
-            [[ -z "$py" ]] && py="python3"
+            [[ -z "$py" ]] && py="$(host_python3)"
             if ! command -v "$py" >/dev/null 2>&1 && [[ ! -x "$py" ]]; then
                 echo "x Python interpreter '$py' not found. Set 'python' in" \
                      "instances.toml (a venv with Odoo deps) or ODOO_PYTHON, or" \

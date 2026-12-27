@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The `odoo-ai-agents` plugin runs on a Python of its own: one interpreter, Python 3.12 or newer,
+  under `<state root>/python/`, shared by every installed version of the plugin. The new setup
+  step `02-python` builds it with `uv` (which downloads a Python when the machine has none new
+  enough) or from a host Python that new; a SessionStart hook builds it when that needs no
+  download and otherwise says once to run the setup. Hooks and scripts put it first on `PATH`
+  (`scripts/lib/shared_python.sh`), and the three bundled MCP servers start through
+  `scripts/run-python.sh`. Until it exists, or when it stops working, everything runs on the
+  host's `python3` as before. Odoo and the instance virtual environments keep their own
+  interpreter. A machine with no network needs `uv` or Python 3.12 or newer installed for the
+  build.
+
 ## [8.24.1] - 2026-12-26
 
 ### Changed

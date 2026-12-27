@@ -31,6 +31,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/shared_python.sh
+source "$SCRIPT_DIR/../lib/shared_python.sh"
 LIB="$SCRIPT_DIR/../lib/speech_config.py"
 CLIENT="$SCRIPT_DIR/../lib/speech_client.py"
 

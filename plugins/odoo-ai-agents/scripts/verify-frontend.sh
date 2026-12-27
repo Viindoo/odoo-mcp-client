@@ -116,6 +116,8 @@ if [[ -z "${CLAUDE_PLUGIN_ROOT:-}" ]]; then
     SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     CLAUDE_PLUGIN_ROOT="$(dirname "$SCRIPT_DIR")"
 fi
+# shellcheck source=lib/shared_python.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/shared_python.sh"
 
 RULES_FILE="${CLAUDE_PLUGIN_ROOT}/scripts/rules/owl-pitfalls.txt"
 # NOTE: scripts/odoo-prettierrc.json is RETIRED as a PASS driver. The JS oracle is now
@@ -351,15 +353,16 @@ _odoo_checkout_for_series() {
 #   SERIES_PY      the interpreter ("python3" when nothing better is known)
 #   SERIES_PY_SRC  where that choice came from
 # Order: --python argument, VERIFY_FRONTEND_PYTHON, the `python` of the instance catalog row
-# of the resolved target series, python3. An explicit choice is used as given. The catalog
+# of the resolved target series, the host's python3 (which may have lxml; the plugin's own Python
+# never has). An explicit choice is used as given. The catalog
 # value is used only when it is executable; a recorded interpreter that is gone is named and
 # skipped, because the catalog is a record, not a promise.
 # ---------------------------------------------------------------------------
-SERIES_PY="python3"
+SERIES_PY="$(host_python3)"
 SERIES_PY_SRC="default python3 on PATH"
 _resolve_series_python() {
     local io resolver catalog row
-    SERIES_PY="python3"
+    SERIES_PY="$(host_python3)"
     SERIES_PY_SRC="default python3 on PATH"
     if [[ -n "$PYTHON_ARG" ]]; then
         SERIES_PY="$PYTHON_ARG"; SERIES_PY_SRC="--python argument"; return 0

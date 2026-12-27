@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """browser_mcp_launch.py - start one browser MCP family with its state-root flags.
 
-Launch: python3 <plugin>/scripts/mcp/browser_mcp_launch.py <family>   (e.g. chrome-devtools)
+Launch: sh <plugin>/scripts/run-python.sh <plugin>/scripts/mcp/browser_mcp_launch.py <family>
+(e.g. chrome-devtools)
 
 A static MCP manifest cannot spell a state root that defaults to ~/.odoo-ai unless
 $ODOO_AI_HOME is set, so this launcher resolves it (scripts/lib/paths.py), creates the

@@ -45,7 +45,7 @@ def _plugin_root():
 # Codes the server raises itself. One imperative line each, written for the executing agent.
 SERVER_CODES = {
     "INVALID_ARGUMENTS": "Correct the argument named in the message so it satisfies the tool's inputSchema, then call again. An extra_args flag the message says the lease's Odoo checkout does not declare is dropped (it is not an option of that series); a flag the tool controls is set through the tool's own argument the message names.",
-    "PYTHON_TOO_OLD": "Make the python3 that Claude Code launches resolve to Python 3.8 or newer and restart the session; until then use the Bash CLI fallback.",
+    "PYTHON_TOO_OLD": "Run /odoo-ai-agents:odoo-setup, which prepares a Python for the plugin, and restart the session; until then use the Bash CLI fallback.",
     "INTERNAL": "Do not retry the same call; report the tool name, message and diagnostics to the user.",
     "TOOL_UNAVAILABLE": "Use the Bash CLI fallback in %s for this operation." % os.path.join(
         _plugin_root(), "docs", "reference", "INSTANCE-ALLOCATION-API.md"),

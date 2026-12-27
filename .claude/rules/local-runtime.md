@@ -15,6 +15,11 @@ Human reference: `plugins/odoo-ai-agents/docs/reference/` (`INSTANCE-ALLOCATION-
   or a server imports the standard library; where a script can use more (Pillow, lxml, babel) it
   handles the package being absent. The entry point of each MCP server stays parseable by an old
   Python 3, so it can answer `PYTHON_TOO_OLD` instead of failing to start.
+- The plugin's own code runs on the shared interpreter under the state root when setup built
+  it, else on the host's `python3`. A shell file that starts `python3` loads
+  `scripts/lib/shared_python.sh`; an MCP server starts through `scripts/run-python.sh`. Work that
+  needs the user's packages or runs Odoo (Pillow, lxml, docutils, an instance's venv) uses
+  `host_python3` or `use_host_path`.
 - Shell runs on bash 3.2 (`tests/test_shell_bash32_portability.py` checks the constructs) and
   passes a tool only options the BSD version accepts.
 - The allocator (`scripts/lib/allocator.py`) owns every lease rule; a server only translates. Tool

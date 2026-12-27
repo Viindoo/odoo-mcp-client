@@ -222,7 +222,7 @@ where the doc resolves it.
 | `playwright[-headed]` | `--output-dir=<state root>/projects`, plus `--idle-timeout` so a browser nobody drives is closed (it relaunches on the next call). It accepts one output dir, so an override outside the root is not writable by playwright. |
 | `pagecast[-headed]` | recordings go to `<state root>/scratch/pagecast`, set in the registration's environment. Pagecast launches the Chromium bundled with a `playwright` package, so it runs with a pinned `playwright`, and step 20 installs the Chromium of that same version. |
 
-The launcher needs `python3` (3.8 or newer) on `PATH`; when the state root cannot be computed or Python is older, it starts the pinned server with its base flags alone and says why on stderr (captures then rely on the advisory path above).
+The launcher runs on the plugin's own Python, else on the host's `python3` (3.8 or newer); when the state root cannot be computed or Python is older, it starts the pinned server with its base flags alone and says why on stderr (captures then rely on the advisory path above).
 
 The capture area is `<state root>/projects` only - never the whole state root, which also holds the
 lease registry, the catalog and the logs. A **PreToolUse hook**
@@ -303,7 +303,8 @@ Inside Claude Code, run it once:
 It is **idempotent and extensible** - re-running only applies what is missing, re-declaring
 an instance you changed (a repository added, a different profile) updates its row in place, and it drives
 a registry of numbered step scripts (`scripts/setup-steps/`), so new capabilities are
-drop-in. What it does:
+drop-in. It first builds the plugin's own Python (`02-python`: one Python 3.12 or newer under
+`<state root>/python/`, on which the hooks, scripts and local servers run). Then:
 
 1. **Browser MCP** - wires the browser families on demand: step 10 registers them into Codex
    CLI and Gemini CLI; step 12 registers Claude's five opt-in families at user scope. Claude's
@@ -323,7 +324,7 @@ drop-in. What it does:
    on the auto-mode classifier (`32-permissions-state-root`). The state-root
    write rules cover ONLY `$ODOO_AI_HOME/projects/**` - both the plan (SHARE)
    and the per-worktree worklog (ISOLATE) resolve nested under it, so there is
-   no separate top-level `worklog/` surface to grant. They exclude `bin/`,
+   no separate top-level `worklog/` surface to grant. They exclude `bin/`, `python/`,
    `venvs/`, `node_tools/`, `setup-scripts/`, `runtime/`, and `instances.toml`
    (code-execution-adjacent paths, never auto-granted). Because permissions
    are finalized before SessionStart hooks run, a first apply takes effect in
@@ -379,7 +380,8 @@ drop-in. What it does:
     machine, the policy links and how to disconnect a channel are in the plugin README, "YouTube publishing: your data and the policies".
 
 A **SessionStart** hint (read-only, never installs or blocks) nudges you to run
-`/odoo-ai-agents:odoo-setup` whenever a dependency is missing. The same hint prints `browser MCP flags outdated` when a registered browser server differs from the current spec (see the re-run note above).
+`/odoo-ai-agents:odoo-setup` whenever a dependency is missing. A second SessionStart hook builds
+the plugin's own Python when that needs no download, and otherwise says once to run the setup. The same hint prints `browser MCP flags outdated` when a registered browser server differs from the current spec (see the re-run note above).
 
 ### Auto mode (`/odoo-ai-agents:odoo-setup auto-mode`)
 

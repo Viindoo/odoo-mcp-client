@@ -31,6 +31,8 @@
 # hookSpecificOutput.permissionDecision = "deny".
 
 set -uo pipefail
+# shellcheck source=../scripts/lib/shared_python.sh
+. "${BASH_SOURCE[0]%/*}/../scripts/lib/shared_python.sh" 2>/dev/null || true
 
 command -v python3 >/dev/null 2>&1 || exit 0
 _LIB="${BASH_SOURCE[0]%/*}/../scripts/lib/capture_paths.py"

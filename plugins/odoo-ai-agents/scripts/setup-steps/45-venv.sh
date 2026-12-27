@@ -81,6 +81,10 @@ source "$SCRIPT_DIR/../lib/pg_mode.sh"
 source "$SCRIPT_DIR/../lib/resolve_instances.sh"
 INSTANCES_TOML="$(_resolve_instances)"
 
+# Build the user's Odoo environment with the host's PATH: its interpreter and every build script
+# see the host's python3, never the plugin's own (shared_python.sh).
+_on_host() { ( use_host_path; "$@" ); }
+
 cmd_describe() {
     echo "Optionally create a Python venv for an Odoo instance (reuse existing, or build with uv/pip)"
 }
@@ -390,8 +394,8 @@ _install_test_deps() {
             continue
         fi
         case "$tool" in
-            uv) uv pip install --python "$venv_py" "$dist" >&2 || true ;;
-            *)  "$venv_dir/bin/pip" install "$dist" >&2 || true ;;
+            uv) _on_host uv pip install --python "$venv_py" "$dist" >&2 || true ;;
+            *)  _on_host "$venv_dir/bin/pip" install "$dist" >&2 || true ;;
         esac
         if _py_imports "$venv_py" "$imp"; then
             echo "  Test dependency $dist (import $imp): installed"
@@ -549,20 +553,20 @@ PY
 _create_python2_venv() {
     local py2="$1" dir="$2" venv_bin
     if command -v uvx >/dev/null 2>&1; then
-        uvx --from "$_PY2_VIRTUALENV_SPEC" virtualenv -p "$py2" "$dir"
+        _on_host uvx --from "$_PY2_VIRTUALENV_SPEC" virtualenv -p "$py2" "$dir"
         return $?
     fi
     if command -v uv >/dev/null 2>&1; then
-        uv tool run --from "$_PY2_VIRTUALENV_SPEC" virtualenv -p "$py2" "$dir"
+        _on_host uv tool run --from "$_PY2_VIRTUALENV_SPEC" virtualenv -p "$py2" "$dir"
         return $?
     fi
     venv_bin="$(command -v virtualenv 2>/dev/null || true)"
     if [[ -n "$venv_bin" ]] && _virtualenv_version_ok "$venv_bin"; then
-        "$venv_bin" -p "$py2" "$dir"
+        _on_host "$venv_bin" -p "$py2" "$dir"
         return $?
     fi
     if "$py2" -m virtualenv --version >/dev/null 2>&1; then
-        "$py2" -m virtualenv "$dir"
+        _on_host "$py2" -m virtualenv "$dir"
         return $?
     fi
     echo "x NEEDS_CONTEXT: no virtualenv able to create a Python 2.7 environment is available." >&2
@@ -680,7 +684,7 @@ _find_python3_in_range() {
             done < <(ls -1d "$pyenv_root"/versions/"$ver"*/bin/python"$ver" 2>/dev/null | sort -r)
         fi
         if [[ "$have_uv" -eq 1 ]]; then
-            cand="$(UV_PYTHON_DOWNLOADS=never uv python find "$ver" 2>/dev/null)" || cand=""
+            cand="$(UV_PYTHON_DOWNLOADS=never _on_host uv python find "$ver" 2>/dev/null)" || cand=""
             if [[ -n "$cand" && -x "$cand" ]]; then
                 _explain_python_pick "$requested" "uv-managed $cand" "$ver" "$tier" "$lo" "$hi" "$cap" "$series"
                 printf '%s\n' "$cand"
@@ -979,7 +983,7 @@ cmd_create_venv() {
                 for r in "${reqs_list[@]}"; do
                     if [[ -f "$r" ]]; then
                         echo "  Installing requirements: $r"
-                        "$path/bin/pip" install -r "$r" \
+                        _on_host "$path/bin/pip" install -r "$r" \
                             || { echo "x dependency install failed for $r (check system build deps)." >&2; return 1; }
                     else
                         echo "  Warning: requirements file not found, skipping: $r" >&2
@@ -991,8 +995,8 @@ cmd_create_venv() {
             ;;
         uv|uv+pip)
             command -v uv >/dev/null 2>&1 || { echo "x 'uv' not found. Install uv or use --tool pip." >&2; return 1; }
-            if [[ -n "$pyver" ]]; then uv venv "$path" --python "$pyver" || { _restore_on_failure 1; return 1; }
-            else uv venv "$path" || { _restore_on_failure 1; return 1; }; fi
+            if [[ -n "$pyver" ]]; then _on_host uv venv "$path" --python "$pyver" || { _restore_on_failure 1; return 1; }
+            else _on_host uv venv "$path" || { _restore_on_failure 1; return 1; }; fi
             local -a uv_args=() present_reqs=()
             [[ -n "$override" ]] && uv_args+=(--override "$override")
             local r
@@ -1005,7 +1009,7 @@ cmd_create_venv() {
                 for r in "${present_reqs[@]}"; do req_flags+=(-r "$r"); done
                 local build_log="$path.build.log" uv_rc=0
                 if [[ "$tool" == "uv" ]]; then
-                    uv pip install --python "$path/bin/python" "${uv_args[@]+"${uv_args[@]}"}" "${req_flags[@]}" 2>&1 \
+                    _on_host uv pip install --python "$path/bin/python" "${uv_args[@]+"${uv_args[@]}"}" "${req_flags[@]}" 2>&1 \
                         | tee "$build_log" >&2 || uv_rc=$?
                 fi
                 if [[ "$tool" == "uv+pip" ]] || { [[ "$uv_rc" -ne 0 ]] && _build_wants_pip "$build_log"; }; then
@@ -1018,9 +1022,9 @@ cmd_create_venv() {
                     fi
                     [[ "$tool" == "uv" ]] && echo "BUILD_FALLBACK=pip reason=$(_build_fail_reason "$build_log")"
                     tool="uv+pip"
-                    uv pip install --python "$path/bin/python" pip >&2 \
+                    _on_host uv pip install --python "$path/bin/python" pip >&2 \
                         || { echo "x could not add pip to the venv (details above)." >&2; _restore_on_failure 1; return 1; }
-                    "$path/bin/python" -m pip install "${req_flags[@]}" 2>&1 | tee "$build_log" >&2 \
+                    _on_host "$path/bin/python" -m pip install "${req_flags[@]}" 2>&1 | tee "$build_log" >&2 \
                         || { echo "x dependency install failed: $(_build_fail_reason "$build_log") (full log: $build_log)" >&2; _restore_on_failure 1; return 1; }
                 elif [[ "$uv_rc" -ne 0 ]]; then
                     echo "x dependency install failed: $(_build_fail_reason "$build_log") (full log: $build_log)" >&2
@@ -1032,16 +1036,16 @@ cmd_create_venv() {
             if [[ ${#extras[@]} -gt 0 ]]; then
                 echo "  Installing extras: ${extras[*]}"
                 if [[ "$tool" == "uv+pip" ]]; then
-                    "$path/bin/python" -m pip install "${extras[@]}" \
+                    _on_host "$path/bin/python" -m pip install "${extras[@]}" \
                         || { echo "x extra install failed: ${extras[*]}" >&2; _restore_on_failure 1; return 1; }
                 else
-                    uv pip install --python "$path/bin/python" "${uv_args[@]+"${uv_args[@]}"}" "${extras[@]}" \
+                    _on_host uv pip install --python "$path/bin/python" "${uv_args[@]+"${uv_args[@]}"}" "${extras[@]}" \
                         || { echo "x extra install failed: ${extras[*]}" >&2; _restore_on_failure 1; return 1; }
                 fi
             fi
             ;;
         pip)
-            local py="python3"
+            local py; py="$(host_python3)"
             if [[ -n "$pyver" ]]; then
                 if command -v "python$pyver" >/dev/null 2>&1; then
                     py="python$pyver"
@@ -1058,13 +1062,13 @@ cmd_create_venv() {
                     return 3
                 fi
             fi
-            "$py" -m venv "$path" || { echo "x venv creation failed." >&2; _restore_on_failure 1; return 1; }
+            _on_host "$py" -m venv "$path" || { echo "x venv creation failed." >&2; _restore_on_failure 1; return 1; }
             if [[ ${#reqs_list[@]} -gt 0 ]]; then
                 local r
                 for r in "${reqs_list[@]}"; do
                     if [[ -f "$r" ]]; then
                         echo "  Installing requirements: $r"
-                        "$path/bin/pip" install -r "$r" \
+                        _on_host "$path/bin/pip" install -r "$r" \
                             || { echo "x dependency install failed for $r (check system build deps)." >&2; _restore_on_failure 1; return 1; }
                     else
                         echo "  Warning: requirements file not found, skipping: $r" >&2
@@ -1075,7 +1079,7 @@ cmd_create_venv() {
             fi
             if [[ ${#extras[@]} -gt 0 ]]; then
                 echo "  Installing extras: ${extras[*]}"
-                "$path/bin/pip" install "${extras[@]}" || { echo "x extra install failed: ${extras[*]}" >&2; _restore_on_failure 1; return 1; }
+                _on_host "$path/bin/pip" install "${extras[@]}" || { echo "x extra install failed: ${extras[*]}" >&2; _restore_on_failure 1; return 1; }
             fi
             ;;
         *) echo "x Unknown --tool '$tool'. Use uv or pip." >&2; return 2 ;;

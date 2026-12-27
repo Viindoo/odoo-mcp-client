@@ -824,7 +824,7 @@ the plugin's state root (`$ODOO_AI_HOME/projects`, the ancestor of every `<SHARE
 
 | Family | State-root setting | Also |
 |--------|--------------------|------|
-| `chrome-devtools[-headed]` | `--workspace=<state root>/projects` (one more per `$ODOO_AI_PROJECT_DIR` / `$ODOO_AI_WORKTREE_DIR` override outside it) | the bundled copy is started by `scripts/mcp/browser_mcp_launch.py` (`python3`), which resolves the state root at every launch |
+| `chrome-devtools[-headed]` | `--workspace=<state root>/projects` (one more per `$ODOO_AI_PROJECT_DIR` / `$ODOO_AI_WORKTREE_DIR` override outside it) | the bundled copy is started by `scripts/mcp/browser_mcp_launch.py` (through `scripts/run-python.sh`), which resolves the state root at every launch |
 | `playwright[-headed]` | `--output-dir=<state root>/projects` | `--idle-timeout` closes a browser nobody drives |
 | `pagecast[-headed]` | recording directory `<state root>/scratch/pagecast`, set in the registration's environment | runs with a pinned `playwright`; setup installs that same version's Chromium |
 
@@ -866,7 +866,7 @@ re-run it by hand after every update.
 | Runtime | How the eager `chrome-devtools` ships | What to run |
 |---------|-------------|-------------|
 | **Claude Code** | Bundled `.mcp.json` (auto-loaded on plugin install; eager `chrome-devtools` only). Started by `scripts/mcp/browser_mcp_launch.py`, so it carries the state-root flag with no manual step. | Nothing extra after `claude plugin install`; run `/odoo-ai-agents:odoo-setup browser` to wire the five opt-in families (and again after every update). |
-| **Gemini CLI** | `gemini-extension.json` in the plugin directory (eager `chrome-devtools` only). **Gemini requires a repo root**, so install via local path: `gemini extensions install <your-clone>/plugins/odoo-ai-agents` (or `...link ...` for live dev). Started through the same `python3` launcher. Dedup is by server name. The `trust` field is not allowed in the extension manifest. | `gemini extensions install <your-clone>/plugins/odoo-ai-agents`, then `/odoo-ai-agents:odoo-setup browser` |
+| **Gemini CLI** | `gemini-extension.json` in the plugin directory (eager `chrome-devtools` only). **Gemini requires a repo root**, so install via local path: `gemini extensions install <your-clone>/plugins/odoo-ai-agents` (or `...link ...` for live dev). Started through the same launcher. Dedup is by server name. The `trust` field is not allowed in the extension manifest. | `gemini extensions install <your-clone>/plugins/odoo-ai-agents`, then `/odoo-ai-agents:odoo-setup browser` |
 | **Codex CLI** | `.codex-plugin/plugin.json` (eager `chrome-devtools` only). Installed from a marketplace snapshot: `codex plugin marketplace add <marketplace>` then `codex plugin add odoo-ai-agents@<marketplace>` (marketplace.json to be published separately). The bundled entry is pinned but carries no state-root flag. | `codex plugin add odoo-ai-agents@<marketplace>`, then `/odoo-ai-agents:odoo-setup browser` |
 
 **Opt-out (browser-free host).** To also stop the eager `chrome-devtools` from loading, add
@@ -1086,6 +1086,8 @@ regardless of whether it has a dedicated guide.
 
 ## Requirements
 
+- **Python** - the `odoo-ai-agents` plugin prepares its own Python 3.12 or newer on first use; on a
+  machine with no network, install `uv` or Python 3.12 or newer first
 - **Odoo Semantic MCP server URL** - `https://odoo-semantic.viindoo.com/mcp` (or your self-hosted instance)
 - **API key** - format `osm_<alphanumeric>`, obtain from the [install page](https://odoo-semantic.viindoo.com/install/)
 - Claude Code with MCP support (v2.1.x or newer)
