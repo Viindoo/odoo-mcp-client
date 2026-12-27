@@ -95,7 +95,7 @@ A detached HEAD or a dirty tree on the invoking checkout does not affect the res
 `odoo-forward-port`, `odoo-git-rebase`, `odoo-modules-upgrade` and `odoo-code-review` at
 `TARGET=pr` create their own worktree and branch: a caller provisions none for them. The worktree
 of every other source-writing node is provisioned by the plan runner, forked from the repo's
-`run-integration` branch (`plan-mode-schema.md` § Running the plan, step 2).
+`run-integration` branch (`plan-run.md` Loop step 2).
 
 `odoo-doc-illustration` provisions only when its target is a principal checkout: it moves the run
 into a new docs worktree and branch at that checkout's HEAD commit, after a `repo_facts` call

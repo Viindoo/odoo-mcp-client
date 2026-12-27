@@ -19,7 +19,7 @@ Job: **detect** clear (fast-path) vs vague (brainstorm) intent, **route** by 4 t
 ## Hard rules
 
 1. **Settle, then hand off.** Intake MAY write planning artifacts (brainstorm notes, recon findings, `state.json`) but never produces the routed deliverable and never runs `odoo-coding` or a code-writing specialist outside an approved plan: code-writing work goes to its plan owner (§ Plan owner).
-2. **Dispatch rules.** (a) Invoke the plan owner, never its executors; the main agent runs node landing per `${CLAUDE_PLUGIN_ROOT}/skills/odoo-intake/references/plan-mode-schema.md` § Running the plan; `odoo-brl` (writes only under the state root) is invoked directly. (b) Phase R launches read-only recon agents only; a read-only **leaf skill** (`odoo-feature-check`, `odoo-override-finding`) goes via the **Skill tool**; read-only OSM calls (`model_inspect`, `check_module_exists`, `find_override_point`, `impact_analysis`) are allowed. (c) Every skill is invoked via the **Skill tool**, never a direct agent launch.
+2. **Dispatch rules.** (a) Invoke the plan owner, never its executors; the main agent runs node landing per `${CLAUDE_PLUGIN_ROOT}/skills/odoo-intake/references/plan-run.md`; `odoo-brl` (writes only under the state root) is invoked directly. (b) Phase R launches read-only recon agents only; a read-only **leaf skill** (`odoo-feature-check`, `odoo-override-finding`) goes via the **Skill tool**; read-only OSM calls (`model_inspect`, `check_module_exists`, `find_override_point`, `impact_analysis`) are allowed. (c) Every skill is invoked via the **Skill tool**, never a direct agent launch.
 3. **Phase 0 - Context, Detect & Clarify (mandatory).** Runs at the start of every invocation and closes the **intent gate** before anything else proceeds.
 
    **3a-3c** (`references/phase-0.md`): resolve facts and state dirs (`${CLAUDE_PLUGIN_ROOT}/snippets/project-facts-resolution.md`, `${CLAUDE_PLUGIN_ROOT}/snippets/state-root-resolution.md`), resume a brainstorm or surface an active `run-*.json`, detect the working directory, probe OSM once (`OSM: backed | standalone`). Ask only what no rung answered, in ONE message.
@@ -30,7 +30,7 @@ Job: **detect** clear (fast-path) vs vague (brainstorm) intent, **route** by 4 t
 
 4. **Confidentiality (public repo - 8 banned groups).** Never surface, quote or transmit: CEO personal info, customer PII/contracts, internal pricing, competitor intelligence beyond public sources, product roadmap details, marketing-in-draft, OKR/targets, vault paths. If a prompt contains such data, acknowledge intent only; do not echo it.
 5. **Main-context only.** This skill MUST NOT be called from inside a subagent. It never calls `EnterPlanMode`/`ExitPlanMode`.
-6. **Worktree isolation (no exceptions).** Before ANY dispatched skill/workflow writes a git-tracked file or commits, provision a worktree/branch via `git-toolkit:git-ops` and write there, never in the principal checkout, on EVERY path out of intake. The runner provisions a `writes-files` node at launch (`plan-mode-schema.md` § Running the plan, step 2); intake provisions only for a `writes-files` skill dispatched WITHOUT a run file, passing `WORKTREE_PATH` (`odoo-coding`) or `TARGET: worktree:<path>`. Exempt: read-only work and writes outside the working tree (`$ODOO_AI_HOME`). A self-provisioning specialist isolates itself. See `${CLAUDE_PLUGIN_ROOT}/snippets/git-delegation.md`.
+6. **Worktree isolation (no exceptions).** Before ANY dispatched skill/workflow writes a git-tracked file or commits, provision a worktree/branch via `git-toolkit:git-ops` and write there, never in the principal checkout, on EVERY path out of intake. The runner provisions a `writes-files` node at launch (`plan-run.md` Loop step 2); intake provisions only for a `writes-files` skill dispatched WITHOUT a run file, passing `WORKTREE_PATH` (`odoo-coding`) or `TARGET: worktree:<path>`. Exempt: read-only work and writes outside the working tree (`$ODOO_AI_HOME`). A self-provisioning specialist isolates itself. See `${CLAUDE_PLUGIN_ROOT}/snippets/git-delegation.md`.
 
 ## Anti-rationalize gate
 
@@ -57,7 +57,7 @@ Intake never enters Plan Mode. Pick the plan owner (`${CLAUDE_PLUGIN_ROOT}/snipp
 
 The hand-off line names the owner and what it presents next and asks nothing. Phase P does not engage for a self-planning skill (it owns its own run and resume); its own text questions apply.
 
-**Procedure** (`odoo-planning` path): invoke it via the Skill tool with a brief per `${CLAUDE_PLUGIN_ROOT}/snippets/dispatch-brief.md` § Universal skeleton (`INPUTS`: `synthesis.md` path or `none`, recon findings path, documentation target). It authors the plan (schema SSOT `plan-mode-schema.md` § Block 1 / § Block 2 / § Block 3 and § Design is an INPUT to this plan; intake NEVER writes the plan inline - `${CLAUDE_PLUGIN_ROOT}/snippets/planning-gate-contract.md` § Mandatory-planning rule), gets Plan-Mode approval, and returns via its Continuation Contract (`next: odoo-intake`), which engages **Phase P**. Run the approved plan per `plan-mode-schema.md` § Running the plan; nothing under it re-enters Plan Mode.
+**Procedure** (`odoo-planning` path): invoke it via the Skill tool with a brief per `${CLAUDE_PLUGIN_ROOT}/snippets/dispatch-brief.md` § Universal skeleton (`INPUTS`: `synthesis.md` path or `none`, recon findings path, documentation target). It authors the plan (schema SSOT `plan-mode-schema.md` § Block 1 / § Block 2 / § Block 3 and § Design is an INPUT to this plan; intake NEVER writes the plan inline - `${CLAUDE_PLUGIN_ROOT}/snippets/planning-gate-contract.md` § Mandatory-planning rule), gets Plan-Mode approval, and returns via its Continuation Contract (`next: odoo-intake`), which engages **Phase P**. Run the approved plan per `plan-run.md`; nothing under it re-enters Plan Mode.
 
 ## Dispatch mechanism
 
@@ -65,7 +65,7 @@ A **skill** goes through the **Skill tool**; a **workflow** through its command 
 
 ## Phase P - RUN-DAG persistence + drive-to-done (optional, additive)
 
-**Engage Phase P** (after plan approval) if ANY holds: `node_count >= 2`; a single `output_mode == writes-files` node; a single workflow node whose YAML declares `on_complete`. Otherwise SKIP and dispatch directly. If engaged, read `${CLAUDE_PLUGIN_ROOT}/skills/odoo-intake/references/phase-p-run-dag.md`, serialize the approved plan into `<ISOLATE_DIR>/run-<id>.json` and run it per `plan-mode-schema.md` § Running the plan (schema: § Run file). Autonomy dial: `--auto` (default) / `--step` / `--plan`.
+**Engage Phase P** (after plan approval) if ANY holds: `node_count >= 2`; a single `output_mode == writes-files` node; a single workflow node whose YAML declares `on_complete`. Otherwise SKIP and dispatch directly. If engaged, read `${CLAUDE_PLUGIN_ROOT}/skills/odoo-intake/references/phase-p-run-dag.md`, serialize the approved plan into `<ISOLATE_DIR>/run-<id>.json` and run it per `plan-run.md` (schema: § Run file). Autonomy dial: `--auto` (default) / `--step` / `--plan`.
 
 ## 4-tier routing
 

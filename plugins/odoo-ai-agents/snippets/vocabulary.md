@@ -8,7 +8,7 @@ a `concerns:` list (one line per caveat, naming the dimension and an evidence pa
 rules: `${CLAUDE_PLUGIN_ROOT}/snippets/continuation-contract.md`.
 
 A `run-<id>.json` node's `status` is a DIFFERENT, wider enum: `PENDING | READY | RUNNING | DONE |
-FAILED | SKIPPED | BLOCKED | NEEDS_CONTEXT`. Full schema: `skills/odoo-intake/references/plan-mode-schema.md` § Run file.
+FAILED | SKIPPED | BLOCKED | NEEDS_CONTEXT`. Full schema: `skills/odoo-intake/references/plan-run.md` § Run file.
 
 ## Gate-reply keywords
 

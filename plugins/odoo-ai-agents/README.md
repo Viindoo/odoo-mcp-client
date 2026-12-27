@@ -177,7 +177,7 @@ flowchart TD
     F2 --> PLN
     GA --> SD["odoo-solution-design<br/>(odoo-solution-architect)"]
     SD --> PLN["odoo-planning -> odoo-planner<br/>nodes + default tail with when: conditions<br/>the one Plan-Mode gate"]
-    PLN -->|"approve -> ExitPlanMode<br/>-> serialize the run file"| RUN["main agent runs the plan<br/>(plan-mode-schema.md § Running the plan)"]
+    PLN -->|"approve -> ExitPlanMode<br/>-> serialize the run file"| RUN["main agent runs the plan<br/>(plan-run.md)"]
 
     SPEC -->|"CRITICAL/HIGH"| FIX["Fix round:<br/>ruling -> coding -> closed by a run (max 3)"]
 
@@ -246,9 +246,10 @@ Let `--auto` carry the routine steps; you will be stopped exactly at the moments
 (anything leaving your machine or touching a customer/instance). Use `--step` when you want to
 watch every edit, `--plan` when you only want the map. You never type a skill name.
 
-> **For contributors / AI agents extending this plugin:** the run rules, the default tail, the
-> node brief and the `run-<id>.json` schema live in
-> [`skills/odoo-intake/references/plan-mode-schema.md`](skills/odoo-intake/references/plan-mode-schema.md);
+> **For contributors / AI agents extending this plugin:** the plan schema and the default tail live in
+> [`skills/odoo-intake/references/plan-mode-schema.md`](skills/odoo-intake/references/plan-mode-schema.md),
+> the run rules, the node brief and the `run-<id>.json` schema in
+> [`skills/odoo-intake/references/plan-run.md`](skills/odoo-intake/references/plan-run.md);
 > the Continuation Contract in [`snippets/continuation-contract.md`](snippets/continuation-contract.md).
 > The per-skill orchestration registry (spawn class, output mode, gate tier) is
 > [`docs/reference/ORCHESTRATION-MAP.md`](docs/reference/ORCHESTRATION-MAP.md),

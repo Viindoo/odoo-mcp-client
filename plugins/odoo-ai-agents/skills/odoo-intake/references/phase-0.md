@@ -7,7 +7,7 @@ Read from Hard rule 3 of `SKILL.md`.
    **3a. Read existing context / resume.**
    - **Resolve the project facts** - series, OSM profile, addons scope, and (live steps only) an instance target - per `${CLAUDE_PLUGIN_ROOT}/snippets/project-facts-resolution.md`: work its rungs in order, stop at the first that answers, thread the resolved literals into the hand-off and every dispatch brief. Resolve `<SHARE_DIR>` (and `<ISOLATE_DIR>` where noted below) via the resolve-capture-substitute protocol in `${CLAUDE_PLUGIN_ROOT}/snippets/state-root-resolution.md` before the first Read/Write/Edit of any state-root path in this skill.
    - Check `<ISOLATE_DIR>/brainstorm/state.json` - if an in-progress brainstorm session exists, resume it (Tier 2).
-   - **Check for an active run** - glob `<ISOLATE_DIR>/run-*.json` for any with `status: NEEDS_NEXT`. If one exists, do NOT silently open a second RUN-DAG. Surface it and ask: resume it (continue per `plan-mode-schema.md` § Running the plan), or start fresh? Only proceed to open a new run once the user chooses.
+   - **Check for an active run** - glob `<ISOLATE_DIR>/run-*.json` for any with `status: NEEDS_NEXT`. If one exists, do NOT silently open a second RUN-DAG. Surface it and ask: resume it (continue per `plan-run.md`), or start fresh? Only proceed to open a new run once the user chooses.
    - **Check for existing recon** - glob `<ISOLATE_DIR>/recon/*/findings.md` for this intent's slug.
      A match whose `target_ref:` header line (schema: `${CLAUDE_PLUGIN_ROOT}/snippets/scouting-persistence-contract.md`
      clause 2) equals the current commit (`head_sha` of a `repo_facts` call) -> READ it and SKIP

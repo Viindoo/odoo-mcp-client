@@ -9,8 +9,7 @@ rolled back or resumed deterministically, never left ambiguous.
 
 These owners run an integration loop and reference THIS file instead of restating it:
 
-- the main agent running a plan (`${CLAUDE_PLUGIN_ROOT}/skills/odoo-intake/references/plan-mode-schema.md`
-  § Running the plan) - the **canonical per-node integration consumer** and SOLE owner: it forks ONE `run-integration` branch from base at run start;
+- the main agent running a plan (`${CLAUDE_PLUGIN_ROOT}/skills/odoo-intake/references/plan-run.md`) - the **canonical per-node integration consumer** and SOLE owner: it forks ONE `run-integration` branch from base at run start;
   every source-writing node's worktree forks from it, and
   this saga cherry-picks each node's returned commit, in node-DAG order, onto run-integration
   before moving to the next ready node. A build node's mechanical review precedes its
@@ -60,7 +59,7 @@ failure.
 must be GREEN before `integrate` opens runs as an ordinary `odoo-instance` plan node, scoped by
 `${CLAUDE_PLUGIN_ROOT}/skills/_shared/regression-scope.md`; a red verdict fails that node -
 the runner never opens a repo's PR without a DONE verification node on `integrate`'s dependency
-path (`plan-mode-schema.md` § Running the plan, `integrate`).
+path (`plan-run.md`, `integrate`).
 
 ## Git-mutation safety - POINT, do not restate (dependency direction)
 
@@ -85,8 +84,7 @@ and never-pushed, and every commit up to the anchor stays reachable on its own s
 Creating and removing a worktree is an ordinary, ungated mutation
 (`${CLAUDE_PLUGIN_ROOT}/snippets/git-delegation.md` § Who commits), distinct from the
 8-item destructive gate list. So a mid-node failure does NOT stop for human confirmation -
-the run continues autonomously (the human gates are the closed list of `plan-mode-schema.md`
-§ Running the plan). The terminal
+the run continues autonomously (the human gates are the closed list of `plan-run.md`). The terminal
 closing push is a fresh FIRST push of the never-pushed
 run-integration branch (non-force, no history rewrite on any remote branch) - also NOT a
 destructive op, also firing no confirm gate; it runs as part of drive-to-done. The only

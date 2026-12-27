@@ -130,7 +130,7 @@ message, and put every test on that list into the verification run.
 ## Phase 4 - Dispatched as `merge`: the merge approval gate -> merge -> cleanup
 
 1. **Present the merge approval gate (always human).** The autonomy dial can NEVER lower this gate
-   (`plan-mode-schema.md` § Running the plan, step 7). Present a tight summary - PR URL, CI green,
+   (`plan-run.md` Loop step 7). Present a tight summary - PR URL, CI green,
    review approved, squashed SHA + tree-identity result from the `integrate` node - and WAIT for
    human approval. Write the gate in the USER'S LANGUAGE
    (translate labels/prose; keep PR URL, branch, SHA, and module names verbatim).

@@ -57,7 +57,7 @@ embed it.
 
 ## Collision 9 - Parallel multi-change delivery vs BRL vs Coding
 
-- `odoo-planning`: "parallelize N changes", "land N related changes as one reviewed PR". It plans the nodes; the main agent runs the approved plan (`plan-mode-schema.md` § Running the plan) and stops at "PR opened"; the merge belongs to `odoo-pr-monitoring`. Never route a user prompt to an executor.
+- `odoo-planning`: "parallelize N changes", "land N related changes as one reviewed PR". It plans the nodes; the main agent runs the approved plan (`plan-run.md`) and stops at "PR opened"; the merge belongs to `odoo-pr-monitoring`. Never route a user prompt to an executor.
 - `odoo-brl`: classify and cost requirements (RTM/cost/DAG); writes no code, touches no git.
 - `odoo-coding`: ONE change (backend and/or frontend), no git orchestration.
 

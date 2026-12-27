@@ -184,7 +184,7 @@ def _derive_gate_tier(spawn_class: str, instance_touching: bool, output_mode: st
     human gate (the dial can never lower it). L1 = writes internal files. L0 = read-only/chat.
 
     This derives a SKILL's registry default only. The per-node human gates are the closed list
-    in plan-mode-schema.md § Running the plan; they are not computed here. `outward` is checked
+    in plan-run.md; they are not computed here. `outward` is checked
     first so an outward skill always derives L2."""
     if outward:
         return "L2"

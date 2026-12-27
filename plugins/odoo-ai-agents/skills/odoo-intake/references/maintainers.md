@@ -10,7 +10,8 @@ table, or the harness wiring. Not loaded at routing time.
   `output_mode` from `orchestration.<skill>.output_mode` in `skill_tool_deps.json`; an agent's
   tier from its own frontmatter `model:` (a skill carries none), never copied into a registry;
   `effort` is a per-task property owned by `odoo-gap-analysis`, also not registered.
-- **Plan schema, run rules, node brief, run file**: `references/plan-mode-schema.md`. The BRL DAG
+- **Plan schema**: `references/plan-mode-schema.md`; **run rules, node brief, run file**:
+  `references/plan-run.md`. The BRL DAG
   and the gap-analysis effort legend live in their own skills.
 - **Dispatch mechanism**: a skill is not an agentType, so launching an agent by a skill name fails;
   launching the bare underlying agent bypasses the skill's own orchestration (topology, fan-out,

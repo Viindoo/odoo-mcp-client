@@ -102,5 +102,5 @@ odoo-solution-design`, `reason: <the open design choice>`, `inputs: {odoo_versio
 missing design is plan drift: STOP and route back to `odoo-planning`
 (`${CLAUDE_PLUGIN_ROOT}/snippets/planning-gate-contract.md` § Execution adherence); the runner
 never launches a design node
-(`${CLAUDE_PLUGIN_ROOT}/skills/odoo-intake/references/plan-mode-schema.md` § Running the plan,
+(`${CLAUDE_PLUGIN_ROOT}/skills/odoo-intake/references/plan-run.md`,
 invariants).

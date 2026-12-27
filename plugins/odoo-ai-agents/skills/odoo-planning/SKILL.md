@@ -25,7 +25,7 @@ gap/brl  ->  odoo-solution-design (TDD + index.yaml)  ->  HUMAN approves SRS and
 
 Turn an approved technical design into ONE lifecycle plan (the build nodes and the lifecycle tail,
 documentation included) by launching ONE leaf planner, `odoo-planner`. The plan is run by the main
-agent per `${CLAUDE_PLUGIN_ROOT}/skills/odoo-intake/references/plan-mode-schema.md` § Running the plan.
+agent per `${CLAUDE_PLUGIN_ROOT}/skills/odoo-intake/references/plan-run.md`.
 The documentation of the change is the tail nodes `docs-module` then `docs-site`
 (`plan-mode-schema.md` § Default tail), run after code/review/QA when their `when:` holds, ungated. The documentation target (`module`, `site`, `both`, `none`)
 comes from `odoo-intake` in the brief.
@@ -176,7 +176,7 @@ Approve plan? (approve / refine: [feedback] / cancel)
 - `approve` -> call `ExitPlanMode`; if a `refine` round changed the plan, resume the planner with the
   approved text and wait for the rewritten `<SHARE_DIR>/plans/...` file; then hand the approved
   3-block plan to intake **Phase P**, which serializes `<ISOLATE_DIR>/run-<id>.json`; the main
-  agent then runs it per `plan-mode-schema.md` § Running the plan. This skill never serializes the
+  agent then runs it per `plan-run.md`. This skill never serializes the
   run file itself.
 - `cancel` -> stop; the plan file remains on disk.
 
@@ -202,7 +202,7 @@ neither.
 - **Writing production code** -> `odoo-coding`; multi-node landing is the main agent's run of the approved plan
 - **Classifying / costing a requirement list** -> `odoo-gap-analysis` (short) / `odoo-brl` (large)
 - **Serializing or running the plan** -> intake Phase P serializes `run-<id>.json`; the main
-  agent runs it (`plan-mode-schema.md` § Running the plan).
+  agent runs it (`plan-run.md`).
 - **A self-planning orchestrator** (`odoo-forward-port` / `odoo-modules-upgrade` /
   `odoo-git-rebase`) -> route such intent to them; they own their own plan gate
   (`${CLAUDE_PLUGIN_ROOT}/snippets/planning-gate-contract.md` § One Plan-Mode gate per request); do
