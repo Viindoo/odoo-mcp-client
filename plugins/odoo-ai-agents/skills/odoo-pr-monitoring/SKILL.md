@@ -155,12 +155,6 @@ message, and put every test on that list into the verification run.
    `<ISOLATE_DIR>/integration/<slug>/` (outside any git working tree) and this skill's own
    `<ISOLATE_DIR>/pr-monitoring/<id>.md` are removed inline.
 
-## MCP tools
-
-<!-- BEGIN GENERATED TOOLS -->
-- `set_active_version` ☆ - Pin a CONCRETE Odoo version (sentinels like 'auto' are rejected; the call doubles as a cheap reachability probe; 24h idle TTL).
-<!-- END GENERATED TOOLS -->
-
 ## Concurrency + handoff
 
 Dispatch strictly SERIALLY - one poll, then at most one route (`odoo-debug` then `odoo-coding`) or

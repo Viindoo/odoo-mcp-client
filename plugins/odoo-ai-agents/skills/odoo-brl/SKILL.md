@@ -29,7 +29,6 @@ traceability from requirement to evidence to budget line.
 - `lookup_core_api` - Verify Odoo core API symbol signature, status (stable/deprecated/removed), and replacement.
 - `set_active_version` ☆ - Pin a CONCRETE Odoo version (sentinels like 'auto' are rejected; the call doubles as a cheap reachability probe; 24h idle TTL).
 - `set_active_profile` ☆ - Pin tenant profile for the session so subsequent calls scope to one customer profile.
-- `list_available_versions` ☆ - Enumerate which Odoo versions the server has indexed.
 - `list_available_profiles` ☆ - Enumerate which tenant profiles exist in the server index.
 - `profile_inspect` - Profile-level introspection discriminator (ADR-0028): inspect a tenant profile's composition in one call.
 - `impact_analysis` - Risk assessment of changing or removing a field, method, or model: blast radius, dependent modules, and downstream fields.

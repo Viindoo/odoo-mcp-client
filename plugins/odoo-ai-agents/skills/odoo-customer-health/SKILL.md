@@ -18,12 +18,6 @@ Customer-success health assessment for an Odoo partner or distributor. Audience:
   `odoo-addon-diff` (as a follow-on, suggested below - not dispatched here)
 - Implementation effort estimate for an upsell -> use `odoo-gap-analysis`
 
-## MCP tools
-
-<!-- BEGIN GENERATED TOOLS -->
-
-<!-- END GENERATED TOOLS -->
-
 ## Standalone-first fallback
 
 This skill always operates without MCP. All rounds below run on the customer data the user

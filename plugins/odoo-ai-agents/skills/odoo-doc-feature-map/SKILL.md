@@ -31,16 +31,6 @@ paths. No browser, no instance, no test execution. NOT an auditor of custom code
 - **Video or GIF of a live walkthrough** -> `odoo-demo-recording`
 - **Live record queries** -> a live Odoo MCP server; this skill reads source only
 
-## MCP tools
-
-<!-- BEGIN GENERATED TOOLS -->
-- `set_active_version` ☆ - Pin a CONCRETE Odoo version (sentinels like 'auto' are rejected; the call doubles as a cheap reachability probe; 24h idle TTL).
-- `check_module_exists` - Verify module availability, edition (CE/EE/Viindoo), and cross-version presence.
-- `describe_module` - Module manifest + defined/extended model counts + view/JS inventory in one call.
-- `module_inspect` ★ - Module-level architecture overview: manifest summary, models defined/extended, views, OWL components, QWeb templates, JS patches, module dependency chain, or test class list in one call.
-- `model_inspect` ★ - Superset inspection of an ORM model: enumerate or fully describe fields, methods, views, extenders, or a summary in one call.
-<!-- END GENERATED TOOLS -->
-
 ## Steps
 
 1. Resolve `MODULE`, `MODULE_PATH`, `ODOO VERSION` and `PROFILE`

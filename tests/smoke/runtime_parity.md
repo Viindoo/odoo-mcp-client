@@ -20,7 +20,7 @@ dependency:
 |---|-------|-----------------|---------|---------------|
 | 1 | `odoo-intake` | A | All - universal front door / brainstorm + route | None (pure text routing) |
 | 2 | `odoo-feature-check` | A | Pre-Sales Consultant | `check_module_exists`, `model_inspect`, `find_examples`, `suggest_pattern` |
-| 3 | `odoo-gap-analysis` | A | Pre-Sales Consultant | `check_module_exists`, `model_inspect`, `find_examples`, `lookup_core_api`, `suggest_pattern` |
+| 3 | `odoo-gap-analysis` | A | Pre-Sales Consultant | Called by its `odoo-gap-analyzer` agent: check_module_exists, model_inspect, find_examples, lookup_core_api, suggest_pattern |
 | 4 | `odoo-objection-handling` | A | Sales AE | `check_module_exists`, `find_examples`, `model_inspect`, `suggest_pattern` |
 | 5 | `odoo-deal-followup` | B | Sales AE | None (deal context is user-provided) |
 | 6 | `odoo-feature-highlights` | B | Marketer | `api_version_diff`, `find_examples` |

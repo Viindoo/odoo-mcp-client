@@ -162,6 +162,11 @@ emitted by the SSOT generator. Edits inside the markers are reverted by `make ge
 skill's tool surface, edit `generator/skill_tool_deps.json` (and `server-surface.json` for tool
 descriptions), then `make gen` and commit the regenerated output. See section 6.
 
+The list holds the tools the skill's own context calls. A skill that launches an agent for the
+work (`spawn_class: spawner-agent`) declares only the tools a `.md` file of its own directory
+names or its `mcp_tool_callers` assigns - the agent has the full surface and needs no list - and a skill left with none carries no
+`## MCP tools` heading. `make deps-check` enforces it.
+
 **OSM-first prose contract.** Any tool-routing prose must assert that **Odoo Semantic MCP (OSM)
 is the PRIMARY** source for Odoo source/structure (indexed, cross-version, inheritance-resolved,
 checkout-free) and that reading the codebase with Read/Grep is the **FALLBACK**, only when OSM is

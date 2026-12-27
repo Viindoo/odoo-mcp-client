@@ -87,7 +87,6 @@ ${CLAUDE_PLUGIN_ROOT}/snippets/git-delegation.md; all through `git-toolkit:git-o
 - `check_module_exists` - Verify module availability, edition (CE/EE/Viindoo), and cross-version presence.
 - `find_deprecated_usage` - Scan the indexed codebase for usages of deprecated API patterns.
 - `entity_lookup` ★ - Single-entity drill-down by kind discriminator: model, field, method, view, module, pattern, or report - with full inheritance chain and source module.
-- `lookup_core_api` - Verify Odoo core API symbol signature, status (stable/deprecated/removed), and replacement.
 - `validate_depends` ⊕ - Validate compute method's `@api.depends('a.b', ...)` paths; flag `id` and suggest typos.
 - `cli_help` - Look up odoo-bin subcommand flags, their status, and replacement for deprecated flags.
 - `list_available_profiles` ☆ - Enumerate which tenant profiles exist in the server index.
