@@ -34,30 +34,8 @@ When no declared instance covers the repo (rung 2 of
 directory), not a hand-rolled probe. Only `status` `OK` resolves a series (cite its `evidence`);
 on `NEEDS_CONTEXT` the series is empty, and neither `hint` nor `era` may be promoted to one.
 
-The ordered steps, strongest first. It STOPS at the first that yields anything, and a later step
-NEVER overrides an earlier one; only steps 1-2 resolve a series:
-
-1. **Core `release.py`** - authoritative, covers v8.0-v19.0. Probed under BOTH package dirs (row 5),
-   deep enough for a nested checkout layout. Series = `major_version` when assigned as a
-   plain string literal, else the first two elements of `version_info` joined with a dot
-   (`(17, 0, 0, FINAL, 0, '')` -> `17.0`). A SaaS spelling (`'saas~17.2'`) yields the numeric major
-   with the minor forced to `0`. A candidate contradicting its own package dir is discarded,
-   never returned.
-2. **A series-named branch** - for an addons-only repo with no core package. Accepted ONLY when
-   the name matches `^[0-9]{1,2}\.0$`, optionally after a remote prefix (`origin/17.0`); a
-   feature-branch name is not evidence.
-3. **The manifest `version` key - a HINT, never a series.** Only a series-PREFIXED `<major>.0.x.y`
-   (>= 4 segments) whose major is at or above the v8 floor (row 5), with NO ceiling, is a
-   candidate - `17.0.1.0.0` and a future `20.0.1.0.0` qualify. Every other value yields NOTHING:
-   `1.0`, `1.3`, `1.0.9`, `1.0.0` are the ADDON's own version, the shape core `base` ships (`1.3` at
-   ten of twelve indexed series, `1.4` at 17.0). Never take "the first two dotted components" of an
-   unvalidated `version`. EVERY manifest in range is read (row 6 filenames, no cap) and all must
-   agree; disagreement is inconclusive, and agreement alone proves nothing. A candidate arrives
-   as `hint` with `NEEDS_CONTEXT`, because a code-level upgrade leaves `version`
-   unbumped: a prefix can name an earlier series than the checkout. Confirm it, or ask.
-4. **Era only** - reports `era` with `NEEDS_CONTEXT`, never a series.
-5. **Last-resort hints** (`setup.py`, `debian/changelog`) - existence only, surfaced as
-   `hint`, never parsed for a value.
+A manifest `version` is never a series: the tool returns a series-prefixed one as `hint` with
+`NEEDS_CONTEXT`, because a code-level upgrade leaves it unbumped. Confirm it, or ask.
 
 `NEEDS_CONTEXT` means UNRESOLVED: carry it to the caller's own words, then to ONE batched ask.
 Never substitute a default series.

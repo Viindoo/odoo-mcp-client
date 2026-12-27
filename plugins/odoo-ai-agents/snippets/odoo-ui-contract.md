@@ -71,8 +71,8 @@ the build:
 1. Opens each changed screen on the instance as a user of the role it serves, on a record with
    realistic data, in every state its mockup shows (empty, a new record, after the main action);
    with no mockup, in every state the change affects.
-2. Captures every changed screen, in each of those states, at the desktop AND the phone width of
-   `${CLAUDE_PLUGIN_ROOT}/docs/odoo-ui-knowledge.md` § Responsive breakpoints, with the console messages.
+2. Captures every changed screen, in each of those states, at a desktop width of 1280 px AND a phone
+   width of 375 px, with the console messages.
 3. Tries the dark scheme, in this order: the appearance switch the theme puts in the user menu
    or the systray (a moon or sun icon, an "Appearance" or "Dark mode" entry); only where there
    is none, the `color_scheme` cookie set to `dark` on the instance's own origin and a reload.
