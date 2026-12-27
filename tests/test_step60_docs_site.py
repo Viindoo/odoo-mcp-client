@@ -449,11 +449,16 @@ def test_show_returns_the_row_as_json_for_a_skill_to_read(recorded):
     assert every == [row]
 
 
-def test_show_fails_for_an_undeclared_key_and_names_the_declared_ones(recorded):
-    res = _run(recorded["machine"], "show", "--key", "nope")
-    assert res.returncode != 0
+def test_show_fails_for_an_undeclared_key_and_names_the_declared_ones(machine):
+    # Keys no word of a message or of a temp path can stand in for.
+    declared = ["zq-handbook", "zq-manual"]
+    for key in declared:
+        assert _record(machine, _row(machine, key=key)).returncode == 0
+    res = _run(machine, "show", "--key", "nope")
+    assert res.returncode == 1 and res.stdout == "", res.stdout + res.stderr
     assert "Traceback" not in res.stderr
-    assert "nope" in res.stderr
+    # The refusal carries the keys in its message only; the keys, not its wording, are asserted.
+    assert [key for key in ["nope", *declared] if key not in res.stderr] == [], res.stderr
 
 
 def test_apply_only_advises_and_writes_nothing(machine):

@@ -6,6 +6,7 @@ These protect what a contributor depends on, not how the script is written:
       always has a newer requirements.txt than a venv shared through VENV=..., and that must not
       cost a rebuild);
     - a rebuild that fails never removes or damages the venv that was already there;
+    - a Python below the minimum builds nothing;
     - a rebuild that succeeds is swapped in whole, and works from its final location;
     - a Python whose `-m venv` cannot bootstrap pip still yields a venv when uv is on PATH.
 
@@ -19,6 +20,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 import textwrap
 from pathlib import Path
 
@@ -67,8 +69,10 @@ _PYTHON_STUB = (
     + textwrap.dedent(
         """
         case "$1" in
-          --version) echo "Python 3.12.0"; exit 0 ;;
-          -c) exit 0 ;;
+          --version) echo "Python 3.${STUB_PY_MINOR:-12}.0"; exit 0 ;;
+          -c) # the program really runs, told that this interpreter is 3.STUB_PY_MINOR
+              exec "$STUB_REAL_PYTHON" -c \
+                "import sys; sys.version_info = (3, ${STUB_PY_MINOR:-12}, 0, 'final', 0); $2" ;;
           -m) [ "$2" = venv ] || exit 1
               target="${@: -1}"
               echo "venv-module $target" >> "$STUB_LOG"
@@ -135,7 +139,8 @@ class Project:
         self.path = farm_path(path_farm(drop=_HIDDEN), stubs)
 
     def make(self, **flags: str) -> subprocess.CompletedProcess:
-        env = {**os.environ, "PATH": self.path, "STUB_LOG": str(self.log), **flags}
+        env = {**os.environ, "PATH": self.path, "STUB_LOG": str(self.log),
+               "STUB_REAL_PYTHON": sys.executable, **flags}
         return subprocess.run(
             ["make", "setup", f"VENV={self.venv}"],
             cwd=self.root, env=env, capture_output=True, text=True, timeout=60,
@@ -194,6 +199,19 @@ def test_newer_requirements_mtime_with_same_content_does_not_rebuild(project):
     assert result.returncode == 0, result.stdout + result.stderr
     assert project.calls() == [], "nothing may be built or installed when the content is unchanged"
     assert project.snapshot() == before, "the existing venv must be left exactly as it was"
+    assert project.siblings() == []
+
+
+@pytest.mark.parametrize("minor, accepted", [(11, False), (12, True)], ids=["3.11-refused", "3.12-accepted"])
+def test_only_a_python_at_the_floor_or_newer_builds_the_venv(project, minor, accepted):
+    before = project.seed()
+    project.set_requirements("alpha==2\n")
+    result = project.make(STUB_PY_MINOR=str(minor))
+    assert (result.returncode == 0) is accepted, result.stdout + result.stderr
+    assert any(c.startswith("venv-module") for c in project.calls()) is accepted, project.calls()
+    if not accepted:
+        assert project.calls() == [], "no other builder may stand in for a too old interpreter"
+        assert project.snapshot() == before
     assert project.siblings() == []
 
 

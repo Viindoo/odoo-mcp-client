@@ -1260,11 +1260,15 @@ def test_a_reported_failure_is_never_certified_as_a_successful_build(tmp_path, l
     ran" wording: a completion check that reads the wording and never the numbers certifies a
     FAILING run as a successful build. The QUnit wording carries its count in a shape no Python
     pattern matches (`8 / 422 tests failed` puts a word between the digit and `failed`), so only the
-    JS vocabulary reads it as a failure."""
-    log = _stamped_log(tmp_path, "failing-run.log", verb="test", series="17.0",
-                       lines=[PROGRESS_LINE, LOADED_MARKER, line])
-    waited = _wait(log, _env(tmp_path))
-    assert _field(waited, "BUILD_RESULT") != "success", (
-        f"a run that reported failed tests must never read as a successful build\n"
-        f"stdout:\n{waited.stdout}"
-    )
+    JS vocabulary reads it as a failure. Each log also holds a clean ran-marker: without the failure
+    line it is a certified build, so that line alone is what withholds the verdict."""
+    env = _env(tmp_path)
+    clean = [PROGRESS_LINE, LOADED_MARKER, PASSING_SUMMARY]
+    certified = _wait(_stamped_log(tmp_path, "clean-run.log", verb="test", series="17.0",
+                                   lines=clean), env)
+    assert _field(certified, "BUILD_RESULT") == "success", certified.stdout
+
+    waited = _wait(_stamped_log(tmp_path, "failing-run.log", verb="test", series="17.0",
+                                lines=[*clean, line]), env)
+    # No TEST_RESULT= line yet, so the run stays undecided (exit 2), never green.
+    assert (_field(waited, "BUILD_RESULT"), waited.returncode) == ("timeout", 2), waited.stdout
