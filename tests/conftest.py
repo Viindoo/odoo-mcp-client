@@ -669,7 +669,7 @@ SERIAL_TESTS = (
     "tests/test_video_recorder.py::test_language_switch_runs_off_camera_before_the_take",
     "tests/test_video_recorder.py::test_a_user_already_in_the_target_language_skips_the_language_switch_and_the_take_goes_on",
     "tests/test_video_recorder.py::test_a_user_in_another_language_gets_the_language_switch_before_the_take",
-    # Compares an event time with the frame it causes (0.1 s) in a real browser.
+    # Compares an event time with the frame it causes (three video frames) in a real browser.
     "tests/test_video_recorder.py::test_an_event_time_and_the_video_time_of_the_frame_it_causes_share_one_clock",
     # Readiness, spin-up and probe time bounds.
     "tests/test_step45_50_harden.py::test_step50_readiness_poll_is_bounded_never_hangs",
@@ -694,7 +694,6 @@ SERIAL_TESTS = (
     # Elapsed bounds, a 1 s grace and a 60000-line flood.
     "tests/test_instance_ops_test_shutdown.py::*",
     # The local MCP server answers promptly while long waits block, and stops its waits when cancelled.
-    "tests/test_odoo_local_mcp_protocol.py::test_short_calls_answer_promptly_while_more_long_waits_than_workers_block",
     "tests/test_odoo_local_mcp_protocol.py::test_a_lease_mutation_answers_promptly_while_forty_long_waits_block",
     "tests/test_odoo_local_mcp_protocol.py::test_a_cancelled_call_stops_waiting_and_gets_no_response",
     "tests/test_odoo_local_mcp_protocol.py::test_stdin_eof_stops_cancellable_waits_so_the_server_exits_promptly",
@@ -711,6 +710,9 @@ SERIAL_TESTS = (
     "tests/test_instance_expose.py::*",
     # Allocates 900 MB inside 256 MB capped scopes, plus a wall-clock bound.
     "tests/test_memory_capped_launch.py::*",
+    # A hook advisory on a 6000-call transcript, and a build call that returns before its build.
+    "tests/test_advisory_hooks_context_cost.py::test_teardown_finishes_well_inside_its_timeout_on_a_long_session*",
+    "tests/test_odoo_local_mcp_instance.py::test_build_runs_against_the_leases_coordinates_and_succeeds",
     # Probe bounds of the allocator.
     "tests/test_allocator.py::test_the_probe_bound_is_the_same_knob_the_shell_half_uses",
     "tests/test_allocator.py::test_ephemeral_acquire_returns_a_verdict_when_the_createdb_probe_hangs",

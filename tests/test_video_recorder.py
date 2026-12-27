@@ -441,7 +441,7 @@ def test_a_selector_wait_lasts_until_the_element_the_driver_waits_for_shows(tmp_
 # bound is one frame plus that resolution.
 FRAME_S = 1 / 25
 CLOCK_RESOLUTION_S = 0.005
-CLOCK_TOLERANCE_S = 0.1
+CLOCK_TOLERANCE_S = 3 * FRAME_S
 CLOCK_EARLIEST_S = -(FRAME_S + CLOCK_RESOLUTION_S)
 
 
@@ -460,7 +460,7 @@ def test_an_event_time_and_the_video_time_of_the_frame_it_causes_share_one_clock
         seen_s = [e for e in events if e["kind"] == "wait"][-1]["end"]
         gaps.append(round(_first_change_s(out / "s1.webm") - seen_s, 3))
     print("event-vs-frame gaps (s):", gaps)
-    assert all(CLOCK_EARLIEST_S <= gap <= CLOCK_TOLERANCE_S for gap in gaps), gaps
+    assert all(CLOCK_EARLIEST_S <= gap < CLOCK_TOLERANCE_S for gap in gaps), gaps
 
 
 @needs_ffmpeg

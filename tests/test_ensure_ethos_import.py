@@ -30,7 +30,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import farm_path
+from conftest import farm_path, write_stub
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT / "plugins" / "odoo-ai-agents"
@@ -341,23 +341,55 @@ def _block(hook: Path) -> str:
     return f"{_BEGIN}\n@{hook.parent.parent.resolve()}/ODOO-AI-ETHOS.md\n{_END}\n"
 
 
-def _start_together(hook: Path, cfg: Path, sessions: int = _SESSIONS) -> None:
-    env = dict(os.environ, CLAUDE_CONFIG_DIR=str(cfg))
+# `cp` is how a run reads CLAUDE.md into its snapshot. This stand-in does the real copy, then holds
+# each run at its first read until every run has read, so all of them hold the same old content
+# before any of them publishes: they overlap on every machine, however the scheduler starts them.
+_CP_RENDEZVOUS = """
+"$REAL_CP" "$@" || exit 1
+[ -e "$MEET/$PPID" ] && exit 0
+: > "$MEET/$PPID"
+polls=0
+while [ "$(ls "$MEET" | wc -l)" -lt "$SESSIONS" ] && [ ! -e "$MEET.alone" ]; do
+  polls=$((polls + 1))
+  if [ "$polls" -gt 400 ]; then : > "$MEET.alone"; fi
+  sleep 0.05
+done
+exit 0
+"""
+
+
+def _start_together(hook: Path, cfg: Path, env_extra: dict | None = None) -> None:
+    env = dict(os.environ, CLAUDE_CONFIG_DIR=str(cfg), **(env_extra or {}))
     env.pop("ODOO_AI_NO_ETHOS_IMPORT", None)
     procs = [
         subprocess.Popen(["bash", str(hook)], env=env, stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        for _ in range(sessions)
+        for _ in range(_SESSIONS)
     ]
-    assert [p.wait(timeout=60) for p in procs] == [0] * sessions
+    assert [p.wait(timeout=60) for p in procs] == [0] * _SESSIONS
+
+
+def _start_overlapping(hook: Path, cfg: Path) -> None:
+    """Start the runs so that all of them have read CLAUDE.md before any of them replaces it."""
+    stubs = cfg.parent / "rendezvous-bin"
+    write_stub(stubs / "cp", _CP_RENDEZVOUS)
+    meet = cfg.parent / "rendezvous"
+    meet.mkdir()
+    _start_together(hook, cfg, {"PATH": farm_path(os.environ["PATH"], stubs), "MEET": str(meet),
+                                "REAL_CP": shutil.which("cp"), "SESSIONS": str(_SESSIONS)})
+    met = len(list(meet.iterdir()))
+    assert met == _SESSIONS and not Path(str(meet) + ".alone").exists(), (
+        f"{met} of {_SESSIONS} runs read CLAUDE.md, and they did not all hold it at once, so they "
+        "were not run against each other")
 
 
 def _bad_trials(hook: Path, md: Path, cfg: Path, seed: str, expected: str) -> list[str]:
-    """Run the concurrent start `_TRIALS` times from `seed`; return the differing outcomes."""
+    """Run the concurrent start from `seed`, first with the overlap forced, then `_TRIALS` times
+    free-running (a read that lands inside another run's write); return the differing outcomes."""
     bad = []
-    for _ in range(_TRIALS):
+    for start in [_start_overlapping] + [_start_together] * _TRIALS:
         md.write_text(seed, encoding="utf-8")
-        _start_together(hook, cfg)
+        start(hook, cfg)
         got = md.read_text(encoding="utf-8")
         if got != expected:
             bad.append(got)
@@ -376,7 +408,7 @@ def test_concurrent_starts_on_a_stale_import_keep_every_user_line(tmp_path):
 
     bad = _bad_trials(new, md, cfg, _ABOVE + _block(old) + _BELOW, _ABOVE + _block(new) + _BELOW)
 
-    assert not bad, f"{len(bad)}/{_TRIALS} trials damaged CLAUDE.md, first:\n{bad[0]!r}"
+    assert not bad, f"{len(bad)} trials damaged CLAUDE.md, first:\n{bad[0]!r}"
     _assert_no_leftovers(cfg)
 
 
@@ -387,7 +419,7 @@ def test_concurrent_first_installs_add_one_block(tmp_path):
 
     bad = _bad_trials(new, md, cfg, _ABOVE, _ABOVE + "\n" + _block(new))
 
-    assert not bad, f"{len(bad)}/{_TRIALS} trials damaged CLAUDE.md, first:\n{bad[0]!r}"
+    assert not bad, f"{len(bad)} trials damaged CLAUDE.md, first:\n{bad[0]!r}"
     _assert_no_leftovers(cfg)
 
 
@@ -398,7 +430,7 @@ def test_concurrent_starts_repair_a_malformed_block_once(tmp_path):
 
     bad = _bad_trials(new, md, cfg, f"{_ABOVE}{_BEGIN}\nmine too\n", f"{_ABOVE}mine too\n\n{_block(new)}")
 
-    assert not bad, f"{len(bad)}/{_TRIALS} trials damaged CLAUDE.md, first:\n{bad[0]!r}"
+    assert not bad, f"{len(bad)} trials damaged CLAUDE.md, first:\n{bad[0]!r}"
     _assert_no_leftovers(cfg)
 
 
@@ -417,7 +449,7 @@ def test_concurrent_starts_write_through_a_symlinked_claude_md(tmp_path):
 
     bad = _bad_trials(new, md, cfg, _ABOVE + _block(old), _ABOVE + _block(new))
 
-    assert not bad, f"{len(bad)}/{_TRIALS} trials damaged CLAUDE.md, first:\n{bad[0]!r}"
+    assert not bad, f"{len(bad)} trials damaged CLAUDE.md, first:\n{bad[0]!r}"
     assert md.is_symlink() and (cfg / "link").is_symlink(), "the symlink chain was replaced"
     assert real.stat().st_mode & 0o777 == 0o640, "the file mode changed"
     _assert_no_leftovers(real_dir)

@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from odoo_local_mcp_harness import (
-    LIB_DIR, MCP_DIR, PACKAGE, PLUGIN, SERVER, McpClient, hermetic_env, import_package, structured,
+    LIB_DIR, MCP_DIR, MEDIA_SERVER, PACKAGE, PLUGIN, SERVER, McpClient, hermetic_env, import_package, structured,
 )
 
 pkg = import_package()
@@ -671,6 +671,29 @@ def test_degraded_mode_reports_python_too_old_with_remedy():
     thread.join(10)
 
 
+@pytest.mark.parametrize("below_floor", [False, True], ids=["at-the-floor", "below-the-floor"])
+@pytest.mark.parametrize("server, tool", [(SERVER, "server_info"), (MEDIA_SERVER, "media_info")],
+                         ids=["odoo-local", "odoo-media"])
+def test_an_entry_point_runs_degraded_only_on_a_python_below_its_floor(tmp_path, server, tool, below_floor):
+    # The interpreter is the one running the suite, so the floor moves instead: to this very
+    # version (the full server) or one minor above it (too old).
+    floor = (sys.version_info[0], sys.version_info[1] + int(below_floor))
+    code = (
+        "import sys; sys.path.insert(0, %r)\n"
+        "import %s as entry\n"
+        "entry.MIN_PYTHON = %r\n"
+        "sys.exit(entry.main())\n"
+    ) % (str(MCP_DIR), server.stem, floor)
+    with McpClient(hermetic_env(tmp_path / "home"), tmp_path, launcher=(sys.executable, "-c", code),
+                   server=server) as client:
+        client.initialize()
+        result = client.call(tool)
+        client.proc.stdin.close()
+        assert client.proc.wait(timeout=30) == 0, client.stderr
+    error = result["structuredContent"].get("error", {})
+    assert (result["isError"], error.get("code")) == ((True, "PYTHON_TOO_OLD") if below_floor else (False, None))
+
+
 @pytest.mark.parametrize("path", sorted(PACKAGE.glob("*.py")) + [SERVER], ids=lambda p: p.name)
 def test_server_sources_parse_as_python_3_8(path):
     ast.parse(path.read_text(), filename=str(path), feature_version=(3, 8))
@@ -687,32 +710,10 @@ def test_degraded_mode_files_parse_on_the_oldest_supported_grammar(path):
 # --------------------------------------------------------------------------- #
 # long waits never starve short calls
 # --------------------------------------------------------------------------- #
-def test_short_calls_answer_promptly_while_more_long_waits_than_workers_block():
-    release = threading.Event()
-    reg = protocol.ToolRegistry()
-    empty = {"type": "object", "properties": {}, "additionalProperties": False}
-    reg.add("long_wait", "d", empty, {"type": "object"},
-            lambda a, c: (release.wait(30), {"done": True})[1], long_running=True)
-    reg.add("short", "d", empty, {"type": "object"}, lambda a, c: {"short": True})
-    stdin, stdout, thread = _in_process_server(reg)  # 4 short workers
-    try:
-        for i in range(12):  # more long waits than the short pool has workers
-            _send(stdin, {"jsonrpc": "2.0", "id": 100 + i, "method": "tools/call", "params": {"name": "long_wait"}})
-        started = time.monotonic()
-        _send(stdin, {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "short"}})
-        first = json.loads(stdout.reader.readline())
-        assert first["id"] == 1 and time.monotonic() - started < 5
-    finally:
-        release.set()
-    ids = {json.loads(stdout.reader.readline())["id"] for _ in range(12)}
-    assert ids == set(range(100, 112))
-    stdin.writer.close()
-    thread.join(10)
-
-
 def test_a_lease_mutation_answers_promptly_while_forty_long_waits_block():
-    """A long call runs on a thread of its own, so it never waits for another to end: a
-    lease_release is not queued behind any number of blocked job_waits."""
+    """A long call runs on a thread of its own, so it never waits for another to end: with far more
+    blocked job_waits than the four short workers, neither a lease_release (long) nor a listing
+    (short) is queued behind them."""
     release = threading.Event()
     reg = protocol.ToolRegistry()
     empty = {"type": "object", "properties": {}, "additionalProperties": False}
