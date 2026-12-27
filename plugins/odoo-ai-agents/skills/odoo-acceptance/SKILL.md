@@ -68,7 +68,7 @@ expected to flag and allow, a block to have a way out, a surface to behave as co
    `SCENARIOS_PATH: <ISOLATE_DIR>/qa/<slug>-scenarios.md`; the result is the `ORACLE_PATH` for
    them, and a criterion it returns as a question goes back to the caller. Never the planner
    for any other criterion.
-4. **Launch `A1A2`** (`odoo-qa-tester`, `MODE: A1A2`, `model` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Model-tier selection - `haiku` unless a
+4. **Launch `A1A2`** (`odoo-qa-tester`, `MODE: A1A2`, `model` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Model-tier selection - `haiku` unless a
    Given needs a fixture built): `ORACLE_PATH`, `MODULES`,
    `DEPENDENTS`, `WORKTREE_PATH`, `ODOO VERSION`, `PROFILE`, `RUN_ID`, `SCOPE` (screens and roles
    of the manifest), `BROWSER_MODE` (only for a browser family other than the bundled one),

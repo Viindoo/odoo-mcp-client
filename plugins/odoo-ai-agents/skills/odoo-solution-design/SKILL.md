@@ -40,7 +40,7 @@ never production source.
 ## Dispatch (P1)
 
 Launch `odoo-solution-architect` with `model: opus` and `effort: high` (`xhigh` when the request
-names a specialist business function, `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md`
+names a specialist business function, `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md`
 § Effort) and the fields below; fill the universal skeleton of
 `${CLAUDE_PLUGIN_ROOT}/snippets/dispatch-brief.md` § Universal skeleton read by path.
 

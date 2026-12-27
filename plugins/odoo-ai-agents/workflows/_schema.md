@@ -88,7 +88,7 @@ Exactly one of `skill`, `inline: true`, or `agent` must be present per phase ite
 haiku | sonnet | opus | inherit
 ```
 
-Choose the tier per `skills/_shared/concurrency-guard.md` § Model-tier selection (the SSOT). A
+Choose the tier per `skills/_shared/launch-tiers.md` § Model-tier selection (the SSOT). A
 `skill:`/`agent:` phase declares a concrete tier. `inherit` defers to the calling context's model and
 is legal ONLY on an `inline: true` ASSEMBLER phase that merely stitches already-authored prior-phase
 outputs.

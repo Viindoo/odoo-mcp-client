@@ -54,7 +54,7 @@ values of `${CLAUDE_PLUGIN_ROOT}/snippets/business-taxonomy.md`, then size the f
 in-flight cap here. Beyond the budget, use the rolling window.
 
 **Model and effort per cluster:** pass each worker's launch `model` and `effort` per
-`${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Model-tier selection, from that
+`${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Model-tier selection, from that
 cluster's business function; a worker that covers several takes the rows of the most demanding
 one, a specialist function first.
 

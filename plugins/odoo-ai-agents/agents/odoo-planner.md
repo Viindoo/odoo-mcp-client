@@ -69,7 +69,7 @@ read these pointers:
 - **Ordering** - the plan carries it through `depends_on` only: no worktree topology and no
   concrete ref state (SHAs, branch tips, resolved worktree paths, lease tokens).
 - **Tier, effort and oracle** - a build node's `model` and `effort` are the highest
-  `build_tier_hint` among the design units it carries, the checklist re-ticked for the node (`${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § 5.1-5.2, § Effort); a tail node's
+  `build_tier_hint` among the design units it carries, the checklist re-ticked for the node (`${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § 5.1-5.2, § Effort); a tail node's
   from `${CLAUDE_PLUGIN_ROOT}/skills/odoo-intake/references/plan-mode-schema.md` § Default tail. The acceptance oracle is the SRS's acceptance criteria
   (`${CLAUDE_PLUGIN_ROOT}/snippets/acceptance-oracle-contract.md`).
 

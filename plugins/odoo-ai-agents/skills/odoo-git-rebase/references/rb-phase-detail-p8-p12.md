@@ -70,7 +70,7 @@ and dispatch nothing else - a bucket-(a)/(d) commit is never sent to `odoo-codin
 Outcome (b)/(c): dispatch Explore first if context is needed, then the `odoo-coding` skill via the
 Skill tool (never raw `odoo-coder` or `odoo-frontend-coder` agents):
 
-Launch parameters, not brief lines: `model` = adapt_tier from plan.md; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Effort.
+Launch parameters, not brief lines: `model` = adapt_tier from plan.md; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Effort.
 
 ```
 SKILL: odoo-coding
@@ -194,7 +194,7 @@ tool) ONCE with the adapt fields below (never raw `odoo-coder` or `odoo-frontend
 (`${CLAUDE_PLUGIN_ROOT}/snippets/test-sensitivity-contract.md`) in `rebase-log.md` § Test-leg reports,
 one `<module>: <report>` per module. Adapt brief:
 
-Launch parameters, not brief lines: `model` = adapt_tier; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Effort.
+Launch parameters, not brief lines: `model` = adapt_tier; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Effort.
 
 ```
 REQUEST: Adapt module <module> and the branch's own tests to the new-base (<new-base branch>) idiom.
@@ -287,7 +287,7 @@ git-ops writes the range-diff output to the file and returns the path.
 
 Dispatch `odoo-diff-comparator` (sonnet):
 
-Launch parameters, not brief lines: `model` = sonnet; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Effort.
+Launch parameters, not brief lines: `model` = sonnet; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Effort.
 
 ```
 mode: rebase

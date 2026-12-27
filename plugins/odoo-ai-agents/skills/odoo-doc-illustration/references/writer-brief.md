@@ -8,7 +8,7 @@ writer's and the marketer's profession.
 
 ## Launch (`odoo-doc-writer`)
 
-Launch parameters, not brief lines: `model` = haiku | sonnet; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Effort.
+Launch parameters, not brief lines: `model` = haiku | sonnet; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Effort.
 
 ```
 MODE: full
@@ -36,7 +36,7 @@ writer's scope; only `index*.html` there is the marketer's.
 
 ## The landing launch (`odoo-marketer`, after `full` returns)
 
-Launch parameters, not brief lines: `model` = haiku | opus; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Effort.
+Launch parameters, not brief lines: `model` = haiku | opus; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Effort.
 
 ```
 MODE: landing
@@ -69,7 +69,7 @@ FINDINGS:
 
 ## `catalog-only` (launched by `odoo-doc-feature-map`)
 
-Launch parameters, not brief lines: `model` = sonnet; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Effort.
+Launch parameters, not brief lines: `model` = sonnet; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Effort.
 
 ```
 MODE: catalog-only

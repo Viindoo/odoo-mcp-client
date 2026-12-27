@@ -81,7 +81,7 @@ Fill every dispatch from `${CLAUDE_PLUGIN_ROOT}/snippets/dispatch-brief.md` § U
 
 ## Model triage
 
-Two tiers, decided INDEPENDENTLY, conditions in `rb-triage-table.md`: **EXTRACT** (P2, Table 1: haiku or sonnet per the commit's intent complexity). **ADAPT** (P8, Table 2): `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Model-tier selection; a bucket (a)/(d) test-only forward is haiku.
+Two tiers, decided INDEPENDENTLY, conditions in `rb-triage-table.md`: **EXTRACT** (P2, Table 1: haiku or sonnet per the commit's intent complexity). **ADAPT** (P8, Table 2): `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Model-tier selection; a bucket (a)/(d) test-only forward is haiku.
 
 ## MCP tools
 

@@ -122,7 +122,7 @@ family delta; never inline that file verbatim into a hard-leaf brief.
 
 After the last phase, read every `phase*/*.md` + the worklog (oldest-first), aggregate the lens
 subsections (do NOT re-survey), and write `<SHARE_DIR>/survey/<slug>-<date>/synthesis.md` to the full
-contract in `references/synthesis-schema.md`. Synthesis runs at sonnet in this skill's own context; when the surveyed domain is legal, accounting, regulatory or another deep specialist domain, dispatch it to an opus subagent instead (tier SSOT: `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Model-tier selection). Each section is few-token, agent-readable, and
+contract in `references/synthesis-schema.md`. Synthesis runs at sonnet in this skill's own context; when the surveyed domain is legal, accounting, regulatory or another deep specialist domain, dispatch it to an opus subagent instead (tier SSOT: `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Model-tier selection). Each section is few-token, agent-readable, and
 carries `grounded: osm | hybrid | local-source`. Sections:
 
 - **scope_covered**, **key_findings** (`file:line` + OSM), **hot_spots_ranked** - as before.

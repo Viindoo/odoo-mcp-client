@@ -5,7 +5,7 @@ skeleton (read by path) plus the fields below. Every path is the captured absolu
 
 ## Launch (`odoo-doc-site-writer`)
 
-Launch parameters, not brief lines: `model` = sonnet | haiku; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Effort.
+Launch parameters, not brief lines: `model` = sonnet | haiku; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Effort.
 
 ```
 SITE WORKTREE: <abs path of the series worktree>
@@ -34,7 +34,7 @@ value and `none` for `SERVED URLS`.
 
 The launch `model`: `sonnet` when the group has a `compose` or `port` row; `haiku` when every row is
 `recapture`, `relabel`, `wire`, `fill` or `check-shot`. Tier table:
-`${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Model-tier selection.
+`${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Model-tier selection.
 
 ## Work kinds in the page plan
 

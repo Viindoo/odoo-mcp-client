@@ -73,8 +73,8 @@ the module, the file and line, the cause and the change proposed.
 (1) The node's output exceeds one agent's budget: launch a second `odoo-coder` for a disjoint
 file set of the same node and integrate its files before step 7. (2) A frontend part with new JS or
 OWL files that shares no file with the backend part: launch `odoo-frontend-coder` for it, after the
-backend symbols it binds exist. Write the reason letter of the guard's launch economics
-(`skills/_shared/concurrency-guard.md`) in the worklog.
+backend symbols it binds exist. Write the reason letter of the launch economics
+(`skills/_shared/launch-tiers.md`) in the worklog.
 
 ## Git and paths
 

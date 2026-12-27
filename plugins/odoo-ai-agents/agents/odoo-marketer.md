@@ -112,7 +112,7 @@ Read the file of your `MODE` and follow it; the other one is not yours to load.
 ## Splitting the work
 
 Launch a child worker only for a reason of
-`${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Launch economics, written in the
+`${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Launch economics, written in the
 worklog: several locales of one page or several pieces of one brief go to one worker each on
 disjoint files; research goes to `Explore`. Every launch passes `model` from that file's
 § Model-tier selection (read by path): the lowest tier whose row matches, under its Mode A cap.

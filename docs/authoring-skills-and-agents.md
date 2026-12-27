@@ -171,8 +171,9 @@ incomplete or unreachable. Never invert this. OSM is STATIC (no live records). K
 `tests/test_disambiguation.py`. Full rules: CONTRIBUTING.md "Agent-facing prose".
 
 **Fan-out, model tier and effort.** If a skill dispatches subagents, it must reference
-`skills/_shared/concurrency-guard.md` for the fan-out caps (Mode A / Mode B), the "Model-tier
-selection" SSOT (the kind of reasoning picks the tier) and its "Effort" table (the blast radius
+`skills/_shared/concurrency-guard.md` for the fan-out caps (Mode A / Mode B) and
+`skills/_shared/launch-tiers.md` for the "Model-tier selection" SSOT (the kind of reasoning picks
+the tier) and its "Effort" table (the blast radius
 picks the effort: recon flags, the number of modules and business functions, a specialist
 domain) rather than restating them. Tier and effort are launch parameters: a brief template never
 carries them as a line of the brief. A skill that resumes an agent it launched earlier (a fix
@@ -302,10 +303,18 @@ human to run.
 **Where a model choice lives (placement rule).** An agent reads its own body only AFTER it was
 launched with a model, so an agent body never instructs which model IT runs at (no "model
 floor", no own-tier self-check). The choice belongs in the agent's frontmatter `model:` (the
-default), in `skills/_shared/concurrency-guard.md` "Model-tier selection" (the capability map and
-the resolution order), or in the skill/agent that CALLS the agent. A spawner agent picks the model
+default), in `skills/_shared/launch-tiers.md` "Model-tier selection" (the capability map), or
+in the skill/agent that CALLS the agent. A launch resolves its tier from the launch `model`
+parameter, else the agent's frontmatter `model:`, else `CLAUDE_CODE_SUBAGENT_MODEL`, else the
+caller's own model; effort from the launch `effort` parameter, else the frontmatter `effort:`, else
+the default of the model the agent runs on. A spawner agent picks the model
 of the children it launches, by pointer to that SSOT - never a copied table. Do not hardcode a
 tier rationale in prose; reference the SSOT.
+
+**A body that can run at haiku.** Each step has a true-or-false condition; a missing fact is
+`UNKNOWN`, never guessed; every claim carries its evidence (an OSM result or `file:line`); a step
+that needs judgement writes `NEEDS_JUDGEMENT` and stops; full output goes to a file and the report
+returns the path plus a short summary.
 
 **Effort follows the same placement.** An agent whose work always needs thorough checking (a
 reviewer, a debugger, the design session) or is always mechanical (instance operations) declares

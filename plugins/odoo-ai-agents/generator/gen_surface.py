@@ -331,7 +331,7 @@ def gen_orchestration_digest(orch: dict[str, dict]) -> str:
         "look: low = mechanical with its rule stated; medium = one module, the default; high = several "
         "modules or business functions, a long override chain, many dependents, a review, a root-cause "
         "hunt; xhigh = a specialist domain with such a spread. Tables: "
-        "${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md",
+        "${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md",
         "- Full map: ${CLAUDE_PLUGIN_ROOT}/docs/reference/ORCHESTRATION-MAP.md",
     ]
     return "\n".join(lines) + "\n"

@@ -85,10 +85,10 @@ assigns to the agent-launch tool you hold
 Launch `odoo-planner` as a subagent (default ONE). For a very large scope (many
 independent module clusters) you MAY fan out one planner per cluster following **Mode B**
 (`${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md`) and reconcile their plans. Choose the
-subagent `model` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Model-tier
+subagent `model` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Model-tier
 selection and pass it explicitly.
 
-Launch parameters, not brief lines: `model` = the tier chosen above; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Effort.
+Launch parameters, not brief lines: `model` = the tier chosen above; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Effort.
 
 ```
 You are the odoo-planner agent. Produce the 3-block EXECUTION PLAN (NOT code, NOT a design) for:

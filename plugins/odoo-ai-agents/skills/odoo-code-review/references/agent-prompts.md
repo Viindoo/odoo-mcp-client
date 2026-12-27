@@ -3,7 +3,7 @@
 Fill the universal skeleton of `${CLAUDE_PLUGIN_ROOT}/snippets/dispatch-brief.md` § Universal
 skeleton (read by path) plus the fields below. Inputs only; the reviewer's body owns every
 procedure. Launch parameters, never brief lines: the `model` each heading names and `effort` per
-`${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Effort.
+`${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Effort.
 
 ## R1 - mechanical pass (`odoo-code-reviewer`, model haiku)
 

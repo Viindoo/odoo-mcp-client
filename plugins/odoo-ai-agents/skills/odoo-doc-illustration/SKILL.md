@@ -107,7 +107,7 @@ per build shape).
       its findings as the baseline, then launch
       `odoo-doc-writer` with `MODE: full` when the layer includes `userguide` (brief in
       `references/writer-brief.md`; `model` per
-      `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Model-tier selection: composing
+      `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Model-tier selection: composing
       new text is sonnet, a `change` made only of relabels and recaptures is haiku).
    3. Layer includes `appstore`: when the `full` round returns (or at once for `appstore` alone,
       with the catalog and role map from the brief or `odoo-doc-feature-map`), launch

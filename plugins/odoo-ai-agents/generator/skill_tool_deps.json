@@ -1197,7 +1197,7 @@
       ],
       "min_server_version": "0.13.1",
       "deprecated_tools_used": [],
-      "notes": "The product-documentation writer for the people who use a module: MODE catalog-only writes feature-catalog.jsonl, role-map.json and walkthrough.jsonl from the module tree and OSM (no browser); MODE full captures the screens on the provisioned instance and writes the role-based doc/index.rst per locale. A CHANGE feature list turns full into an update of the affected sections and screens only. Searches the existing docs before writing. Traces code through the built-in Explore agent at haiku and may split chapters or locales to child workers on disjoint files, model per concurrency-guard.md. Writes doc files, images and the shared files only; the App Store page is odoo-marketer's. min_server 0.13.1 for describe_module.",
+      "notes": "The product-documentation writer for the people who use a module: MODE catalog-only writes feature-catalog.jsonl, role-map.json and walkthrough.jsonl from the module tree and OSM (no browser); MODE full captures the screens on the provisioned instance and writes the role-based doc/index.rst per locale. A CHANGE feature list turns full into an update of the affected sections and screens only. Searches the existing docs before writing. Traces code through the built-in Explore agent at haiku and may split chapters or locales to child workers on disjoint files, model per launch-tiers.md. Writes doc files, images and the shared files only; the App Store page is odoo-marketer's. min_server 0.13.1 for describe_module.",
       "brief": {
         "required": [
           "MODE",
@@ -1545,7 +1545,7 @@
       "spawn_class": "spawner-agent",
       "handoff": "fresh",
       "spawns": [
-        "odoo-gap-analyzer (one per requirement cluster; model per complexity per concurrency-guard Model-tier selection)"
+        "odoo-gap-analyzer (one per requirement cluster; model per complexity per launch-tiers.md Model-tier selection)"
       ],
       "stack": "none",
       "instance_touching": false,
@@ -1820,7 +1820,7 @@
       "spawn_class": "spawner-agent",
       "handoff": "send-message",
       "spawns": [
-        "odoo-intent-extractor (read-only, one instance PER MODULE covering that module's full ordered commit list - never per commit; model per the capability map in skills/_shared/concurrency-guard.md)",
+        "odoo-intent-extractor (read-only, one instance PER MODULE covering that module's full ordered commit list - never per commit; model per the capability map in skills/_shared/launch-tiers.md)",
         "odoo-installable-prober (read-only per-module category-3 disambiguation in P2: reads the orchestrator-written target clean-tip manifest + the source manifest history dump; haiku)",
         "odoo-coding (P8 adapt via the Skill tool; one invocation per module, MODE: adapt, COMMIT: caller; owns the node's coder (odoo-coder, with odoo-frontend-coder for a disjoint JS/OWL part; the coder writes the node's tests test leg that adapts the forwarded tests and break-checks them) + model; FP-enriched brief carries C1 manifest version (max(M + 1, S) when installable on both series, the source version when dormant at the target), C3 fix-old-version-first; the C2 migration-dir decision is a later resumed invocation at P9.6, WORKER_AGENT_ID Tier-A resume field (an id the caller captured from its own earlier launch, never a string anyone invented); modules adapted serially in the one integration worktree; the coder is launched ONCE per module and its returned id recorded, then resumed by that id on every later invocation for that module - odoo-coding honors WORKER_AGENT_ID, so R2b (at most one agent per module) is closed at this leg)",
         "git-ops (P5 absorb-all - ONE no-ff no-commit merge of the batch's range TIP, the pipeline's only git shape - plus branch/worktree ops, the single self-decided P10 merge commit (no human gate; human gates are P4 and the P12 PR merge), and all other local git mutations, plus read-only diff/range map and PR create/review - via git-ops skill - git-toolkit; never a per-commit merge, and never a cherry-pick at any granularity)",
@@ -1896,7 +1896,7 @@
     "odoo-acceptance": {
       "spawn_class": "spawner-agent",
       "spawns": [
-        "odoo-qa-tester (MODE A1A2 at haiku, or sonnet when a Given needs a fixture built per concurrency-guard.md Model-tier selection: the stand-alone and with-dependents databases, scenario execution, evidence, PASS/FAIL/UNVERIFIED; MODE A4 at sonnet: the audience walk-through when the node adds a user-facing screen)",
+        "odoo-qa-tester (MODE A1A2 at haiku, or sonnet when a Given needs a fixture built per launch-tiers.md Model-tier selection: the stand-alone and with-dependents databases, scenario execution, evidence, PASS/FAIL/UNVERIFIED; MODE A4 at sonnet: the audience walk-through when the node adds a user-facing screen)",
         "odoo-qa-planner (only for SRS criteria without a comparable expected value)",
         "odoo-test-writer (durable tour/HttpCase for High-tier PASS scenarios when the plan asks)",
         "odoo-instance (the testers build their databases through the skill, on leases the run owns)"

@@ -120,7 +120,7 @@ Return the three paths and stop.
 ## Splitting the work
 
 Launch a child worker only for a reason of
-`${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Launch economics, written in the
+`${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Launch economics, written in the
 worklog: the role chapters of a module with more than three roles, or the locale files of
 the guide, go to one worker each on disjoint files, with the catalog, the role map, the
 walkthrough, `facts.md` and the staged captures as its inputs; research goes to `Explore`.

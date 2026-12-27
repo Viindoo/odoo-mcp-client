@@ -50,7 +50,7 @@ objective), but the content is there.
 | 11 | `RUN_ID` | a run owns the dispatch or a lease will be taken; else `none` | the run's ownership identity, forwarded unchanged to every descendant; a dispatched agent never invents it |
 
 Every launch passes `model` and `effort`: the lowest row that matches the work in each table of
-`${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Model-tier selection. `ODOO VERSION`
+`${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Model-tier selection. `ODOO VERSION`
 and `PROFILE` travel per `${CLAUDE_PLUGIN_ROOT}/snippets/project-facts-resolution.md`. A brief has
 no reply address.
 

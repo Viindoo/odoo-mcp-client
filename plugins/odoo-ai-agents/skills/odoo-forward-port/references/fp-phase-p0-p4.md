@@ -88,7 +88,7 @@ start of P1; a resumed run must not re-triage the range.
 `module -> [ordered sha list]` map; for each module, launch exactly one subagent (real tool calls,
 never narrated) carrying that module's FULL ordered commit list, at `model` = the module
 bundle's triaged EXTRACT tier (`references/fp-triage-table.md` Table 1) and `effort` per
-`${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Effort.
+`${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Effort.
 Concurrency: Mode B budget (`${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md`; the budget
 counts MODULES in flight, not commits). No child worktree. Retry rules (resume the SAME instance;
 Tier-C superseding replacement): `references/fp-phase-briefs.md` § P1 - one extractor per module (R2b).

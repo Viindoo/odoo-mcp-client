@@ -50,7 +50,7 @@ A unit is specialist when its `business_function` is one of: `accounting`, `loca
 `payroll`, `tax` (a module whose name contains `tax` or whose SRS names a tax rule), or
 `legal-compliance` (the SRS names a statute, a regulation, a statutory report or an e-invoicing
 mandate). A specialist unit takes the opus rows of
-`${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Model-tier selection; nothing else
+`${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Model-tier selection; nothing else
 in the same run inherits that tier.
 
 ## Where the line is written

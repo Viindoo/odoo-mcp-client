@@ -66,7 +66,7 @@ commit at P6 design_doc ingestion). Do NOT blindly recreate the integration work
 
 Dispatch a haiku subagent. Brief (run-specific inputs only):
 
-Launch parameters, not brief lines: `model` = haiku; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Effort.
+Launch parameters, not brief lines: `model` = haiku; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Effort.
 
 ```
 TASK: Resolve the following natural-language rebase request into structured inputs.
@@ -170,7 +170,7 @@ in each extractor brief below.
 Dispatch one `odoo-intent-extractor` per non-(a) commit from `recon.md`. Model = `extract_tier`
 from recon. Brief (rebase MODE - different from forward-port MODE):
 
-Launch parameters, not brief lines: `model` = extract_tier; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Effort.
+Launch parameters, not brief lines: `model` = extract_tier; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Effort.
 
 ```
 GROUNDING MODE: rebase-base-head
@@ -204,7 +204,7 @@ for the SAME sha.
 
 Brief (run-specific inputs only):
 
-Launch parameters, not brief lines: `model` = extract-tier; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Effort.
+Launch parameters, not brief lines: `model` = extract-tier; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Effort.
 
 ```
 GROUNDING MODE: rebase-base-head
@@ -299,7 +299,7 @@ git-ops writes the diff to the output file and returns the path.
 
 Dispatch `odoo-diff-comparator` (sonnet):
 
-Launch parameters, not brief lines: `model` = sonnet; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Effort.
+Launch parameters, not brief lines: `model` = sonnet; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Effort.
 
 ```
 mode: rebase
