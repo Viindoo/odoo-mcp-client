@@ -25,16 +25,6 @@ expected to flag and allow, a block to have a way out, a surface to behave as co
 - **A standalone durable test with no acceptance loop** -> `odoo-test-writing`
 - **Walkthrough text for documentation** -> `odoo-doc-feature-map`
 
-## MCP tools
-
-<!-- BEGIN GENERATED TOOLS -->
-- `set_active_version` ☆ - Pin a CONCRETE Odoo version (sentinels like 'auto' are rejected; the call doubles as a cheap reachability probe; 24h idle TTL).
-- `impact_analysis` - Risk assessment of changing or removing a field, method, or model: blast radius, dependent modules, and downstream fields.
-- `module_inspect` ★ - Module-level architecture overview: manifest summary, models defined/extended, views, OWL components, QWeb templates, JS patches, module dependency chain, or test class list in one call.
-- `model_inspect` ★ - Superset inspection of an ORM model: enumerate or fully describe fields, methods, views, extenders, or a summary in one call.
-- `cli_help` - Look up odoo-bin subcommand flags, their status, and replacement for deprecated flags.
-<!-- END GENERATED TOOLS -->
-
 ## Inputs
 
 | Field | Meaning |
@@ -105,7 +95,8 @@ oracle, then return `NEEDS_NEXT: odoo-instance`; never `ACCEPTED` without live e
 ## Agent-managed tools
 
 `odoo-qa-tester`, `odoo-qa-planner` (step 3 only), `odoo-test-writer` (step 6 only): each a leaf;
-the tester invokes `odoo-instance` inline for the databases it builds.
+the tester invokes `odoo-instance` inline for the databases it builds
+(`${CLAUDE_PLUGIN_ROOT}/docs/reference/INSTANCE-LIFECYCLE.md`).
 
 ## Continuation Contract
 

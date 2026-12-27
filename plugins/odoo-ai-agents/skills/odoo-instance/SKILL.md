@@ -89,10 +89,8 @@ When OSM is unreachable, the executor reads flag spellings from the lease's Odoo
 ## MCP tools
 
 <!-- BEGIN GENERATED TOOLS -->
-- `check_module_exists` - Verify module availability, edition (CE/EE/Viindoo), and cross-version presence.
 - `cli_help` - Look up odoo-bin subcommand flags, their status, and replacement for deprecated flags.
 - `list_available_versions` ☆ - Enumerate which Odoo versions the server has indexed.
-- `profile_inspect` - Profile-level introspection discriminator (ADR-0028): inspect a tenant profile's composition in one call.
 - `set_active_profile` ☆ - Pin tenant profile for the session so subsequent calls scope to one customer profile.
 - `set_active_version` ☆ - Pin a CONCRETE Odoo version (sentinels like 'auto' are rejected; the call doubles as a cheap reachability probe; 24h idle TTL).
 <!-- END GENERATED TOOLS -->

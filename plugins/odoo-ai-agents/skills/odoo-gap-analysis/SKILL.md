@@ -18,16 +18,7 @@ Consultant / Project Manager
 ## MCP tools
 
 <!-- BEGIN GENERATED TOOLS -->
-- `check_module_exists` - Verify module availability, edition (CE/EE/Viindoo), and cross-version presence.
-- `describe_module` - Module manifest + defined/extended model counts + view/JS inventory in one call.
-- `find_examples` - Semantic code search returning real indexed code snippets from the Odoo codebase.
-- `lookup_core_api` - Verify Odoo core API symbol signature, status (stable/deprecated/removed), and replacement.
-- `model_inspect` ★ - Superset inspection of an ORM model: enumerate or fully describe fields, methods, views, extenders, or a summary in one call.
-- `module_inspect` ★ - Module-level architecture overview: manifest summary, models defined/extended, views, OWL components, QWeb templates, JS patches, module dependency chain, or test class list in one call.
-- `profile_inspect` - Profile-level introspection discriminator (ADR-0028): inspect a tenant profile's composition in one call.
-- `set_active_profile` ☆ - Pin tenant profile for the session so subsequent calls scope to one customer profile.
 - `set_active_version` ☆ - Pin a CONCRETE Odoo version (sentinels like 'auto' are rejected; the call doubles as a cheap reachability probe; 24h idle TTL).
-- `suggest_pattern` - Find curated Odoo design patterns from the catalogue with gotchas and anti-patterns.
 <!-- END GENERATED TOOLS -->
 
 ## Context

@@ -12,7 +12,7 @@ Version-gate invariants enforced:
      (the declared floor actually covers the newest tool the skill uses - this is what makes
      the field meaningful: a skill using profile_inspect (0.13.1) must declare min >= 0.13.1).
 
-Invariants 1-4 are ALWAYS fatal (invariant 4 was warn-first while the 9 pre-existing violations it
+Invariants 1-5 are ALWAYS fatal (invariant 4 was warn-first while the 9 pre-existing violations it
 surfaced were being closed - see below; all 9 are now declared or ruled a documented negation
 exception, so it is fatal by default. --strict / DEPS_STRICT=1 are now no-ops kept only for
 back-compat with the same flag/env-var convention check_workflows.py's WORKFLOWS_STRICT and
@@ -168,6 +168,20 @@ for name, meta in deps.get("skills", {}).items():
             f"names tool(s) {undeclared} that are missing from its own declared mcp_tools "
             f"{sorted(declared)} in skill_tool_deps.json - declare them there (or remove the "
             f"prose reference if the call was never intentional)"
+        )
+
+# Invariant 5: a spawner skill declares no tool that only its agent calls.
+for name, meta in deps.get("skills", {}).items():
+    if deps.get("orchestration", {}).get(name, {}).get("spawn_class") != "spawner-agent":
+        continue
+    unnamed = set(meta.get("mcp_tools", [])) - set(meta.get("mcp_tool_callers", {}))
+    for md in (SKILLS_DIR / name).rglob("*.md"):
+        unnamed -= tools_named_in_prose(hand_written_prose(md.read_text(encoding="utf-8")), unnamed)
+    if unnamed:
+        errors.append(
+            f"Spawner skill '{name}' declares tool(s) {sorted(unnamed)} that its own files never "
+            f"name - remove them from its mcp_tools in skill_tool_deps.json, or name the call in "
+            f"the skill's text or mcp_tool_callers"
         )
 
 if errors:

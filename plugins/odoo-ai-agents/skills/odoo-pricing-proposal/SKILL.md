@@ -20,12 +20,6 @@ not the IT team - the document reads for the economic buyer.
 - Technical objection rebuttal → `odoo-objection-handling`
 - Marketing copy for feature announcements → `odoo-feature-highlights`
 
-## MCP tools
-
-<!-- BEGIN GENERATED TOOLS -->
-
-<!-- END GENERATED TOOLS -->
-
 ## Standalone-first fallback
 
 Skill always operates without OSM or any live server. All logic runs on user-provided inputs and training knowledge about Odoo CE / EE licensing models.

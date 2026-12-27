@@ -30,15 +30,6 @@ rendered Odoo screens: `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-ui-contract.md` does
   `odoo-frontend-design`
 - **A website favicon** -> `odoo-coding`
 
-## MCP tools
-
-<!-- BEGIN GENERATED TOOLS -->
-- `set_active_version` ☆ - Pin a CONCRETE Odoo version (sentinels like 'auto' are rejected; the call doubles as a cheap reachability probe; 24h idle TTL).
-- `check_module_exists` - Verify module availability, edition (CE/EE/Viindoo), and cross-version presence.
-- `describe_module` - Module manifest + defined/extended model counts + view/JS inventory in one call.
-- `module_inspect` ★ - Module-level architecture overview: manifest summary, models defined/extended, views, OWL components, QWeb templates, JS patches, module dependency chain, or test class list in one call.
-<!-- END GENERATED TOOLS -->
-
 ## Agent invocation
 
 Fill the caller-side skeleton of `${CLAUDE_PLUGIN_ROOT}/snippets/dispatch-brief.md` § Universal

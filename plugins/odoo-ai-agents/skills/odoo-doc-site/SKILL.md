@@ -160,8 +160,6 @@ branding gaps for the branding owner), what is left. Never an absolute warning c
 - `set_active_version` ☆ - Pin a CONCRETE Odoo version (sentinels like 'auto' are rejected; the call doubles as a cheap reachability probe; 24h idle TTL).
 - `describe_module` - Module manifest + defined/extended model counts + view/JS inventory in one call.
 - `module_inspect` ★ - Module-level architecture overview: manifest summary, models defined/extended, views, OWL components, QWeb templates, JS patches, module dependency chain, or test class list in one call.
-- `check_module_exists` - Verify module availability, edition (CE/EE/Viindoo), and cross-version presence.
-- `api_version_diff` - Structured diff of an API symbol or scope across two Odoo versions: new, changed, removed, deprecated items.
 <!-- END GENERATED TOOLS -->
 
 ## Standalone-first fallback

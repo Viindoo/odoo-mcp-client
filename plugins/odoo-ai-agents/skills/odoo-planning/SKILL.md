@@ -105,14 +105,6 @@ VIDEO DESTINATION: [where a planned video is published; omit to let the planner 
 RETURN_TO: [omit when absent; set to the caller skill name when return routing is requested]
 ```
 
-## MCP tools
-
-<!-- BEGIN GENERATED TOOLS -->
-- `set_active_version` ☆ - Pin a CONCRETE Odoo version (sentinels like 'auto' are rejected; the call doubles as a cheap reachability probe; 24h idle TTL).
-- `module_inspect` ★ - Module-level architecture overview: manifest summary, models defined/extended, views, OWL components, QWeb templates, JS patches, module dependency chain, or test class list in one call.
-- `check_module_exists` - Verify module availability, edition (CE/EE/Viindoo), and cross-version presence.
-<!-- END GENERATED TOOLS -->
-
 > **OSM-first precedence.** Odoo Semantic MCP (OSM) is the PRIMARY source for Odoo
 > source/structure (indexed, cross-version, inheritance-resolved, checkout-free); reading the
 > codebase with Read/Grep is the FALLBACK, only when OSM is incomplete or unreachable. OSM is

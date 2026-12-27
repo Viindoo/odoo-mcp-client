@@ -39,14 +39,6 @@ export reads that tree; with none, provision one through `git-toolkit:git-ops` b
 - Designing a model or feature -> `odoo-solution-design`
 - Reviewing translation code or a `.po` diff -> `odoo-code-review`
 
-## MCP tools
-
-<!-- BEGIN GENERATED TOOLS -->
-- `set_active_version` ☆ - Pin a CONCRETE Odoo version (sentinels like 'auto' are rejected; the call doubles as a cheap reachability probe; 24h idle TTL).
-- `cli_help` - Look up odoo-bin subcommand flags, their status, and replacement for deprecated flags.
-- `entity_lookup` ★ - Single-entity drill-down by kind discriminator: model, field, method, view, module, pattern, or report - with full inheritance chain and source module.
-<!-- END GENERATED TOOLS -->
-
 ## Standalone-first fallback
 
 Translation needs a running Odoo instance with the target module installed. With none, obtain one
