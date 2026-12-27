@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [8.25.0] - 2026-12-27
+
 ### Added
 
 - The `odoo-ai-agents` plugin runs on a Python of its own: one interpreter, Python 3.12 or newer,
