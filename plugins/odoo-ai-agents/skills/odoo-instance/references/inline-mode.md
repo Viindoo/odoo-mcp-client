@@ -19,8 +19,7 @@ unchanged.
 Every step runs through the odoo-local tools (`mcp__plugin_odoo-ai-agents_odoo-local__<tool>`).
 If the odoo-local tools are unavailable, use the allocator CLI documented in ${CLAUDE_PLUGIN_ROOT}/docs/reference/INSTANCE-ALLOCATION-API.md.
 
-Run these steps in order, honoring the SAME HARD RULES as the agent (`odoo-instance-ops`'s own
-cross-referenced sections):
+Run these steps in order, under the HARD RULES of `SKILL.md`:
 
 1. **Interpreter, then an isolated lease.** When `fresh_venv` is `true` or `catalog_read` shows no
    `python` on the series' row, build the venv first with `45-venv.sh create-venv` per
@@ -34,9 +33,9 @@ cross-referenced sections):
    `venv_missing: true` is a lease no build can use: release it, build the venv, acquire again.
 2. **Pin series + flags** - `set_active_version`, then the agent's Steps A-B: a flag's spelling
    from `cli_help` or the lease's checkout, never from memory; the checkout decides what exists.
-3. **Apply the HARD RULES** as the agent does - `languages`, the caller's `server_wide` (when it
+3. **Apply the HARD RULES** - `languages`, the caller's `server_wide` (when it
    names one, on every build AND serve) and (never on a test build) `demo` passed as build arguments
-   and every `job_wait` warning acted on (`odoo-instance-ops` § What you pass to a build), and lint-module install for a test-run build ONLY when
+   and every `job_wait` warning acted on (`${CLAUDE_PLUGIN_ROOT}/snippets/instance-ops-build-detail.md` § Warning handling), and lint-module install for a test-run build ONLY when
    `GATE_ROLE: pre-pr-lint-gate` (`${CLAUDE_PLUGIN_ROOT}/snippets/instance-ops-run-tests.md`, which also
    holds the verdict and counter rules of a test run). A HARD LEAF running here (self-provisioning, or `odoo-test-writer` running its break-check on
    a forwarded handle) uses `GATE_ROLE: node-verify` and never installs or tags any lint-class

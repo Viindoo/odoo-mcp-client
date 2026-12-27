@@ -22,8 +22,8 @@ never production source.
 ## Before dispatch
 
 1. Resolve `<SHARE_DIR>` and `<ISOLATE_DIR>` once. Read the worklog if one exists, and
-   `${CLAUDE_PLUGIN_ROOT}/snippets/user-first.md` - the architect's
-   brief carries it as `ACCEPTANCE`'s ground: a policy limit flags, never blocks; every block has
+   `${CLAUDE_PLUGIN_ROOT}/snippets/user-first.md` - the request you
+   hand the architect asks for nothing it forbids: a policy limit flags, never blocks; every block has
    its way out; every surface behaves as core's does.
 2. Read the gap artifact when one exists (`<SHARE_DIR>/gap-analysis/*/gap-matrix.jsonl` or
    `<SHARE_DIR>/brl/<job-id>/`): it is the effort source; never paste a tier into the request.

@@ -86,7 +86,7 @@ or test run must satisfy. Teardown is a separate half: `INSTANCE-LIFECYCLE-TEARD
       additionally forces `--log-handler=<ns>.modules.loading:INFO` onto the invocation as a
       FLOOR, so the `"Modules loaded."` completion line survives ANY caller-supplied level - `<ns>`
       is the core package name for the target series, and the row that owns that flip is
-      `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-era-boundaries.md` § Core package directory; read it
+      `${CLAUDE_PLUGIN_ROOT}/snippets/odoo-era-boundaries.md` row 5 (Core package directory); read it
       there rather than from a copy here. **Exit code 0
       alone is NOT proof of install** - three source-confirmed silent-skip paths stay exit 0: a
       misspelled/nonexistent module name (logged, ignored), an unresolved dependency, and a

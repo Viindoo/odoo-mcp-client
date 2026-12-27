@@ -83,8 +83,9 @@ does, in the descriptor of step 2. The descriptor's `version` and `migrations/` 
 
 **6. Static gate.**
 `bash ${CLAUDE_PLUGIN_ROOT}/scripts/verify-frontend.sh --series <series> <changed files>`. A Tier-2 `[BLOCK]` is
-fixed and the gate re-run; a `[WARN]` is fixed or justified. Its Tier-1 lint result is
-informational here: the plan's pre-PR gate runs lint once over the whole change. A check that
+fixed and the gate re-run; a `[WARN]` is fixed or justified. A Tier-1 lint `FAIL` is
+fixed the same way; `CANNOT-VERIFY` is not a pass: clear the cause it names, or return it to the
+coder as lint not run, with that cause. A check that
 needs a running server belongs to `odoo-coder`'s whole-node verification
 (`${CLAUDE_PLUGIN_ROOT}/snippets/test-execution-handoff.md`).
 

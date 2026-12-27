@@ -15,12 +15,11 @@ a pass (its tag filter matched no test, or every matched test was skipped): neve
 and never relay it as green - handle it as `tests-inconclusive`, surface `findings_path` and
 `log_path`, and hold the caller back from merge or the next phase. `lost` is never a pass either.
 For `run-tests` the verdict is the run's own `test_result`; `Modules loaded.` is only PROGRESS.
-Full contract: `odoo-instance-ops` § Waiting on a build.
 
 **Readiness/completion signal is DETERMINISTIC, never a log tail.** An install/update/test job is DONE
 when `job_wait` returns a terminal `result` for it; a LISTENING instance is READY when
-`instance_serve` returns its URL. Full contract: `odoo-instance-ops`'s own "Deterministic completion
-contract" and `${CLAUDE_PLUGIN_ROOT}/docs/reference/INSTANCE-LIFECYCLE-BUILD-CONTRACT.md` item 14.
+`instance_serve` returns its URL. Full contract:
+`${CLAUDE_PLUGIN_ROOT}/docs/reference/INSTANCE-LIFECYCLE-BUILD-CONTRACT.md` item 14.
 
 ### Build facts the tools apply and the agent-side union
 

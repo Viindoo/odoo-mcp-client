@@ -10,8 +10,8 @@ AFTER the adapt code exists.
 
 Invoke adapt mode (not `change` mode) when:
 - The input is an existing test file path or diff from a source version
-- The brief carries `MODE: adapt` with `SOURCE TESTS` (a forward-port, rebase or series-upgrade node, reached
-  through `odoo-coding` -> `odoo-coder` -> `odoo-test-writer`)
+- The brief carries `MODE: adapt` with `SOURCE TESTS` (a forward-port, rebase or series-upgrade node: its
+  `odoo-coder` invokes this skill inline after the code is adapted)
 - The user explicitly requests "translate tests from vX to vY" or "forward tests for this commit"
 
 ## Inputs

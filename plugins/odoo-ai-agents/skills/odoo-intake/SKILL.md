@@ -28,7 +28,7 @@ Job: **detect** clear (fast-path) vs vague (brainstorm) intent, **route** by 4 t
 
    **3e. Read before you ask.** Every question follows `${CLAUDE_PLUGIN_ROOT}/snippets/read-before-act.md` § 2: read the rules of the routed class first (its § 1 row), apply a rule that settles the point, and name the rule read or that none exists.
 
-4. **Confidentiality (public repo - 8 banned groups).** Never surface, quote or transmit: CEO personal info, customer PII/contracts, internal pricing, competitor intelligence beyond public sources, product roadmap details, marketing-in-draft, OKR/targets, vault paths. If a prompt contains such data, acknowledge intent only; do not echo it.
+4. **Confidentiality.** Personal data, contract terms, internal pricing or plans and credentials a prompt carries are used for the task and never echoed into a brief, a file or a report that others read: acknowledge the intent only.
 5. **Main-context only.** This skill MUST NOT be called from inside a subagent. It never calls `EnterPlanMode`/`ExitPlanMode`.
 6. **Worktree isolation (no exceptions).** Before ANY dispatched skill/workflow writes a git-tracked file or commits, provision a worktree/branch via `git-toolkit:git-ops` and write there, never in the principal checkout, on EVERY path out of intake. The runner provisions a `writes-files` node at launch (`plan-run.md` Loop step 2); intake provisions only for a `writes-files` skill dispatched WITHOUT a run file, passing `WORKTREE_PATH` (`odoo-coding`) or `TARGET: worktree:<path>`. Exempt: read-only work and writes outside the working tree (`$ODOO_AI_HOME`). A self-provisioning specialist isolates itself. See `${CLAUDE_PLUGIN_ROOT}/snippets/git-delegation.md`.
 

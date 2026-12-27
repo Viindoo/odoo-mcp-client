@@ -398,7 +398,7 @@ series, action taken), and `WORKTREE_PATH`. Do not compose or prescribe the mess
 - <any ambiguous classification from P2>
 ```
 
-The `Docs:` line follows the Documentation routing rule in `${CLAUDE_PLUGIN_ROOT}/skills/odoo-intake/references/plan-mode-schema.md` (taken from `odoo-intake`'s routing facts in the brief, else decided by that rule, ask only on a miss; `refine: no docs` drops it). For an upgrade the proposal is the widest target the project is set up for: `both` where a docs site is configured, with videos where the recorder is set up.
+The `Docs:` line follows the Documentation routing rule of `${CLAUDE_PLUGIN_ROOT}/skills/odoo-intake/references/intake-procedures.md` (taken from `odoo-intake`'s routing facts in the brief, else decided by that rule, ask only on a miss; `refine: no docs` drops it). For an upgrade the proposal is the widest target the project is set up for: `both` where a docs site is configured, with videos where the recorder is set up.
 
 After `ExitPlanMode` and user approval: write `plan.md` (SSOT for P4+).
 

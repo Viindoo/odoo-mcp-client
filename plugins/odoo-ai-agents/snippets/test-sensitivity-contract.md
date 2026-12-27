@@ -8,8 +8,8 @@ the code for a behaviour discovered while coding. Every expected value comes fro
 the SRS criteria, never from the code. Nothing is committed between the code and the
 test leg.
 
-While the test-writer works it breaks production code on purpose, so nobody else builds, edits or
-commits in that node until it returns. It edits test files, and a production file only for a
+While the test leg runs, its author breaks production code on purpose, so nobody else builds,
+edits or commits in that node until it ends. The author edits test files, and a production file only for a
 break-check, restoring it before it returns; `__manifest__.py` changes solely to register test
 assets (a JS test or tour bundle). It says so in its report.
 
@@ -124,7 +124,7 @@ test a gate reports afterwards is a finding of the fix round
 
 ## Absorption probe
 
-Forward-port only, for a bucket-(a) commit: the node's single test-writer launch runs the probe
+Forward-port only, for a bucket-(a) commit: the node's test leg runs the probe
 AFTER the node's (b)/(c) code is adapted. The merge can leave the (a) commit's own code in the tree
 (`${CLAUDE_PLUGIN_ROOT}/snippets/fp-merge-absorption.md` § Skip-code-but-still-absorb rule), so
 probe with that code out of play: run the forwarded source test, then restore. Green = absorbed by
