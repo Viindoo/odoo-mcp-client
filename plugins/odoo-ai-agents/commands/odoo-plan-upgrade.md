@@ -22,8 +22,7 @@ here.
 Yield to the `odoo-intake` skill with the intent already resolved: run the `odoo-plan-upgrade`
 workflow over this command's `$ARGUMENTS` (an optional version range, `<from>-to-<to>` or
 `<from>-<to>`). Intake MUST engage Phase P (trigger 3: a single workflow node whose YAML declares
-`on_complete`), serializing a 1-node RUN-DAG and running it (`plan-mode-schema.md` § Running the
-plan). The runner dispatches `workflow-chaining`, which reads the workflow YAML, collects missing
+`on_complete`), serializing a 1-node RUN-DAG and running it (`plan-run.md`). The runner dispatches `workflow-chaining`, which reads the workflow YAML, collects missing
 inputs (source version, target version, scope, deadline), decides the workflow plan, and executes:
 
 ```

@@ -78,4 +78,4 @@ A run can wait at a human gate for any length of time, so age proves nothing her
 older than 24h is deleted only when the run file of the same id says the RUN itself is terminal
 (`DONE`, `BLOCKED` or `NEEDS_CONTEXT`), read as the JSON root's `status` with `jq`. No run file, unreadable
 JSON, an empty status, `NEEDS_NEXT`, or no `jq`: skip, never delete. The command is at
-`plan-mode-schema.md` § Running the plan, Run start.
+`plan-run.md`, Run start.

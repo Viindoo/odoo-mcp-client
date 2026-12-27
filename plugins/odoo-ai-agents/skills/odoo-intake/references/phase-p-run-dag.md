@@ -2,7 +2,7 @@
 
 Load this when the approved plan is a `writes-files` Approach. Phase P writes
 `<ISOLATE_DIR>/run-<id>.json` once; the main agent then runs it per
-`${CLAUDE_PLUGIN_ROOT}/skills/odoo-intake/references/plan-mode-schema.md` § Running the plan.
+`${CLAUDE_PLUGIN_ROOT}/skills/odoo-intake/references/plan-run.md`.
 Schema: that file's § Run file.
 
 **Autonomy dial** - parse from the user prompt (default `--auto`):
