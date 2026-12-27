@@ -6,6 +6,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [8.25.1] - 2026-12-27
+
+### Changed
+
+- Instruction files: an agent loads less for the same rules. The plan reference of `odoo-intake`
+  is two files by reader - `plan-mode-schema.md` for the planner, `plan-run.md` for the main agent
+  that runs the plan. The tables that pick the model and effort of an agent launch are
+  `skills/_shared/launch-tiers.md`; `concurrency-guard.md` keeps what a running worker needs. The
+  design templates left the body of `odoo-solution-architect` for a reference it reads when it
+  writes a design. The parameter reference of `odoo-instance` holds only what the skill body
+  leaves open, the scenario-design techniques are a reference of `odoo-acceptance`, and the symbol
+  currency check and the era boundaries no longer restate tool signatures or how a tool works.
+- A skill that only launches an agent lists no tool that only the agent calls: 93 declared tools
+  left 16 skills, and `make deps-check` fails when one comes back.
+- Scripts report each decision as a value beside the sentence a person reads - the Python the venv
+  step suggests, the verdict of each rung of the local database auth step, the way out of a
+  refused capture destination, a code per finding of the frontend static checks, an error code
+  and step number from the video recorder, the owning argument of a refused build flag - and the
+  tests assert that value.
+- Setup and instance scripts wait less and start Python fewer times: a wait begins with a short
+  pause that doubles up to its previous interval, the browser-family check starts the interpreter
+  3 times where it started it 23, and an exclusive instance spin-up reads the lease registry once.
+
+### Fixed
+
+- `make validate` fails when `claude plugin validate` rejects a plugin; it printed the "CLI not
+  found" notice and passed.
+- Instruction sentences that disagreed now say one thing: when code review accepts a
+  `cr.commit()`, what the frontend coder does with a lint that failed or did not run, who writes
+  the tests of a forward-port node, and several citations that named a section that does not
+  exist. A data-holding field, model or XML ID removed or renamed on a released series is a
+  review finding.
+- The remedy of a lost resume race names the action that works: serve the lease again.
+- Tests: the suite fails when the Python floor of an MCP server or of the developer venv script
+  is removed, when a shipped script imports a package outside the standard library without
+  handling its absence, and when the concurrent runs of the ETHOS hook do not overlap; four tests
+  that passed without checking their rule now check it.
+
 ## [8.25.0] - 2026-12-27
 
 ### Added
