@@ -52,7 +52,7 @@ is inferred.
    Then `tests_covering` plus a grep of `tests/` in `W` for the tests that guard each symbol.
 6. **Flags.** Set a flag when a row shows: an inheritance axis change, an override chain of at
    least `OVERRIDE_CHAIN_MIN`, at least `DEPENDENTS_MIN` dependents of one symbol (both in
-   `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § 5.2), a
+   `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § 5.2), a
    `noupdate` data file in scope, a stored compute over a many-record relation. Flags are facts
    about rows, not opinions.
 

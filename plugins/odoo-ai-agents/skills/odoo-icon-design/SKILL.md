@@ -47,7 +47,7 @@ writes: resolve `WORKTREE_PATH` first - the worktree already in scope, else one 
 through `git-toolkit:git-ops`, never the principal checkout. Resolve the vendor's colours, logo
 and font once per `${CLAUDE_PLUGIN_ROOT}/snippets/vendor-facts.md` and pass what it yields.
 Launch `odoo-icon-designer` at the `model` of
-`${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Model-tier selection (designing an
+`${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Model-tier selection (designing an
 image asset) with:
 
 ```

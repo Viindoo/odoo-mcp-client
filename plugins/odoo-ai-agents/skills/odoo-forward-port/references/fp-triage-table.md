@@ -51,7 +51,7 @@ Constraints:
 > row: the lint-only lane of `[[fp-installable-false]]`; walk no tier row below.
 
 Code adapt WRITES production code on the target platform. Its tier comes from
-`${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Model-tier selection (5.1 checklist, 5.2 opus conditions) - read it there; it is not restated here. Only the
+`${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Model-tier selection (5.1 checklist, 5.2 opus conditions) - read it there; it is not restated here. Only the
 forward-port-specific rules follow:
 
 - A bucket (a)/(d) commit needs no adapt code - only the test forward - so it lands at **haiku**

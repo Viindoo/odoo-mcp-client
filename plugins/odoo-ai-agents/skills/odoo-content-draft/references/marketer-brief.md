@@ -5,7 +5,7 @@ skeleton (read by path) plus the fields below. Every path is the captured absolu
 
 ## Launch (`odoo-marketer`, `MODE: copy`)
 
-Launch parameters, not brief lines: `model` = haiku | sonnet | opus; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Effort.
+Launch parameters, not brief lines: `model` = haiku | sonnet | opus; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Effort.
 
 ```
 MODE: copy

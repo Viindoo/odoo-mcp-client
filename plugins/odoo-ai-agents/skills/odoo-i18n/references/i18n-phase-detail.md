@@ -60,7 +60,7 @@ skip_auto_install=<bool>`. A leaf that receives a `BUILD_SHAPE` with `demo` anyt
 that cannot corroborate demo records for a module whose manifest declares `demo` files, returns
 BLOCKED rather than reconciling.
 
-Pick the leaf's model per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Model-tier
+Pick the leaf's model per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Model-tier
 selection, its effort per § Effort, and pass both as launch parameters. When a module in the leaf's scope has a `business_function` on the specialist list of
 `${CLAUDE_PLUGIN_ROOT}/snippets/business-taxonomy.md` (read from its manifest `category`), state the
 function in the brief.

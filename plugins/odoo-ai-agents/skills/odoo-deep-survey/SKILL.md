@@ -67,7 +67,7 @@ It produces no routed deliverable, only analysis that sharpens the approach.
 ## Fan-out budget
 
 Workers are fresh `general-purpose` subagents, one per scope unit, each with an explicit brief
-and the `model` of `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Model-tier
+and the `model` of `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Model-tier
 selection (Phase 1 haiku, Phase 2 sonnet; Phase 3's opus is the evidence-gated escalation below,
 never a default). Each worker writes its OWN findings file; workers never share mutable state.
 Write the worklog.

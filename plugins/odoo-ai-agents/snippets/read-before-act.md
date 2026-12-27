@@ -22,7 +22,7 @@ gone: read the rows of the class in progress again before its next step.
 | Marketing copy, App Store page | `public-docs-contract.md`, `${CLAUDE_PLUGIN_ROOT}/skills/odoo-content-draft/references/buyer-profile.md`, `artifact-voice.md` |
 | A live instance | `${CLAUDE_PLUGIN_ROOT}/docs/reference/INSTANCE-LIFECYCLE.md` § Decision tree |
 | Any git need | `git-delegation.md` |
-| Launching an agent | `dispatch-brief.md`; `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Model-tier selection |
+| Launching an agent | `dispatch-brief.md`; `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Model-tier selection |
 
 ## 2. Before a question
 

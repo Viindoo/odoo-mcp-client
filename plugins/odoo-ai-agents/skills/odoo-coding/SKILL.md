@@ -60,7 +60,7 @@ cross-run module-coordination ledger of a change that has no plan.
    (`${CLAUDE_PLUGIN_ROOT}/snippets/planning-gate-contract.md` § One Plan-Mode gate per request, rule 6).
    Two nodes that touch the same module never run at once.
 3. **Tier and effort.** `model` and `effort` = the plan node's `build_tier_hint`, else the design unit's; absent, the
-   tables of `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Model-tier selection
+   tables of `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Model-tier selection
    (5.1 for haiku, 5.2 for opus, else sonnet) and § Effort. Record them in `plan.md`. Fable is never set here.
 4. **Ledger.** For every NEW module the node creates (in neither OSM nor the addons path), claim
    it in `<SHARE_DIR>/coordination/modules` per

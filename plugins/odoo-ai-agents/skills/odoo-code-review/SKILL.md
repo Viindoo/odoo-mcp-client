@@ -59,7 +59,7 @@ limit, a guard without a way out, or a surface that behaves unlike core's is a f
    `model: sonnet`) with `R1_FINDINGS`; R3 (`MODE: R3`, `model: opus`) only when the unit's
    `business_function` is on the specialist list of the taxonomy or `RECON` records an override
    chain or dependent count at the thresholds of
-   `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § 5.2. When R3 runs, R2 is
+   `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § 5.2. When R3 runs, R2 is
    launched after R3 returns, with `R3_FINDINGS`, so one report carries the verdict. Outside a
    plan run (a plan has its own `ui-review` node), when an `INSTANCE_HANDLE` is available and
    `CHANGED_SET` touches a screen, launch `odoo-ui-reviewer` (`model: sonnet`) in the same

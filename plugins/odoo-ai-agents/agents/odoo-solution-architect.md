@@ -127,7 +127,7 @@ condition -> value), `overrides` (method, `super()` position, rule as condition 
 `demo` (the records that show the SRS situations; time-relative dates), `acceptance` (the ids of
 the SRS criteria the unit satisfies), `build_tier_hint` - the tier with the six 5.1 items ticked and the
 5.2 answer, and the effort with the row that holds
-(`${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Model-tier selection, § Effort).
+(`${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Model-tier selection, § Effort).
 
 **Full**: the light `## Work units` block, then `## Approach` (axis chosen: `_inherit`, `_inherits`,
 mixin or new model, with the reason that holds), `## Data model` (table: field, new or

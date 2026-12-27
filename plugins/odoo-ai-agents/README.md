@@ -273,7 +273,7 @@ checklist holds (scope, rules, values, placement, tests and dependencies all sta
 default (a rule must be inferred), `opus` when the unit's business function is on the specialist
 list (accounting, tax, payroll, localization, legal) or its override chain and dependent counts
 reach the thresholds, and `fable` only when the design proposes it and you confirm. The map and
-the thresholds live in [`skills/_shared/concurrency-guard.md`](skills/_shared/concurrency-guard.md)
+the thresholds live in [`skills/_shared/launch-tiers.md`](skills/_shared/launch-tiers.md)
 § Model-tier selection, with the launch economics: a launch is paid for by independence, real
 parallelism on disjoint files, an output cap, tool-heavy work at a cheaper tier, or keeping the
 main context clean - never by habit. Nodes whose file sets are disjoint run in parallel inside

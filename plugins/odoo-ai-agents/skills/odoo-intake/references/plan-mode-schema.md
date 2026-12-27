@@ -29,8 +29,8 @@ must land separately. Each node carries:
 | `modules` | technical names the node touches, in dependency order (`${CLAUDE_PLUGIN_ROOT}/skills/_shared/odoo-module-graph.md`); omitted for a node that touches no module. On an `odoo-instance` node this IS the suite scope |
 | `approach`, `approach_kind` | the skill, agent or workflow; `skill | agent | workflow | inline | integrate` |
 | `agent`, `mode` | the agent the node launches and its `MODE` (e.g. `odoo-code-reviewer` `R2`), when the node launches one directly |
-| `model`, `effort` | the launch tier (`haiku`, `sonnet`, `opus`, `fable`) and effort (`low`, `medium`, `high`, `xhigh`) of an agent node: from `build_tier_hint` for a build node, else the default tail's tier and the effort row of `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Effort that fits the node's work. A skill node is invoked inline and carries none: it runs in the runner's context and model |
-| `build_tier_hint` | a build node: the tier and effort the planner set from the design's hints for the units the node carries, with the six-item checklist (`${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § 5.1); the runner checks presence |
+| `model`, `effort` | the launch tier (`haiku`, `sonnet`, `opus`, `fable`) and effort (`low`, `medium`, `high`, `xhigh`) of an agent node: from `build_tier_hint` for a build node, else the default tail's tier and the effort row of `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Effort that fits the node's work. A skill node is invoked inline and carries none: it runs in the runner's context and model |
+| `build_tier_hint` | a build node: the tier and effort the planner set from the design's hints for the units the node carries, with the six-item checklist (`${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § 5.1); the runner checks presence |
 | `business_function`, `audience` | the unit's Domain line (`${CLAUDE_PLUGIN_ROOT}/snippets/business-taxonomy.md`); `audience: n/a` for a unit with no user-facing screen |
 | `when` | a condition the runner evaluates with a tool before launching (§ Default tail); absent = always |
 | `depends_on` | node ids; the only ordering statement |
@@ -145,14 +145,14 @@ place; the rest keep their order.
   # R1_FINDINGS = the R1 report of every build node (plan-run.md, Loop step 4).
   # R3 (mode R3, model opus) is launched in the same message as R2 and R2 waits for its report
   # when the unit's business_function is on the specialist list of business-taxonomy.md or
-  # recon.md meets the thresholds of concurrency-guard.md section 5.2
+  # recon.md meets the thresholds of launch-tiers.md section 5.2
 - id: acceptance
   approach: odoo-qa-tester
   approach_kind: agent
   agent: odoo-qa-tester
   mode: A1A2
   model: haiku
-  # model sonnet when a Given needs a fixture built (concurrency-guard.md, Model-tier selection)
+  # model sonnet when a Given needs a fixture built (launch-tiers.md, Model-tier selection)
   depends_on: [<last verify>]
   when: the diff touches a screen (odoo-ui-contract.md), a menu, a controller, or a state change of a model with a workflow
   # steps 2-3 of odoo-acceptance (scope, oracle readiness) run before this launch; A4 (mode A4,

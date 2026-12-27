@@ -53,7 +53,7 @@ Constraints:
 > If the commit's outcome is (d) -> no adapt code; test-forward only at haiku.
 
 Code adapt WRITES and resolves conflicts on the same-version target. Its tier comes from
-`${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Model-tier selection (5.1 checklist, 5.2 opus conditions) - read it there; it is not restated here. Only the
+`${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Model-tier selection (5.1 checklist, 5.2 opus conditions) - read it there; it is not restated here. Only the
 rebase-specific rules follow:
 
 - A bucket (a)/(d) commit needs no adapt code - only test-forward - so it lands at **haiku**

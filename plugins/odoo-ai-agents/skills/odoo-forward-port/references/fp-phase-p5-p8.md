@@ -164,7 +164,7 @@ the coder's agent id `odoo-coding` reports in `plan.md`; on every LATER one carr
 (`references/fp-phase-briefs.md` § P8 - the coder registry and the resumed coder (R2b)). The brief is identical on a fresh launch or a resume, and the Worktree path
 never changes:
 
-Launch parameters, not brief lines: `model` = adapt-tier; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/concurrency-guard.md` § Effort.
+Launch parameters, not brief lines: `model` = adapt-tier; `effort` per `${CLAUDE_PLUGIN_ROOT}/skills/_shared/launch-tiers.md` § Effort.
 
 ```
 REQUEST: Adapt the forwarded intent to the target platform - code first, then the node's test leg
